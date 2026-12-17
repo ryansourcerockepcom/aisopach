@@ -24,6 +24,7 @@ import {
   runCase,
 } from "./engine/engine.ts";
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
+import { DEFAULT_DISPLAY, type Display } from "./format.ts";
 
 export interface WellCase {
   id: string;
@@ -33,6 +34,9 @@ export interface WellCase {
   operator: string;
   county?: string;
   state?: string;
+  /** Province or state sits in `state`; country and basin are for grouping (Canada and international). */
+  country?: string;
+  basin?: string;
   category: ResourceCategory;
   wi: number;
   nri: number;
@@ -42,6 +46,8 @@ export interface WellCase {
   oilOverride?: Partial<ArpsParams> | null;
   gasOverride?: Partial<ArpsParams> | null;
   typeCurve?: { oil: ArpsParams; gas: ArpsParams } | null;
+  /** Which saved type curve (and percentile) set it, when one was applied from the Type curves screen. */
+  typeCurveName?: string | null;
   /** First production month for a case with no history. */
   startMonth?: string | null;
   capex: { month: string; usd: number }[];
@@ -62,11 +68,25 @@ export interface Settings {
   secPrices: boolean;
   costEscPct: number;
   market: Market;
+  /** Units and currency on screen. The engine and the stored book stay in bbl, mcf and US dollars. */
+  display: Display;
+}
+
+/** A type curve derived from analog wells and kept with the book, so it can be applied again. */
+export interface SavedTypeCurve {
+  id: string;
+  name: string;
+  created: string;
+  wells: string[];
+  p10: { oil: ArpsParams; gas: ArpsParams };
+  p50: { oil: ArpsParams; gas: ArpsParams };
+  p90: { oil: ArpsParams; gas: ArpsParams };
 }
 
 export interface Book {
   cases: WellCase[];
   settings: Settings;
+  typeCurves?: SavedTypeCurve[];
 }
 
 export const DEFAULT_MARKET: Market = {
@@ -91,7 +111,24 @@ export const defaultSettings = (asOf: string): Settings => ({
   secPrices: false,
   costEscPct: 0,
   market: { ...DEFAULT_MARKET },
+  display: { ...DEFAULT_DISPLAY },
 });
+
+/** A book saved by an earlier version, brought up to this one (missing settings take their defaults). */
+export function withDefaults(b: Book): Book {
+  const base = defaultSettings(b.settings?.asOf ?? new Date().toISOString().slice(0, 7));
+  return {
+    ...b,
+    cases: b.cases ?? [],
+    settings: {
+      ...base,
+      ...b.settings,
+      market: { ...base.market, ...b.settings?.market },
+      display: { ...base.display, ...b.settings?.display },
+    },
+    typeCurves: b.typeCurves ?? [],
+  };
+}
 
 export const emptyBook = (asOf: string): Book => ({
   cases: [],
@@ -118,33 +155,37 @@ export function forecastFor(c: WellCase, s: Settings): ForecastParams {
   });
 }
 
+/** The engine's input for one case under the book's settings (flat deck from the month after the as-of). */
+export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = forecastFor(c, s)): CaseEconInput {
+  return {
+    id: c.id,
+    name: c.name,
+    category: c.category,
+    product: "oil",
+    interestType: "op_wi",
+    wi: c.wi,
+    nri: c.nri,
+    forecast,
+    market: s.market,
+    deck: flatDeck(addMonths(s.asOf, 1), s.wti, s.hh),
+    asOf: `${s.asOf}-01`,
+    loeFixed: c.loeFixed,
+    loeVarBoe: c.loeVarBoe,
+    overheadPerMonth: 0,
+    capex: c.capex,
+    aroUsd: 0,
+    econLimitUsd: 0,
+    costEscPct: s.costEscPct,
+    cumOil: c.history.reduce((a, h) => a + h.oil, 0),
+    cumGas: c.history.reduce((a, h) => a + h.gas, 0),
+  };
+}
+
 export function runOne(c: WellCase, s: Settings): CaseRun {
   let forecast: ForecastParams | null = null;
   try {
     forecast = forecastFor(c, s);
-    const input: CaseEconInput = {
-      id: c.id,
-      name: c.name,
-      category: c.category,
-      product: "oil",
-      interestType: "op_wi",
-      wi: c.wi,
-      nri: c.nri,
-      forecast,
-      market: s.market,
-      deck: flatDeck(addMonths(s.asOf, 1), s.wti, s.hh),
-      asOf: `${s.asOf}-01`,
-      loeFixed: c.loeFixed,
-      loeVarBoe: c.loeVarBoe,
-      overheadPerMonth: 0,
-      capex: c.capex,
-      aroUsd: 0,
-      econLimitUsd: 0,
-      costEscPct: s.costEscPct,
-      cumOil: c.history.reduce((a, h) => a + h.oil, 0),
-      cumGas: c.history.reduce((a, h) => a + h.gas, 0),
-    };
-    return { forecast, econ: runCase(input), error: null };
+    return { forecast, econ: runCase(inputFor(c, s, forecast)), error: null };
   } catch (e) {
     const msg = e instanceof EngineRefused || e instanceof Error ? e.message : String(e);
     return { forecast, econ: null, error: msg };
@@ -364,6 +405,8 @@ export function routeFile(name: string, firstBytes: Uint8Array): ImportResult["s
 
 // ---------- the demo book ----------
 
+const DEMO_COUNTY: Record<string, string> = { HENSLEY: "Midland", TATUM: "Martin", BLAKE: "Howard", CROSS: "Glasscock" };
+
 /** A small Permian-style book across every category, for trying the app before importing anything. */
 export function demoBook(asOf = "2026-11"): Book {
   const rand = (() => {
@@ -396,9 +439,11 @@ export function demoBook(asOf = "2026-11"): Book {
     name,
     api: `42-329-4${String(1000 + n)}`,
     lease: name.split(" ")[0] ?? name,
-    operator: "Demo Operating",
-    county: "Midland",
+    operator: name.startsWith("TATUM") || name.startsWith("CROSS") ? "Partner Energy" : "Demo Operating",
+    county: DEMO_COUNTY[name.split(" ")[0] ?? ""] ?? "Midland",
     state: "TX",
+    country: "US",
+    basin: "Midland Basin",
     category: "PDP",
     wi: 0.5,
     nri: 0.375,

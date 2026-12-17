@@ -51,7 +51,12 @@ docs/forecast/                   this plan and the decision log
 4. **Claude.** The `assist` Lambda calls the Claude API: column mapping when the detector is unsure, PDF and
    Word extraction with page citations and a confirm-before-apply screen, an engineer's review of each
    forecast, and chat over the user's own cases. Every call is metered to the tenant's credit balance.
-5. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+5. **Operators** (PR 4). Scenarios side by side (your case, bank downside, prices ±30%, costs +20%, volumes
+   −15%, new wells a year late), risk (tornado and Monte Carlo, P90/P50/P10 with drivers, in a web worker),
+   type curves from analog wells (P10/P50/P90, saved with the book, applied to undeveloped cases), grouping by
+   up to three fields with drill-down to the well, metric units and multiple currencies, plain-words help on
+   every term. Every number comes from the engine functions already ported.
+6. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks

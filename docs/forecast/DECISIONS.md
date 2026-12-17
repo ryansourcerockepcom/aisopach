@@ -30,6 +30,21 @@ bottom. Open questions sit at the end until he answers them.
 - Sign-in: reuse Christian Lehinger's Authentication module, as Fifth Meridian runs it (decision card, 2026-12-17),
   which confirms his written licence covers AIsopach Forecast.
 
+- Customers in order: operators first, then mineral and production buyers, then banks. Canada (NI 51-101) and
+  international users are in scope from the start, not later.
+- Operator phase approved ("Yes, sir. Do it."): put the engine's existing tools on screen first (scenarios,
+  Monte Carlo and the tornado, type curves, grouping), keep the screens very easy, and build metric units and
+  multiple currencies into the data model now. One PR per phase, nothing merged or deployed.
+
+### How units and currency work (operator phase)
+
+- The engine, the stored book and every API keep barrels, mcf and US dollars. Units (field or metric: m³,
+  e³m³, GJ, m³OE) and the currency (with the evaluator's own rate per US dollar) are a display setting on the
+  book; prices and costs are typed in the evaluator's units and converted on entry. Switching never changes a
+  result. Exchange rates are entered by hand, not fetched.
+- Still in field units: the decline-curve editor's qi (bbl/d, mcf/d). Canadian UWIs are accepted in the
+  API/UWI field; full UWI validation and province royalty regimes come with the Canada work.
+
 ### Carried over from Fifth Meridian unless Ryan says otherwise
 
 - Rust Lambdas behind API Gateway; DynamoDB (deletion protection + PITR); React + Vite app on S3 + CloudFront;
