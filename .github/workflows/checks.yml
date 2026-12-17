@@ -39,6 +39,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        with:
+          # The version comes from the app's packageManager field; the repo root has no package.json.
+          package_json_file: applications/app/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 24
