@@ -25,6 +25,8 @@ bottom. Open questions sit at the end until he answers them.
 - Pricing (licence term, seat model, AI charges) is settled later: "We can get to the pricing later." The
   licence model stays configurable until then.
 
+- The app lives at `app.aisopach.com`: "app.aisopach.com is fine" (2026-12-17).
+
 - Sign-in: reuse Christian Lehinger's Authentication module, as Fifth Meridian runs it (decision card, 2026-12-17),
   which confirms his written licence covers AIsopach Forecast.
 
@@ -38,7 +40,7 @@ bottom. Open questions sit at the end until he answers them.
 ### Working defaults (not yet confirmed by Ryan)
 
 - Product name "AIsopach Forecast"; AWS resource prefix `ais-`.
-- `app.aisopach.com` for the app, `api.aisopach.com` for the API; aisopach.com stays the marketing page.
+- `api.aisopach.com` for the API; aisopach.com stays the marketing page.
 - Same AWS account and region (us-east-2) as Fifth Meridian.
 - AI usage charged from a prepaid credit balance rather than metered invoices.
 - Self sign-up on (`AUTH_SELF_SIGNUP=on`): anyone may create an account, joining the company `AIsopachUsers` with
