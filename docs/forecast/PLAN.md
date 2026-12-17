@@ -56,7 +56,12 @@ docs/forecast/                   this plan and the decision log
    type curves from analog wells (P10/P50/P90, saved with the book, applied to undeveloped cases), grouping by
    up to three fields with drill-down to the well, metric units and multiple currencies, plain-words help on
    every term. Every number comes from the engine functions already ported.
-6. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+6. **Mineral and production buyers** (PR 5). Mineral, royalty and ORRI interests (cost-free, with or without
+   post-production deductions, net acres, lease end); "Value a deal": bid at a target return, the return an
+   offer earns, PV at several rates, value per flowing barrel, per producing barrel and per net acre, the
+   cash-flow multiple and payback; a data-room summary (production profile, top wells) and an owner
+   statement-style forecast. Read-only share links need the API and come with the sharing work.
+7. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks
