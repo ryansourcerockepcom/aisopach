@@ -1,0 +1,387 @@
+// The evaluator's book and what the app does with it: import production, forecast each well, run economics,
+// classify under SEC or SPE-PRMS and build the dashboard. Every number comes from src/engine (the twin of the
+// Rust engine); this file only wires it together. Until sign-in and the API land (phase 3) the book lives in
+// the browser.
+import {
+  type CaseClassMeta,
+  type Dashboard,
+  dashboard,
+  type ReportingMode,
+} from "./engine/classification.ts";
+import {
+  type ArpsParams,
+  addMonths,
+  buildForecast,
+  type CaseEcon,
+  type CaseEconInput,
+  DEFAULT_KNOBS,
+  EngineRefused,
+  type ForecastParams,
+  flatDeck,
+  type Market,
+  type ProdMonth,
+  type ResourceCategory,
+  runCase,
+} from "./engine/engine.ts";
+import { analyzeText, type ProdRec } from "./engine/parse.ts";
+
+export interface WellCase {
+  id: string;
+  name: string;
+  api: string;
+  lease: string;
+  operator: string;
+  county?: string;
+  state?: string;
+  category: ResourceCategory;
+  wi: number;
+  nri: number;
+  /** Monthly production, gross. */
+  history: ProdMonth[];
+  /** Fit to history ("auto") or set by hand; an undeveloped case uses its type curve. */
+  oilOverride?: Partial<ArpsParams> | null;
+  gasOverride?: Partial<ArpsParams> | null;
+  typeCurve?: { oil: ArpsParams; gas: ArpsParams } | null;
+  /** First production month for a case with no history. */
+  startMonth?: string | null;
+  capex: { month: string; usd: number }[];
+  loeFixed: number;
+  loeVarBoe: number;
+  meta: CaseClassMeta;
+  /** The file it came from. */
+  source: string;
+}
+
+export interface Settings {
+  /** Effective date, YYYY-MM. */
+  asOf: string;
+  mode: ReportingMode;
+  wti: number;
+  hh: number;
+  /** True when wti/hh are the SEC twelve-month first-day-of-month averages. */
+  secPrices: boolean;
+  costEscPct: number;
+  market: Market;
+}
+
+export interface Book {
+  cases: WellCase[];
+  settings: Settings;
+}
+
+export const DEFAULT_MARKET: Market = {
+  oil_diff: -3,
+  gas_diff: -0.6,
+  btu_factor: 1.05,
+  ngl_pct_wti: 0.3,
+  ngl_yield_bbl_per_mmcf: 0,
+  gathering_per_mcf: 0.35,
+  transport_per_bbl: 1.5,
+  sev_tax_oil_pct: 0.046,
+  sev_tax_gas_pct: 0.075,
+  ad_val_pct: 0.02,
+  water_disposal_per_bbl: 0.9,
+};
+
+export const defaultSettings = (asOf: string): Settings => ({
+  asOf,
+  mode: "prms",
+  wti: 70,
+  hh: 3.5,
+  secPrices: false,
+  costEscPct: 0,
+  market: { ...DEFAULT_MARKET },
+});
+
+export const emptyBook = (asOf: string): Book => ({
+  cases: [],
+  settings: defaultSettings(asOf),
+});
+
+export interface CaseRun {
+  forecast: ForecastParams | null;
+  econ: CaseEcon | null;
+  error: string | null;
+}
+
+export function forecastFor(c: WellCase, s: Settings): ForecastParams {
+  const undeveloped = !c.history.some((h) => h.oil > 0 || h.gas > 0);
+  return buildForecast({
+    history: c.history,
+    asOf: `${s.asOf}-01`,
+    mode: undeveloped && c.typeCurve ? "type_curve" : "auto",
+    typeCurve: c.typeCurve ?? null,
+    firstProdDate: undeveloped ? (c.startMonth ?? null) : null,
+    oilOverride: c.oilOverride ?? null,
+    gasOverride: c.gasOverride ?? null,
+    knobs: DEFAULT_KNOBS,
+  });
+}
+
+export function runOne(c: WellCase, s: Settings): CaseRun {
+  let forecast: ForecastParams | null = null;
+  try {
+    forecast = forecastFor(c, s);
+    const input: CaseEconInput = {
+      id: c.id,
+      name: c.name,
+      category: c.category,
+      product: "oil",
+      interestType: "op_wi",
+      wi: c.wi,
+      nri: c.nri,
+      forecast,
+      market: s.market,
+      deck: flatDeck(addMonths(s.asOf, 1), s.wti, s.hh),
+      asOf: `${s.asOf}-01`,
+      loeFixed: c.loeFixed,
+      loeVarBoe: c.loeVarBoe,
+      overheadPerMonth: 0,
+      capex: c.capex,
+      aroUsd: 0,
+      econLimitUsd: 0,
+      costEscPct: s.costEscPct,
+      cumOil: c.history.reduce((a, h) => a + h.oil, 0),
+      cumGas: c.history.reduce((a, h) => a + h.gas, 0),
+    };
+    return { forecast, econ: runCase(input), error: null };
+  } catch (e) {
+    const msg = e instanceof EngineRefused || e instanceof Error ? e.message : String(e);
+    return { forecast, econ: null, error: msg };
+  }
+}
+
+export interface Evaluation {
+  runs: Map<string, CaseRun>;
+  dashboard: Dashboard;
+}
+
+export function evaluate(book: Book): Evaluation {
+  const runs = new Map<string, CaseRun>();
+  for (const c of book.cases) runs.set(c.id, runOne(c, book.settings));
+  const s = book.settings;
+  const inputs = book.cases.flatMap((c) => {
+    const econ = runs.get(c.id)?.econ;
+    return econ ? [{ case: econ, meta: c.meta }] : [];
+  });
+  return {
+    runs,
+    dashboard: dashboard(inputs, {
+      mode: s.mode,
+      asOf: s.asOf,
+      deckBasis: s.secPrices ? "sec_average" : "forecast",
+      costsEscalated: s.costEscPct !== 0,
+      boeGas: DEFAULT_KNOBS.boeGas,
+    }),
+  };
+}
+
+// ---------- import ----------
+
+export const IMPORT_LIMITS = { maxRows: 250_000, maxBytes: 50 * 1024 * 1024 };
+
+export interface ImportResult {
+  file: string;
+  status: "added" | "needs_mapping" | "failed" | "server";
+  added: number;
+  merged: number;
+  wells: number;
+  months: number;
+  vendor: string | null;
+  message: string;
+}
+
+const keyOf = (r: { api: string; well: string; lease: string }) =>
+  r.api || `${r.well}|${r.lease}`.toUpperCase();
+
+let seq = 0;
+export const newId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+/** Text files (CSV, TSV, ARIES and PHDWin flat exports) are read here; everything else goes to the server. */
+export function importText(file: string, text: string, book: Book): { book: Book; result: ImportResult } {
+  const a = analyzeText(text, IMPORT_LIMITS);
+  const base = { file, added: 0, merged: 0, wells: 0, months: 0, vendor: a.vendor };
+  if (a.status === "failed")
+    return { book, result: { ...base, status: "failed", message: a.reason ?? "The file could not be read." } };
+  if (!a.extracted)
+    return {
+      book,
+      result: {
+        ...base,
+        status: "needs_mapping",
+        message:
+          "The columns were not recognised with enough confidence. AI-assisted mapping will propose one for you to confirm.",
+      },
+    };
+  const byKey = new Map<string, ProdRec[]>();
+  for (const r of a.extracted.production) {
+    const k = keyOf(r);
+    byKey.set(k, [...(byKey.get(k) ?? []), r]);
+  }
+  const cases = [...book.cases];
+  let added = 0;
+  let merged = 0;
+  let months = 0;
+  for (const [k, recs] of byKey) {
+    const first = recs[0] as ProdRec;
+    const monthly = new Map<string, ProdMonth>();
+    for (const r of recs) {
+      const m = monthly.get(r.month) ?? { month: r.month, oil: 0, gas: 0, water: 0, ngl: 0, days: 0 };
+      m.oil += r.oil;
+      m.gas += r.gas;
+      m.water = (m.water ?? 0) + r.water;
+      m.ngl = (m.ngl ?? 0) + r.ngl;
+      m.days = Math.max(m.days ?? 0, r.days);
+      monthly.set(r.month, m);
+    }
+    months += monthly.size;
+    const at = cases.findIndex((c) => keyOf({ api: c.api, well: c.name, lease: c.lease }) === k);
+    if (at >= 0) {
+      const c = cases[at] as WellCase;
+      const hist = new Map(c.history.map((h) => [h.month, h]));
+      for (const [m, v] of monthly) hist.set(m, v);
+      cases[at] = { ...c, history: [...hist.values()].sort((x, y) => x.month.localeCompare(y.month)) };
+      merged++;
+    } else {
+      cases.push({
+        id: newId(),
+        name: first.well || first.lease || first.api,
+        api: first.api,
+        lease: first.lease,
+        operator: first.operator,
+        county: first.county,
+        state: first.state,
+        category: "PDP",
+        wi: first.wi ?? 1,
+        nri: first.nri ?? 0.8,
+        history: [...monthly.values()].sort((x, y) => x.month.localeCompare(y.month)),
+        capex: [],
+        loeFixed: 0,
+        loeVarBoe: 8,
+        meta: {},
+        source: file,
+      });
+      added++;
+    }
+  }
+  const warn = a.extracted.warnings.length ? ` ${a.extracted.warnings.length} warning(s).` : "";
+  return {
+    book: { ...book, cases },
+    result: {
+      ...base,
+      status: "added",
+      added,
+      merged,
+      wells: byKey.size,
+      months,
+      message: `${byKey.size} well(s), ${months} well-months: ${added} new, ${merged} updated.${warn}`,
+    },
+  };
+}
+
+/** What happens to a file the browser does not read itself. */
+export function routeFile(name: string, firstBytes: Uint8Array): ImportResult["status"] | "text" {
+  const b = firstBytes;
+  const starts = (...sig: number[]) => sig.every((v, i) => b[i] === v);
+  if (starts(0x25, 0x50, 0x44, 0x46)) return "server"; // PDF
+  if (starts(0x50, 0x4b)) return "server"; // XLSX, DOCX, PHZ, ZIP
+  if (starts(0xd0, 0xcf, 0x11, 0xe0)) return "server"; // XLS, DOC
+  if (b.length > 19 && String.fromCharCode(...b.slice(4, 19)).startsWith("Standard ")) return "server"; // MDB
+  if (starts(0x89, 0x50, 0x4e, 0x47) || starts(0xff, 0xd8, 0xff)) return "server"; // images
+  const ext = name.toLowerCase().split(".").pop() ?? "";
+  if (b.slice(0, 512).includes(0) && !starts(0xff, 0xfe) && !starts(0xfe, 0xff)) return "failed";
+  return ext === "pdf" ? "server" : "text";
+}
+
+// ---------- the demo book ----------
+
+/** A small Permian-style book across every category, for trying the app before importing anything. */
+export function demoBook(asOf = "2026-11"): Book {
+  const rand = (() => {
+    let s = 42;
+    return () => {
+      s = (s * 1664525 + 1013904223) % 4294967296;
+      return s / 4294967296;
+    };
+  })();
+  const hist = (qi: number, di: number, b: number, months: number, gor: number): ProdMonth[] =>
+    Array.from({ length: months }, (_, i) => {
+      const t = i + 0.5;
+      const q = qi / (1 + b * di * (t / 12)) ** (1 / b);
+      const noise = 0.92 + rand() * 0.16;
+      const oil = Math.round(q * 30.4 * noise);
+      return {
+        month: addMonths(asOf, i - months + 1),
+        oil,
+        gas: Math.round(oil * gor * (0.95 + rand() * 0.1)),
+        water: Math.round(oil * 1.8),
+        days: 30,
+      };
+    });
+  const tc = (qi: number): { oil: ArpsParams; gas: ArpsParams } => ({
+    oil: { qi, di: 0.85, b: 1.1, dmin: 0.07 },
+    gas: { qi: qi * 3.2, di: 0.8, b: 1.1, dmin: 0.07 },
+  });
+  const pdp = (n: number, name: string, qi: number, age: number): WellCase => ({
+    id: `demo-${n}`,
+    name,
+    api: `42-329-4${String(1000 + n)}`,
+    lease: name.split(" ")[0] ?? name,
+    operator: "Demo Operating",
+    county: "Midland",
+    state: "TX",
+    category: "PDP",
+    wi: 0.5,
+    nri: 0.375,
+    history: hist(qi, 1.1, 1.0, age, 2.8),
+    capex: [],
+    loeFixed: 6500,
+    loeVarBoe: 4,
+    meta: {},
+    source: "Demo book",
+  });
+  const undeveloped = (
+    n: number,
+    name: string,
+    category: ResourceCategory,
+    qi: number,
+    start: number,
+    meta: CaseClassMeta = {},
+  ): WellCase => ({
+    ...pdp(n, name, 0, 0),
+    category,
+    history: [],
+    typeCurve: tc(qi),
+    startMonth: addMonths(asOf, start),
+    capex: [{ month: addMonths(asOf, start - 3), usd: 7_800_000 }],
+    meta,
+  });
+  return {
+    settings: defaultSettings(asOf),
+    cases: [
+      pdp(1, "HENSLEY 1H", 650, 30),
+      pdp(2, "HENSLEY 2H", 720, 22),
+      pdp(3, "TATUM 4H", 480, 48),
+      pdp(4, "TATUM 5H", 560, 40),
+      pdp(5, "BLAKE 1H", 830, 14),
+      pdp(6, "BLAKE 2H", 300, 70),
+      undeveloped(7, "HENSLEY 3H", "PUD", 700, 9, { bookedMonth: asOf }),
+      undeveloped(8, "TATUM 6H", "PUD", 640, 70, { bookedMonth: addMonths(asOf, -6) }),
+      undeveloped(9, "BLAKE 3H", "PROB", 600, 18),
+      undeveloped(10, "BLAKE 4H", "POSS", 520, 30),
+      undeveloped(11, "CROSS 1H (Wolfcamp D)", "C2", 580, 36, {
+        chanceOfDevelopment: 0.6,
+        subclass: "Development Pending",
+      }),
+      undeveloped(12, "CROSS 2H (Wolfcamp D)", "C1", 500, 40, {
+        chanceOfDevelopment: 0.6,
+        subclass: "Development Pending",
+      }),
+      undeveloped(13, "NORTH PROSPECT", "U2", 900, 48, {
+        chanceOfDiscovery: 0.3,
+        chanceOfDevelopment: 0.7,
+        subclass: "Prospect",
+      }),
+    ],
+  };
+}
