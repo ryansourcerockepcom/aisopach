@@ -1,0 +1,17 @@
+[package]
+name = "intake"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# "Drop everything at once": tells what each uploaded file is from its bytes, never its name alone, and turns
+# what it can into row grids for the engine's column detector (engine::parse). Spreadsheets (XLSX, XLSM, XLS,
+# ODS) through calamine; Word through its XML; CSV and TSV as text. PDFs and native ARIES / PHDWin databases
+# are recognised and routed, not read here. Pure: bytes in, data out, no AWS, nothing executed.
+
+[dependencies]
+engine = { path = "../engine" }
+calamine = { version = "0.40", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+serde.workspace = true
+regex-lite.workspace = true

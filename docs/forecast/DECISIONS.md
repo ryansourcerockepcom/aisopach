@@ -1,0 +1,49 @@
+# Decisions: AIsopach Forecast
+
+Ryan Messer's decisions for the forecasting product, in his words where he gave them. Append, newest at the
+bottom. Open questions sit at the end until he answers them.
+
+## 2026-12-16: The product (voice call)
+
+- "I want to use the AIsopach website as a new tool. I want to take the forecast work that you did when you
+  built Fifth Meridian, pull that out and make it its own standalone application. I want it to be better than
+  PhD Win."
+- "The only thing that we're going to pull from Fifth Meridian is the forecasting tools part of the app."
+- "I want people to be able to just dump files. Everything at once: Excel files, PDFs, Word documents, PHZ
+  files, Aries files, etc."
+- "I want this app to be built on the same platform and framework and security that we built Fifth Meridian on."
+- "I want people to be able to just log on to the website, pay the $199, and have a license and access to use
+  it. And if there's a cost to use the AI, then we need to obviously charge them a bit to use that feature."
+- "I want it to be a full resource evaluation tool to give people P1, P2, P3, contingent reserves, all
+  categories, with a dashboard."
+- Asked whether SEC and SPE-PRMS reporting should both be built in as switchable modes: "Absolutely."
+
+## 2026-12-17
+
+- Build it in the aisopach repo: "Yes, build it in the repo." The marketing page stays at the root; the app
+  lives beside it and the Pages workflow publishes only the page's own files.
+- Pricing (licence term, seat model, AI charges) is settled later: "We can get to the pricing later." The
+  licence model stays configurable until then.
+
+### Carried over from Fifth Meridian unless Ryan says otherwise
+
+- Rust Lambdas behind API Gateway; DynamoDB (deletion protection + PITR); React + Vite app on S3 + CloudFront;
+  Cognito through the shared Authentication module, UUID-only usernames; AVP per tenant; SSM for names and
+  secrets; idempotent Bash deploy scripts, never CloudFormation; pay-per-use only, no VPC, no NAT.
+- Ryan names every AWS resource before it is created. Nothing is deployed without his go.
+
+### Working defaults (not yet confirmed by Ryan)
+
+- Product name "AIsopach Forecast"; AWS resource prefix `ais-`.
+- `app.aisopach.com` for the app, `api.aisopach.com` for the API; aisopach.com stays the marketing page.
+- Same AWS account and region (us-east-2) as Fifth Meridian.
+- AI usage charged from a prepaid credit balance rather than metered invoices.
+
+## Open questions
+
+1. Licence: one-time, yearly or monthly; per user or per company. (Deferred by Ryan.)
+2. AI pricing: prepaid credits (default) or metered billing; the markup over cost.
+3. Who may sign up: anyone with a card, or an approval step first.
+4. Native ARIES (.mdb/.accdb) and PHDWin (.phz) readers: first release, or after launch with their CSV and
+   Excel exports accepted first (the intake crate already recognises and holds the native files).
+5. Confirm the working defaults above.

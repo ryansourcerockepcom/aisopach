@@ -1,0 +1,41 @@
+name: Checks
+
+# The forecast engine and intake crates, and the engine's TypeScript twin. Any failure fails the PR.
+# CodeBuild runs the same commands before any deploy (same rule as Fifth Meridian's buildspec).
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/lambdas
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            services/lambdas/target
+          key: cargo-${{ hashFiles('services/lambdas/Cargo.lock', 'services/lambdas/rust-toolchain.toml') }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  engine-ts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test --experimental-strip-types --no-warnings applications/app/src/engine/*.test.ts

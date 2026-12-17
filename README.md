@@ -26,6 +26,23 @@ with correct absolute paths:
 python3 -m http.server 8080    # then open http://localhost:8080
 ```
 
+## AIsopach Forecast
+
+The repo also holds **AIsopach Forecast**, the resource-evaluation app (a PHDWin replacement) built from Fifth
+Meridian's reserves engine. None of it is published by the Pages workflow, which ships only the files above.
+
+```
+applications/app/src/engine/   TypeScript twin of the engine (browser previews, the behavioural spec)
+services/lambdas/engine/       Rust engine: forecasts, economics, SEC / SPE-PRMS classification, dashboard
+services/lambdas/intake/       Rust intake: tells every dropped file apart and reads what it can
+docs/forecast/                 PLAN.md and DECISIONS.md
+```
+
+```bash
+cd services/lambdas && cargo test --workspace
+node --test --experimental-strip-types --no-warnings applications/app/src/engine/*.test.ts
+```
+
 ## Brand
 
 | | |

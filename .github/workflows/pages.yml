@@ -42,11 +42,19 @@ jobs:
           sed -i -E "s/(site\.(css|js))\?v=[A-Za-z0-9]*/\1?v=${GITHUB_SHA::7}/g" index.html
           grep -o 'site\.\(css\|js\)?v=[a-f0-9]*' index.html
 
+      - name: Collect only the public site
+        # The repo also holds the forecast app's source (applications/, services/, docs/). Only the
+        # marketing page's own files are published; nothing else ever reaches aisopach.com.
+        run: |
+          mkdir _site
+          cp -r index.html assets CNAME robots.txt sitemap.xml .nojekyll _site/
+          find _site -type f | sort
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
 
       - id: deployment
         uses: actions/deploy-pages@v4
