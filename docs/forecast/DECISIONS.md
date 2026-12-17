@@ -41,6 +41,11 @@ bottom. Open questions sit at the end until he answers them.
 - `app.aisopach.com` for the app, `api.aisopach.com` for the API; aisopach.com stays the marketing page.
 - Same AWS account and region (us-east-2) as Fifth Meridian.
 - AI usage charged from a prepaid credit balance rather than metered invoices.
+- Self sign-up on (`AUTH_SELF_SIGNUP=on`): anyone may create an account, joining the company `AIsopachUsers` with
+  the role Basic, then buys a licence. Each such person is a tenant of one (their `sub`); a company set up for a
+  team shares `CO#<clientId>`. The API takes the tenant from the module's `custom:clientId`, and refuses a token
+  whose `custom:applicationId` isn't `aisopach`.
+- The module's step-up "stake" is a licence of one's own (`ais-Accounts`, `TenantId=<sub>`, `Key=LICENCE`).
 
 ## Open questions
 

@@ -54,8 +54,18 @@ ensure_route() {
 ensure_route "POST /v1/billing/webhook"
 
 step "JWT authorizer on the shared sign-in"
+# Unless names.env pins them, the issuer and audience are the sign-in pool and client 07-auth-stack.sh made.
+if [[ -z $AUTH_ISSUER ]]; then
+  pool=$(read_or_empty aws cognito-idp list-user-pools --region "$REGION" --max-results 60 \
+    --query "UserPools[?Name=='$AUTH_POOL'].Id" --output text)
+  [[ -n $pool ]] && AUTH_ISSUER="https://cognito-idp.$REGION.amazonaws.com/$pool"
+fi
+if [[ -z $AUTH_AUDIENCE && -n ${pool:-} ]]; then
+  AUTH_AUDIENCE=$(read_or_empty aws cognito-idp list-user-pool-clients --region "$REGION" --user-pool-id "$pool" \
+    --max-results 60 --query "UserPoolClients[?ClientName=='$AUTH_CLIENT'].ClientId" --output text)
+fi
 if [[ -z $AUTH_ISSUER || -z $AUTH_AUDIENCE ]]; then
-  echo "   stop: AUTH_ISSUER and AUTH_AUDIENCE are empty in names.env until the sign-in stack is deployed."
+  echo "   stop: no $AUTH_POOL or $AUTH_CLIENT yet. Run 07-auth-stack.sh first."
   exit 0
 fi
 auth=$(aws apigatewayv2 get-authorizers --region "$REGION" --api-id "$api_id" \

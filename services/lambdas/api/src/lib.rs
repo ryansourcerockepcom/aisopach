@@ -27,6 +27,46 @@ pub struct Config {
     /// Where checkout sends the customer back to.
     pub app_url: String,
     pub stripe_tolerance_s: i64,
+    /// The sign-in module's application id for AIsopach (`custom:applicationId`); a token for any other app is refused.
+    #[serde(default = "default_application_id")]
+    pub application_id: String,
+    /// The company self sign-up puts everyone in (the module's `selfSignup.clientId`). Its members are each their own
+    /// tenant; members of any other company share that company's tenant.
+    #[serde(default = "default_signup_company")]
+    pub signup_company: String,
+}
+
+fn default_application_id() -> String {
+    "aisopach".into()
+}
+
+fn default_signup_company() -> String {
+    "AIsopachUsers".into()
+}
+
+/// The tenant a signed-in person works in, from the sign-in module's claims. Someone who signed themselves up (or has
+/// no company yet) is a tenant of one: their `sub`, which is also the key the module's stake probe reads. A member of a
+/// company set up for them shares `CO#<clientId>`, which no `sub` (a UUID) can equal. A token from another
+/// application is refused.
+pub fn caller_from(
+    cfg: &Config,
+    sub: &str,
+    application_id: Option<&str>,
+    client_id: Option<&str>,
+    email: Option<&str>,
+) -> Option<Caller> {
+    if sub.is_empty() || application_id != Some(cfg.application_id.as_str()) {
+        return None;
+    }
+    let tenant_id = match client_id {
+        Some(c) if !c.is_empty() && c != cfg.signup_company => format!("CO#{c}"),
+        _ => sub.to_string(),
+    };
+    Some(Caller {
+        user_id: sub.to_string(),
+        tenant_id,
+        email: email.map(str::to_string),
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

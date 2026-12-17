@@ -35,18 +35,21 @@ async fn main() -> Result<(), Error> {
     .await
 }
 
-/// The caller from the JWT authorizer: `sub` is the user, `custom:tenant` the tenant the sign-up assigned.
-fn caller(req: &Request) -> Option<Caller> {
+/// The caller from the JWT authorizer's claims (the shared sign-in module's access token): `api::caller_from`.
+fn caller(cfg: &Config, req: &Request) -> Option<Caller> {
     let ctx = req.request_context();
     let lambda_http::request::RequestContext::ApiGatewayV2(v2) = ctx else {
         return None;
     };
     let claims = &v2.authorizer.as_ref()?.jwt.as_ref()?.claims;
-    Some(Caller {
-        user_id: claims.get("sub")?.clone(),
-        tenant_id: claims.get("custom:tenant")?.clone(),
-        email: claims.get("email").cloned(),
-    })
+    let get = |k: &str| claims.get(k).map(String::as_str);
+    api::caller_from(
+        cfg,
+        get("sub")?,
+        get("custom:applicationId"),
+        get("custom:clientId"),
+        get("email"),
+    )
 }
 
 async fn handle(app: &App, req: Request) -> Result<Response<Body>, Error> {
@@ -55,7 +58,7 @@ async fn handle(app: &App, req: Request) -> Result<Response<Body>, Error> {
         method: req.method().as_str().to_string(),
         path: req.uri().path().to_string(),
         body: req.body().to_vec(),
-        caller: caller(&req),
+        caller: caller(&app.cfg, &req),
         stripe_signature: req
             .headers()
             .get("stripe-signature")

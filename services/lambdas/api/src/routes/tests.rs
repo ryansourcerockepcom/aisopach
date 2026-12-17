@@ -103,6 +103,8 @@ fn cfg(term: Term, seats: Seats) -> Config {
         upload_max_bytes: 50 * 1_048_576,
         app_url: "https://app.example".into(),
         stripe_tolerance_s: 300,
+        application_id: "aisopach".into(),
+        signup_company: "AIsopachUsers".into(),
     }
 }
 
@@ -371,4 +373,19 @@ fn the_xlsx_fixture_reads_through_the_report_shape() {
         .find(|s| s["sheet"] == "Production")
         .unwrap();
     assert_eq!(prod["production"][0]["month"], "2025-01");
+}
+
+#[test]
+fn tenant_comes_from_the_sign_in_claims() {
+    let c = cfg(Term::Annual, Seats::PerUser);
+    let me = crate::caller_from(&c, "u-1", Some("aisopach"), Some("AIsopachUsers"), None).unwrap();
+    assert_eq!(me.tenant_id, "u-1");
+    let none = crate::caller_from(&c, "u-1", Some("aisopach"), None, None).unwrap();
+    assert_eq!(none.tenant_id, "u-1");
+    let co = crate::caller_from(&c, "u-1", Some("aisopach"), Some("Acme"), Some("a@b.c")).unwrap();
+    assert_eq!(co.tenant_id, "CO#Acme");
+    assert_eq!(co.email.as_deref(), Some("a@b.c"));
+    assert!(crate::caller_from(&c, "u-1", Some("fifthmeridian"), Some("Acme"), None).is_none());
+    assert!(crate::caller_from(&c, "u-1", None, None, None).is_none());
+    assert!(crate::caller_from(&c, "", Some("aisopach"), None, None).is_none());
 }

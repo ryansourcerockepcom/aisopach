@@ -47,3 +47,61 @@ change() {
 exists() { "$@" >/dev/null 2>&1; }
 
 tags_json() { printf '[{"Key":"%s","Value":"%s"}]' "$TAG_KEY" "$TAG_VALUE"; }
+
+# read_or_empty COMMAND...: a read-only lookup's text output, with None and errors as empty.
+read_or_empty() {
+  local out
+  out=$("$@" 2>/dev/null) || out=""
+  [[ $out == None ]] && out=""
+  printf '%s' "$out"
+}
+
+# planned_id LABEL: the stand-in for an id that only exists after --apply.
+planned_id() { printf '(planned %s)' "$1"; }
+is_planned() { [[ $1 == "(planned "* ]]; }
+
+# ensure_auth_table NAME HASH [RANGE] [GSI...]: an on-demand table with deletion protection and PITR. Each GSI is
+# NAME:HASH[:RANGE], projecting all. A table that exists is only checked for deletion protection.
+ensure_auth_table() {
+  local name=$1 hash=$2 range=${3:-}; shift 3 || shift $#
+  step "table $name"
+  local prot
+  prot=$(read_or_empty aws dynamodb describe-table --region "$REGION" --table-name "$name" \
+    --query Table.DeletionProtectionEnabled --output text)
+  if [[ $prot == True ]]; then ok "exists, deletion protection on"; return; fi
+  [[ -z $prot ]] || die "$name exists without deletion protection. Fix by hand."
+  local attrs="AttributeName=$hash,AttributeType=S" keys="AttributeName=$hash,KeyType=HASH" gsis=() seen=" $hash "
+  if [[ -n $range ]]; then
+    attrs+=" AttributeName=$range,AttributeType=S"; keys+=" AttributeName=$range,KeyType=RANGE"; seen+="$range "
+  fi
+  local g gname ghash grange gkeys
+  for g in "$@"; do
+    IFS=: read -r gname ghash grange <<<"$g"
+    gkeys="{\"AttributeName\":\"$ghash\",\"KeyType\":\"HASH\"}"
+    [[ $seen == *" $ghash "* ]] || { attrs+=" AttributeName=$ghash,AttributeType=S"; seen+="$ghash "; }
+    if [[ -n $grange ]]; then
+      gkeys+=",{\"AttributeName\":\"$grange\",\"KeyType\":\"RANGE\"}"
+      [[ $seen == *" $grange "* ]] || { attrs+=" AttributeName=$grange,AttributeType=S"; seen+="$grange "; }
+    fi
+    gsis+=("{\"IndexName\":\"$gname\",\"KeySchema\":[$gkeys],\"Projection\":{\"ProjectionType\":\"ALL\"}}")
+  done
+  local gsi_arg=()
+  if (( ${#gsis[@]} )); then gsi_arg=(--global-secondary-indexes "[$(IFS=,; echo "${gsis[*]}")]"); fi
+  # shellcheck disable=SC2086 # attrs and keys are space-separated CLI shorthand lists
+  change "create $name (on-demand, deletion protection${gsis:+, ${#gsis[@]} index(es)})" \
+    aws dynamodb create-table --region "$REGION" --table-name "$name" --billing-mode PAY_PER_REQUEST \
+      --attribute-definitions $attrs --key-schema $keys "${gsi_arg[@]}" --deletion-protection-enabled \
+      --tags "Key=$TAG_KEY,Value=$TAG_VALUE"
+  (( PLAN )) || aws dynamodb wait table-exists --region "$REGION" --table-name "$name"
+  change "point-in-time recovery on $name" aws dynamodb update-continuous-backups --region "$REGION" \
+    --table-name "$name" --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true
+}
+
+# ensure_param NAME VALUE: a String parameter with this value (the value is never printed).
+ensure_param() {
+  local name=$1 value=$2 have
+  have=$(read_or_empty aws ssm get-parameter --region "$REGION" --name "$name" --query Parameter.Value --output text)
+  if [[ $have == "$value" ]]; then ok "$name"; return; fi
+  change "${have:+update}${have:-create} parameter $name" aws ssm put-parameter --region "$REGION" --name "$name" \
+    --type String --value "$value" --overwrite
+}

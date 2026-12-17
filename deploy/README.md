@@ -14,9 +14,13 @@ every resource first. Until `NAMES_CONFIRMED=yes` is set on his word, `--apply` 
 | `04-iam.sh` | The API's role: its table, its upload prefix, its parameters, its logs |
 | `05-lambda.sh` | `ais-api` from CodeBuild's `out/ais-api/bootstrap.zip` (arm64, provided.al2023) |
 | `06-api.sh` | HTTP API, CORS for the app, the Stripe webhook route, then the JWT routes once the sign-in pool exists |
+| `07-auth-stack.sh` | The sign-in module's tables, pool and client, policy store, origin secret, alarm topic, runtime configuration |
+| `08-auth-lambdas.sh` | His three functions (repacked with their configuration), the pool's triggers, his API behind the origin check |
 
-Still to write: the shared sign-in's stack (Fifth Meridian's `05c`/`05d`, renamed), the CodeBuild project, the
-certificate, CloudFront for `app.aisopach.com`, DNS, and alarms.
+Run order for sign-in: 07, 08, 07 again (so the configuration names his API), 08 again (so the zips carry it), then 06.
+
+Still to write: the CodeBuild project, the certificate, CloudFront for `app.aisopach.com` (with the `/auth/*`
+behaviour that sends `x-auth-origin`), DNS, and the SES domain identity for `no-reply@aisopach.com`.
 
 ```bash
 deploy/01-tables.sh            # plan: read-only, prints what would change
