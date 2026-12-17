@@ -19,8 +19,12 @@ every resource first. Until `NAMES_CONFIRMED=yes` is set on his word, `--apply` 
 
 Run order for sign-in: 07, 08, 07 again (so the configuration names his API), 08 again (so the zips carry it), then 06.
 
-Still to write: the CodeBuild project, the certificate, CloudFront for `app.aisopach.com` (with the `/auth/*`
-behaviour that sends `x-auth-origin`), DNS, and the SES domain identity for `no-reply@aisopach.com`.
+| `09-certificates.sh` | ACM: `app.aisopach.com` (us-east-1, CloudFront); `api.` and `auth-origin.aisopach.com` (us-east-2) |
+| `10-cdn.sh` | CloudFront `ais-cdn-App`: the app from its private bucket, `/auth/*` to the sign-in API with `x-auth-origin` |
+| `11-dns.sh` | Custom domains for both APIs and the A/AAAA aliases; `aisopach.com` itself (GitHub Pages) is never touched |
+
+Still to write: the CodeBuild project, the app's upload to its bucket with a CloudFront invalidation, and the SES
+domain identity for `no-reply@aisopach.com`.
 
 ```bash
 deploy/01-tables.sh            # plan: read-only, prints what would change

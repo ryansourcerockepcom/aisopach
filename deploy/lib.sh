@@ -105,3 +105,13 @@ ensure_param() {
   change "${have:+update}${have:-create} parameter $name" aws ssm put-parameter --region "$REGION" --name "$name" \
     --type String --value "$value" --overwrite
 }
+
+# find_cert REGION TAG: the ARN of the certificate tagged Name=TAG, or nothing.
+find_cert() {
+  local rg=$1 tag=$2 arn
+  for arn in $(read_or_empty aws acm list-certificates --region "$rg" \
+      --query 'CertificateSummaryList[].CertificateArn' --output text); do
+    [[ $(aws acm list-tags-for-certificate --region "$rg" --certificate-arn "$arn" \
+      --query "Tags[?Key=='Name'].Value | [0]" --output text) == "$tag" ]] && { printf '%s' "$arn"; return; }
+  done
+}
