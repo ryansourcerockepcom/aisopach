@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReportingMode } from "./engine/classification.ts";
+import { LIVE, intake } from "./live/api.ts";
+import { Session } from "./live/auth.ts";
+import { Account } from "./screens/Account.tsx";
 import { Cases } from "./screens/Cases.tsx";
 import { DashboardScreen } from "./screens/Dashboard.tsx";
 import { Import } from "./screens/Import.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
+import { SignIn } from "./screens/SignIn.tsx";
 import { type Book, demoBook, emptyBook, evaluate } from "./workbench.ts";
 
 const STORE = "aisopach-forecast/book/v1";
@@ -19,17 +23,32 @@ function load(): Book {
   return emptyBook(thisMonth());
 }
 
-type Tab = "dashboard" | "import" | "cases" | "settings";
+type Tab = "dashboard" | "import" | "cases" | "settings" | "account";
 const TABS: [Tab, string][] = [
   ["dashboard", "Dashboard"],
   ["import", "Import"],
   ["cases", "Cases"],
   ["settings", "Settings"],
+  ...(LIVE ? ([["account", "Account"]] as [Tab, string][]) : []),
 ];
 
+/** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
 export function App() {
+  const [session] = useState(() => (LIVE ? new Session() : null));
+  const [state, setState] = useState<"checking" | "out" | "in">(LIVE ? "checking" : "in");
+  useEffect(() => {
+    if (session) void session.restore().then((ok) => setState(ok ? "in" : "out"));
+  }, [session]);
+  if (session && state === "checking") return <div className="signin muted">Loading…</div>;
+  if (session && state === "out") return <SignIn session={session} onSignedIn={() => setState("in")} />;
+  return <Workbench session={session} onSignOut={() => void session?.signOut().then(() => setState("out"))} />;
+}
+
+function Workbench({ session, onSignOut }: { session: Session | null; onSignOut: () => void }) {
   const [book, setBook] = useState<Book>(load);
-  const [tab, setTab] = useState<Tab>(() => (load().cases.length ? "dashboard" : "import"));
+  const [tab, setTab] = useState<Tab>(() =>
+    new URLSearchParams(location.search).has("checkout") ? "account" : load().cases.length ? "dashboard" : "import",
+  );
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
     localStorage.setItem(STORE, JSON.stringify(book));
@@ -101,12 +120,14 @@ export function App() {
               setBook(demoBook(thisMonth()));
               setTab("dashboard");
             }}
+            upload={session ? (f) => intake(session, f) : undefined}
           />
         )}
         {tab === "cases" && (
           <Cases book={book} setBook={setBook} runs={ev.runs} open={open} setOpen={setOpen} />
         )}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}
+        {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
       </main>
       <footer className="foot">
         Evaluator's analysis, computed by the AIsopach engine. Not a reserves report until signed by a qualified

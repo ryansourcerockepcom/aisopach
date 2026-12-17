@@ -1,17 +1,29 @@
 import { type DragEvent, useState } from "react";
-import { type Book, type ImportResult, importText, routeFile } from "../workbench.ts";
+import {
+  type Book,
+  type ImportResult,
+  type ServerSheet,
+  importServerReport,
+  importText,
+  routeFile,
+} from "../workbench.ts";
 
 const SERVER_NOTE =
-  "Read on the server once sign-in is live: Excel, Word and ZIP files by the intake service, PDFs and scans by AI extraction you confirm, ARIES and PHDWin databases by the native reader.";
+  "Read on the server once you are signed in with a licence: Excel, Word and ZIP files by the intake service, PDFs and scans by AI extraction you confirm, ARIES and PHDWin databases by the native reader.";
+
+/** Sends one file to the server and answers its reading (live/api.ts intake), or says why it can't. */
+export type Upload = (file: File) => Promise<{ sheets: ServerSheet[] }>;
 
 export function Import({
   book,
   setBook,
   onDemo,
+  upload,
 }: {
   book: Book;
   setBook: (b: Book) => void;
   onDemo: () => void;
+  upload?: Upload;
 }) {
   const [results, setResults] = useState<ImportResult[]>([]);
   const [over, setOver] = useState(false);
@@ -27,6 +39,14 @@ export function Import({
         const r = importText(f.name, await f.text(), next);
         next = r.book;
         out.push(r.result);
+      } else if (route === "server" && upload) {
+        try {
+          const r = importServerReport(f.name, (await upload(f)).sheets, next);
+          next = r.book;
+          out.push(...r.results);
+        } catch (e) {
+          out.push({ ...base, status: "failed", message: (e as Error).message });
+        }
       } else if (route === "server") out.push({ ...base, status: "server", message: SERVER_NOTE });
       else out.push({ ...base, status: "failed", message: "The file type is not recognised." });
     }

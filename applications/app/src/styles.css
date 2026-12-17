@@ -511,3 +511,28 @@ button.link:hover {
 .tip b {
   font-weight: 500;
 }
+
+.signin {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.signin form {
+  width: min(400px, 100%);
+  display: grid;
+  gap: 4px;
+}
+.signin .brand {
+  margin-bottom: 12px;
+}
+.num.big {
+  font-size: 28px;
+}
+.signin .row {
+  align-items: center;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
