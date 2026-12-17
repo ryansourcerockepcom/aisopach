@@ -1,0 +1,16 @@
+[package]
+name = "account"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# Licences and AI credits, as pure rules: what a plan sells, whether a tenant is entitled today, what a Claude
+# call costs and charges, and whether a Stripe webhook is genuine. Prices, markup and the licence model come from
+# configuration (SSM), never from code, so pricing can be settled later without a release.
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+hmac = "0.12"
+sha2 = "0.10"
+subtle = "2"

@@ -1,0 +1,188 @@
+{
+  "poolDeleted": true,
+  "poolId": "us-east-2_dNoSGgXwA",
+  "deleted": [
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-origin"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-origin-authorizer"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-ClientDetail"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-AuditLogs"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-UserProfiles"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-ExchangeCodes"
+    },
+    {
+      "kind": "store",
+      "resource": "8VPcuhsK6TNpo7Z1sk7Cqj"
+    },
+    {
+      "kind": "store",
+      "resource": "Y1yiSESincmzShJE8LpaED"
+    },
+    {
+      "kind": "store",
+      "resource": "LRMXgxFhWA1tV9sMaZe4v8"
+    },
+    {
+      "kind": "secret",
+      "resource": "arn:aws:secretsmanager:us-east-2:486553676298:secret:shared-tools-temp-auth-origin-PSdS2f"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-origin"
+    }
+  ],
+  "abandoned": false,
+  "reusedMailgunSecretDeleted": false,
+  "recovery": "Disposable Cognito users and test records are intentionally removed; no restoration is claimed.",
+  "consumerResourcesDeleted": [
+    {
+      "kind": "dns",
+      "resource": "_1bafceab368d68a48d2f02abf5c8c604.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "api.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "_64d5c740c23c511a0f2e4b6a59c951af.api.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "auth.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "one.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "two.test.auxilar.com."
+    },
+    {
+      "kind": "distribution",
+      "resource": "E35T6NGH5L8MIP"
+    },
+    {
+      "kind": "api-domain",
+      "resource": "api.test.auxilar.com"
+    },
+    {
+      "kind": "http-api",
+      "resource": "yd63fwe4u1"
+    },
+    {
+      "kind": "cache-policy",
+      "resource": "496e8aa4-7cb6-47e5-aa97-a01bff769288"
+    },
+    {
+      "kind": "origin-request-policy",
+      "resource": "b3de1f37-b5f6-43a3-b704-69cd841d7738"
+    },
+    {
+      "kind": "origin-access-control",
+      "resource": "E3HXGINQZ3HT57"
+    },
+    {
+      "kind": "bucket",
+      "resource": "shared-tools-temp-486553676298-portal"
+    },
+    {
+      "kind": "certificate",
+      "resource": "arn:aws:acm:us-east-1:486553676298:certificate/82019aec-aaaf-4131-9acf-4ecc9d6b80ae"
+    },
+    {
+      "kind": "certificate",
+      "resource": "arn:aws:acm:us-east-2:486553676298:certificate/88501844-75d6-4146-9b34-ee76999436d7"
+    }
+  ],
+  "consumerAbsenceVerified": true,
+  "parentZoneRetained": true,
+  "mailgunSecretRetained": true,
+  "finalAbsenceReadback": {
+    "passed": true,
+    "poolId": "us-east-2_dNoSGgXwA",
+    "checks": [
+      {
+        "resource": "us-east-2_dNoSGgXwA",
+        "method": "cognito-idp:describe-user-pool",
+        "result": "ResourceNotFoundException"
+      },
+      {
+        "resource": "shared-tools-temp-Auth-UserProfiles",
+        "method": "dynamodb:describe-table",
+        "result": "ResourceNotFoundException"
+      },
+      {
+        "resource": "shared-tools-temp-Auth-ExchangeCodes",
+        "method": "dynamodb:describe-table",
+        "result": "ResourceNotFoundException"
+      },
+      {
+        "resource": "shared-tools-temp-ClientDetail",
+        "method": "dynamodb:describe-table",
+        "result": "ResourceNotFoundException"
+      },
+      {
+        "resource": "shared-tools-temp-AuditLogs",
+        "method": "dynamodb:describe-table",
+        "result": "ResourceNotFoundException"
+      }
+    ]
+  },
+  "absenceVerified": true,
+  "reviewerApproval": {
+    "approvedBy": "Christian relaying reviewer go",
+    "reviewCommit": "9186c52c2299b26ebcaa74c7d433ea7383dd8c93",
+    "reviewSection": "Review of authentication-v0.1.5 on the retained stack",
+    "recordedAt": "2026-10-28T14:45:25.507344+00:00",
+    "poolId": "us-east-2_dNoSGgXwA",
+    "sourceSha256": "cbca0ed8da58f0be665e53dfb180c9c47cb4ac0bd1d5a35a77a39aaa7923d6ac"
+  },
+  "verifiedAt": "2026-10-28T14:50:56.149260+00:00",
+  "poolDeletionProtection": {
+    "observedBefore": "ACTIVE",
+    "liftedBy": "deployment.acceptance.cleanup using pool_update(DeletionProtection=INACTIVE)",
+    "deletionVerified": true
+  }
+}

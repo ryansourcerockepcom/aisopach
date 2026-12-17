@@ -1,0 +1,74 @@
+{
+  "release": "authentication-v0.1.7",
+  "reviewerGoRequired": true,
+  "teardownAuthorized": true,
+  "tagAuthorized": true,
+  "pushAuthorized": true,
+  "sourceCommit": "d6cc1f7c08d1a19072aa3635970e7a836884762f",
+  "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+  "aws": {
+    "profile": "darice",
+    "accountId": "486553676298",
+    "region": "us-east-2"
+  },
+  "poolId": "us-east-2_qrwg6eY8t",
+  "tables": {
+    "directory": "shared-tools-temp-Platform-Client",
+    "audit": "shared-tools-temp-AuditLogs",
+    "auth": "shared-tools-temp-Auth-UserProfiles",
+    "exchangeCodes": "shared-tools-temp-Auth-ExchangeCodes"
+  },
+  "clientDirectory": {
+    "partitionKeyAttribute": "pk",
+    "partitionKeyValueTemplate": "CLIENT#{id}",
+    "sortKeyAttribute": "sk",
+    "sortKeyValue": "ACCOUNT#PROFILE",
+    "displayNamePath": "data.displayName",
+    "tableName": "shared-tools-temp-Platform-Client"
+  },
+  "lambdas": {
+    "auth-api": "shared-tools-temp-auth-api",
+    "auth-triggers": "shared-tools-temp-auth-triggers",
+    "origin-authorizer": "shared-tools-temp-auth-origin"
+  },
+  "policyStores": {
+    "portal": "DyfRgFjxVVesLE9G2u5nau",
+    "client-app": "HVcQHxjpJ7dFFjXtdYuAs4",
+    "portal-two": "VVDPTtnhaAoFL1CFhDMWoY"
+  },
+  "portalUrls": [
+    "https://one.test.auxilar.com",
+    "https://two.test.auxilar.com"
+  ],
+  "apiUrl": "https://auth.test.auxilar.com",
+  "consumerApply": true,
+  "consumerVerify": true,
+  "authenticatedAcceptance": "passed",
+  "reviewStatus": "approved-and-torn-down",
+  "stackRetained": false,
+  "authStreamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T21:16:17.695",
+  "evidence": "docs/evidence/2026-10-28-v0.1.7-acceptance.json",
+  "reviewerApproval": {
+    "approvedBy": "Christian relaying reviewer go",
+    "reviewCommit": "39adabca2e1d8a45ecde9b9928f85b18f7344d38",
+    "reviewSection": "Review of authentication-v0.1.7 on the retained stack",
+    "recordedAt": "2026-10-28T21:41:47.887530+00:00",
+    "poolId": "us-east-2_qrwg6eY8t",
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "observedPoolDeletionProtection": "ACTIVE"
+  },
+  "preTeardownResourceReadback": {
+    "resourceReadback": true,
+    "liveFlowAcceptance": false,
+    "poolId": "us-east-2_qrwg6eY8t"
+  },
+  "resourceState": "absent-verified",
+  "cleanup": {
+    "poolDeleted": true,
+    "directoryTableDeleted": "shared-tools-temp-Platform-Client",
+    "absenceVerified": true,
+    "abandoned": false,
+    "supportingResourcesDeleted": 32,
+    "evidence": "docs/evidence/2026-10-28-v0.1.7-teardown.json"
+  }
+}

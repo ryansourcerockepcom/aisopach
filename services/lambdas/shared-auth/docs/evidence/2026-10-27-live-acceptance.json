@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "verifiedAt": "2026-10-27T18:02:05.028934+00:00",
+  "accountId": "486553676298",
+  "profile": "darice",
+  "region": "us-east-2",
+  "poolName": "shared-tools-temp",
+  "poolId": "us-east-2_oma6cb6CM",
+  "authTable": "shared-tools-temp-Auth-UserProfiles",
+  "exchangeCodeTable": "shared-tools-temp-Auth-ExchangeCodes",
+  "sourceSha256": "ca8a28417b8918e5d7880240710c19f01aa9f86c7241d01ac3162fc901100f9b",
+  "artifactSha256": {
+    "auth-api": "voSSXVEjgJl2BkCvVxwGB4yflROdVyLcFPfuAmv7Ixg=",
+    "auth-triggers": "VkW61mwrn39hZ4qPDvLFvdC5GOZ1QeOQSUgMr8aUFiM=",
+    "origin-authorizer": "zvs5ywahbmBZ8qltn4m0OJwF3xhqD2SxSIvw18MgkPE="
+  },
+  "nativeBinarySha256": {
+    "auth-api": "9fe71e527c80d5265bcf424c715a7cfa553b8eca3464006e03765879db693a0a",
+    "auth-triggers": "93e0c658d47998b73ba41a6479d98b942b26b43d9bdd7726c3c8c15ed7487949",
+    "origin-authorizer": "0e94a9aa0303e904fdbc6835444da4d30a9426ce5b1ce66e90a1cacfecb108bb"
+  },
+  "flows": {
+    "otpLogin": "passed",
+    "passkeyRegistration": "passed",
+    "passkeySignIn": "passed",
+    "clientSelection": "passed",
+    "emailChange": "passed"
+  },
+  "recordDiff": {
+    "passed": true,
+    "sourceFixtureCases": 28,
+    "liveRecordComparisons": 36,
+    "failureCount": 0,
+    "approvedShapeChanges": [
+      "PASSKEY sort-key hash",
+      "configured APP roles"
+    ],
+    "reportSha256": "03cdf0001e2086136214ac5ed54ccfbd71002d41a9346881102829320c28f37a"
+  },
+  "method": {
+    "invocation": "IAM Lambda Invoke against the actual deployed provided.al2023 ARM64 handlers",
+    "authenticator": "Software ES256 WebAuthn authenticator with real signed registration/assertion data",
+    "emailProvider": "Mailgun",
+    "senderIdentity": "verification@auxilar.com",
+    "emailDelivery": "Human-supplied codes from the delivered login, current-address and new-address messages",
+    "cognitoBoundary": "Native user readback contains sub only; direct token-authorized email attribute mutation rejected",
+    "deploymentReadback": "Pool, four isolated tables, client/store and native artifact readback passed; reapply converged"
+  },
+  "limitations": [
+    "Virtual edge request/RP fixtures; public API Gateway/CDN/DNS was not deployed in this acceptance stack",
+    "Physical browser authenticator ceremony was not part of the live test",
+    "SES implementation has local SDK-input coverage; this stack selected Mailgun"
+  ],
+  "cleanup": "completed",
+  "cleanupSummary": {
+    "poolDeleted": true,
+    "managedResourcesRemoved": 15,
+    "reusedMailgunSecretDeleted": false,
+    "publicHostingChanged": false
+  },
+  "postAcceptanceVerification": {
+    "sourceSha256": "37cdae74393e559fab0d79d0b978ed00044dd6d8870fffc3d984e7f49756ab79",
+    "baselineSourceSha256": "ca8a28417b8918e5d7880240710c19f01aa9f86c7241d01ac3162fc901100f9b",
+    "reason": "Portal views inside one app must retain selection while app/client authorization contexts remain independent",
+    "changedBehavior": "Application-management operations use current APP roles even when a client is selected; client-management operations retain current CLIENT roles. No selection writes or login changes.",
+    "checks": {
+      "portalScopeRust": "passed",
+      "portalNavigationTypeScript": "passed",
+      "realVerifiedPermissions": "passed"
+    },
+    "realVerifiedPermissions": {
+      "applicationAdmin": "ALLOW",
+      "clientBasic": "DENY",
+      "clientAdmin": "ALLOW"
+    },
+    "livePoolRetest": "The five baseline live flow paths were unchanged; the subsequent app-scope authorization delta has focused Rust/TypeScript and real AVP coverage."
+  }
+}

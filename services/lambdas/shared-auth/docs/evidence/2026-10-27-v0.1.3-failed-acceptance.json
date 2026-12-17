@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "passed": false,
+  "releaseTag": "authentication-v0.1.3",
+  "sourceSha256": "75b53045f082e54f6012c4a30a6a80229da8855ab2e4bc905b4c98e026020e31",
+  "testedSourceCommit": "fa820ff196993a9ae5e7272c75708017c2abdfd8",
+  "profile": "darice",
+  "accountId": "486553676298",
+  "region": "us-east-2",
+  "poolName": "shared-tools-temp",
+  "poolId": "us-east-2_pBr4t2LTj",
+  "nativeBinarySha256": {
+    "auth-api": "0f3cedcfd2f4da36828e54826ace52869190a8af1404f2f329caba48e4b6a114",
+    "auth-triggers": "6cf300244923efce30621565fa50606e04c5cf9ee6fda7297788a0d7c4e3f598",
+    "origin-authorizer": "6f008839e1db0e78c6d8ea1b8988a4d11249e8761749ddc84c44cd586e7d5519"
+  },
+  "deploymentReadback": {
+    "passed": true,
+    "poolId": "us-east-2_pBr4t2LTj",
+    "nativeArtifacts": 3,
+    "tables": 4,
+    "accountId": "486553676298",
+    "region": "us-east-2",
+    "authStreamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T01:43:05.209",
+    "auditProcessor": {
+      "idField": "pk",
+      "nameFields": [
+        "email"
+      ],
+      "clientIdField": "clientId",
+      "skipSkPrefixes": [
+        "SELECTION#"
+      ]
+    }
+  },
+  "testCounts": {
+    "rustAws": 46,
+    "rustDefault": 43,
+    "python": 25,
+    "ui": 7,
+    "setup": 4,
+    "fullConfigurationTotal": 82
+  },
+  "flows": {
+    "otpLogin": "passed",
+    "passkeyRegistration": "passed",
+    "passkeySignIn": "passed",
+    "clientSelection": "passed",
+    "emailChange": "blocked by duplicate-alias acceptance failure"
+  },
+  "duplicateCreate": "rejected by Cognito; alias remained owned by one user before change",
+  "duplicateChange": {
+    "httpStatus": 200,
+    "expectedStatus": 409,
+    "cognitoResult": "Verified email alias transferred to the changing user; original owner email_verified became false",
+    "profileResult": "Contact copies followed the accepted Cognito update; no rejection or pending-step rollback occurred"
+  },
+  "membershipAudit": "Support USER_CREATE exercised before failure; remaining live membership audit checks and stream image checks not run",
+  "method": {
+    "invocation": "IAM Lambda Invoke of deployed provided.al2023 ARM64 handlers",
+    "duplicateChange": "Source-shaped already-verified pending fixture; ordinary two-inbox email change not completed",
+    "emailProvider": "mailgun",
+    "senderIdentity": "verification@auxilar.com"
+  },
+  "cleanup": "completed",
+  "blockedOn": "Human decision: preserve Workspace native alias-transfer behavior or authorize additional race-safe email uniqueness enforcement",
+  "noReleaseTagCreated": true,
+  "awsDocumentation": "https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-attributes.html",
+  "nativeAliasReadback": {
+    "method": "Transcribed from immediate post-failure cognito-idp list-users readback in this session",
+    "users": [
+      {
+        "subject": "210bc5d0-1091-70fc-b7a0-34ac9212b864",
+        "emailSha256": "bd8b097129b463102a58c210feb730a265d05d51619b0a7554b12c9762a0e4a7",
+        "emailVerified": false
+      },
+      {
+        "subject": "114b5590-1051-703e-90ab-12a38b5cd765",
+        "emailSha256": "bd8b097129b463102a58c210feb730a265d05d51619b0a7554b12c9762a0e4a7",
+        "emailVerified": true
+      }
+    ]
+  },
+  "cleanupSummary": {
+    "poolDeleted": true,
+    "managedResourcesRemoved": 15,
+    "absenceVerified": true,
+    "abandoned": true,
+    "reusedMailgunSecretDeleted": false
+  },
+  "resolution": "User authorized Cognito and PROFILE ownership checks with pending rollback; no locks, accepted simultaneous-change race must return login conflict."
+}

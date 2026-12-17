@@ -1,0 +1,39 @@
+{
+  "authoritativeReference": {
+    "repository": "clehinger/ConnectedMindWorkspace",
+    "commit": "d19a2cbb51488750f871f0f7184a2f4016975fee",
+    "selectedBy": "Christian, Shared Authentication specification, 2026-10-27",
+    "inspection": "Read-only source inspection; no reference scripts, tests, builds or deployments executed"
+  },
+  "existingImportProvenance": {
+    "repository": "clehinger/ConnectedMindPlatform",
+    "commit": "5683bcb0d62fd99fa5a398e5ccf46ab8598525e4",
+    "scope": "Passkey cryptography, bounded wire contracts, persistence traits and real signed-assertion/registration tests only. Not a validated complete authentication release.",
+    "adaptations": [
+      "Renamed crate-local imports to authentication_core",
+      "Replaced platform vendor/pool bindings with configurable client_id, RP name, RP ID and exact origins",
+      "Bundled only the WebAuthn assertion schema and its transitive definitions",
+      "Retained public-key/UV-preferred/counter/origin/user-handle semantics",
+      "Used fixed synthetic test clock without importing the platform clock or AWS dependencies"
+    ],
+    "excluded": "Cognito provisioning, identity resolution, email change, APP/CLIENT access and login selection remain pending the upstream correction."
+  },
+  "status": "Five real-pool flows passed with 36 live record comparisons. Disposable resources removed. The later portal-scope authorization correction has focused Rust/TypeScript regression and real AVP proof; live baseline and release fingerprints are recorded separately.",
+  "recordInventory": "docs/workspace-record-inventory.md",
+  "reuseReference": {
+    "repository": "clehinger/Accounting",
+    "commit": "4383c2b532ab97efcf98ad449ad9676fad10382e",
+    "sources": {
+      "crates/auth/src/passkey_crypto.rs": "7bbe3b0ab3d40ff40add1165dac853c662d181601a790338943f6cf53fc397b0",
+      "crates/auth/src/passkey_registration.rs": "b987de01d7c48909a363863508171757f4a5122603c5e2c1466c7452956e3026",
+      "crates/auth/src/passwordless.rs": "2cb1b0ed33b838798dd386ce6ec14cf800bae0ff2a9cc2be11a9999c50e39251",
+      "crates/auth/src/pre_token.rs": "32a30f49562b32d00ff80bd87333a78795362115c146faaa8de50e273fcf478d",
+      "crates/otp-sender/src/lib.rs": "79fd5da5d942ada83ac928ce352faa91d35fe8a66877e7a594a1aa0e20714d27",
+      "crates/origin-authorizer/src/lib.rs": "36b88d1ac6fc95fb4d8923304cffb75a034a6624f81cc2a43f078d98a3094bed",
+      "deployment/auth.py": "a045cf1a7899f1b93e0c575e60c89efe8fecdfef5cd2839206dbef1791dc930d",
+      "deployment/artifacts.py": "d0444c3d3394fd90e1d6da9a7fa7f02abeae1eb887adafa2712579029c1198ba"
+    },
+    "storage": "Replaced with Workspace flat records; Accounting storage envelopes and email-owner rows are not used",
+    "adaptations": "Configured resources/branding, PROFILE email, explicit SES/Mailgun provider, ordinary client/application roles per current spec"
+  }
+}

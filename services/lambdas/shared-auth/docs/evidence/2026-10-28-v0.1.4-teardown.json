@@ -1,0 +1,143 @@
+{
+  "poolDeleted": true,
+  "poolId": "us-east-2_fd4EyPbZw",
+  "deleted": [
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-origin"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-origin-authorizer"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-ClientDetail"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-AuditLogs"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-UserProfiles"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-ExchangeCodes"
+    },
+    {
+      "kind": "store",
+      "resource": "N6G6D522zwwNR1TfvJ7RB4"
+    },
+    {
+      "kind": "store",
+      "resource": "JxDnzZfdZ8EXmy7Krio6i9"
+    },
+    {
+      "kind": "store",
+      "resource": "HgozEVvCE6WHpjQU8W9AHp"
+    },
+    {
+      "kind": "secret",
+      "resource": "arn:aws:secretsmanager:us-east-2:486553676298:secret:shared-tools-temp-auth-origin-XWUlEF"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-origin"
+    }
+  ],
+  "abandoned": false,
+  "reusedMailgunSecretDeleted": false,
+  "recovery": "Disposable Cognito users and test records are intentionally removed; no restoration is claimed.",
+  "consumerResourcesDeleted": [
+    {
+      "kind": "dns",
+      "resource": "_1bafceab368d68a48d2f02abf5c8c604.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "api.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "_64d5c740c23c511a0f2e4b6a59c951af.api.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "auth.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "one.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "two.test.auxilar.com."
+    },
+    {
+      "kind": "distribution",
+      "resource": "E1ZAEZMB7U9M0V"
+    },
+    {
+      "kind": "api-domain",
+      "resource": "api.test.auxilar.com"
+    },
+    {
+      "kind": "http-api",
+      "resource": "ovzdue6ftb"
+    },
+    {
+      "kind": "cache-policy",
+      "resource": "19d72472-6a42-47af-86f5-f787b5adbb67"
+    },
+    {
+      "kind": "origin-request-policy",
+      "resource": "acecddd9-34fe-498a-9e0c-61ec0f95b093"
+    },
+    {
+      "kind": "origin-access-control",
+      "resource": "E2M45B8S046MFG"
+    },
+    {
+      "kind": "bucket",
+      "resource": "shared-tools-temp-486553676298-portal"
+    },
+    {
+      "kind": "certificate",
+      "resource": "arn:aws:acm:us-east-1:486553676298:certificate/53fddc46-fcb9-47e4-9f09-8cd6ae135581"
+    },
+    {
+      "kind": "certificate",
+      "resource": "arn:aws:acm:us-east-2:486553676298:certificate/1ff14838-f494-460b-af81-7fb9ba37bdbc"
+    }
+  ],
+  "consumerAbsenceVerified": true,
+  "parentZoneRetained": true,
+  "mailgunSecretRetained": true,
+  "absenceVerified": true
+}

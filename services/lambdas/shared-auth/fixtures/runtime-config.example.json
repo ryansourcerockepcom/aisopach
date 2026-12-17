@@ -1,0 +1,77 @@
+{
+  "region": "us-east-2",
+  "poolId": "us-east-2_Synthetic123",
+  "userTable": "example-dev-Auth-UserProfiles",
+  "exchangeTable": "example-dev-Auth-ExchangeCodes",
+  "auditTable": "example-dev-AuditLogs",
+  "jwksPath": "/var/task/config/jwks.json",
+  "origin": {
+    "region": "us-east-2",
+    "accountId": "000000000000",
+    "apiId": "syntheticapi",
+    "originDomain": "api.example.com",
+    "originSecretArn": "arn:aws:secretsmanager:us-east-2:000000000000:secret:origin"
+  },
+  "email": {
+    "provider": "mailgun",
+    "apiRegion": "us",
+    "apiKeySecretArn": "arn:aws:secretsmanager:us-east-2:000000000000:secret:sending"
+  },
+  "applications": [
+    {
+      "id": "portal",
+      "clientId": "syntheticclient",
+      "vendor": "example",
+      "rpName": "Example",
+      "rpId": "example.com",
+      "origins": [
+        "https://app.example.com"
+      ],
+      "callbackUrls": [
+        "https://app.example.com/auth/callback"
+      ],
+      "policyStoreId": "synthetic-store",
+      "appRoles": [
+        "Admin",
+        "Basic"
+      ],
+      "clientRoles": [
+        "Admin",
+        "Manager",
+        "Basic"
+      ],
+      "senderIdentity": "verification@mail.example.com",
+      "loginBranding": {
+        "displayName": "Example",
+        "logoUrl": null,
+        "badgeLight": null,
+        "badgeDark": null,
+        "primaryColor": "#1a1a2e",
+        "termsUrl": null
+      },
+      "name": "Portal",
+      "managedClientApplications": [],
+      "clientDirectoryConditions": [],
+      "clientManagerRoles": [
+        "Admin"
+      ]
+    }
+  ],
+  "auditMetricNamespace": "example-dev/AuthenticationAudit",
+  "clientDirectory": {
+    "tableName": "example-dev-ClientDetail",
+    "partitionKeyAttribute": "clientId",
+    "partitionKeyValueTemplate": "{id}",
+    "sortKeyAttribute": null,
+    "sortKeyValue": null,
+    "displayNamePath": "businessName"
+  },
+  "stakeProbes": [
+    {
+      "table": "example-dev-Register",
+      "partitionKey": "UserId",
+      "sortKey": "Key",
+      "sortValue": "TOTAL"
+    }
+  ]
+}

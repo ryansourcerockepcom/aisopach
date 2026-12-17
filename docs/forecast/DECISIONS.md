@@ -25,6 +25,9 @@ bottom. Open questions sit at the end until he answers them.
 - Pricing (licence term, seat model, AI charges) is settled later: "We can get to the pricing later." The
   licence model stays configurable until then.
 
+- Sign-in: reuse Christian Lehinger's Authentication module, as Fifth Meridian runs it (decision card, 2026-12-17),
+  which confirms his written licence covers AIsopach Forecast.
+
 ### Carried over from Fifth Meridian unless Ryan says otherwise
 
 - Rust Lambdas behind API Gateway; DynamoDB (deletion protection + PITR); React + Vite app on S3 + CloudFront;

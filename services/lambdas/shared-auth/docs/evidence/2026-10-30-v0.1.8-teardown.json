@@ -1,0 +1,167 @@
+{
+  "poolDeleted": true,
+  "poolId": "us-east-2_0pn2CnLYK",
+  "deleted": [
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-origin"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-origin-authorizer"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Platform-Client"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-AuditLogs"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-UserProfiles"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-ExchangeCodes"
+    },
+    {
+      "kind": "store",
+      "resource": "K1oatfFuEd5UfUUHkVyC2X"
+    },
+    {
+      "kind": "store",
+      "resource": "TRZrFDBrmFmPPXMEYGEJYx"
+    },
+    {
+      "kind": "store",
+      "resource": "C5FvEGYhi2hZmnVGPiNiS6"
+    },
+    {
+      "kind": "secret",
+      "resource": "arn:aws:secretsmanager:us-east-2:486553676298:secret:shared-tools-temp-auth-origin-ffLpDc"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-origin"
+    }
+  ],
+  "abandoned": false,
+  "reusedMailgunSecretDeleted": false,
+  "recovery": "Disposable Cognito users and test records are intentionally removed; no restoration is claimed.",
+  "consumerResourcesDeleted": [
+    {
+      "kind": "dns",
+      "resource": "_1bafceab368d68a48d2f02abf5c8c604.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "api.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "_64d5c740c23c511a0f2e4b6a59c951af.api.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "auth.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "one.test.auxilar.com."
+    },
+    {
+      "kind": "dns",
+      "resource": "two.test.auxilar.com."
+    },
+    {
+      "kind": "distribution",
+      "resource": "E2KJD7R0ZSKBLD"
+    },
+    {
+      "kind": "api-domain",
+      "resource": "api.test.auxilar.com"
+    },
+    {
+      "kind": "http-api",
+      "resource": "gm569w72x6"
+    },
+    {
+      "kind": "cache-policy",
+      "resource": "e47e4e33-5a87-4252-a5de-3f79dbb16d4c"
+    },
+    {
+      "kind": "origin-request-policy",
+      "resource": "8e398447-9380-445e-9bd7-4fdbc46f9214"
+    },
+    {
+      "kind": "origin-access-control",
+      "resource": "E21VIORHK8JVPW"
+    },
+    {
+      "kind": "bucket",
+      "resource": "shared-tools-temp-486553676298-portal"
+    },
+    {
+      "kind": "certificate",
+      "resource": "arn:aws:acm:us-east-1:486553676298:certificate/d486dc2a-b814-4c37-b4e4-2f3d5571a81f"
+    },
+    {
+      "kind": "certificate",
+      "resource": "arn:aws:acm:us-east-2:486553676298:certificate/ffedca21-c066-46e8-abc1-da28271dd24c"
+    }
+  ],
+  "consumerAbsenceVerified": true,
+  "parentZoneRetained": true,
+  "mailgunSecretRetained": true,
+  "absenceVerified": true,
+  "accountId": "486553676298",
+  "region": "us-east-2",
+  "ownerId": "3c3c1120-cd32-4a1a-8b53-adec8ee0ea59",
+  "sourceSha256": "e5c04d41267b1f58249d45515a3c906c688a46ade0554e41d6b176bff75d9a56",
+  "authorization": {
+    "operator": "Christian Lehinger",
+    "chat": "01a18e52-e9e9-73f0-9d05-c4cc4b26cc41",
+    "go": "Go ahead",
+    "decisionCommit": "0dada39",
+    "scope": "Reviewed disposable Darice acceptance stack cleanup and release publication; no consumer cleanup"
+  },
+  "independentReview": "docs/evidence/2026-10-30-v0.1.8-independent-review.md",
+  "supportingResourcesDeleted": 32,
+  "privateVerificationSecretsRemoved": {
+    "filesRemoved": 16,
+    "currentAcceptanceFilesRemoved": 6,
+    "historicalVerificationFilesRemoved": 10,
+    "remainingKnownSecretBearingFiles": 0,
+    "preserved": "Sanitized phase receipts, acceptance and resource/cleanup evidence; no credentials or reused Mailgun secret removed"
+  },
+  "additionalAbsenceReadback": {
+    "distributionId": "E2KJD7R0ZSKBLD",
+    "absent": true
+  }
+}

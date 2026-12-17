@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 3,
+  "exampleOnly": true,
+  "project": "example",
+  "environment": "dev",
+  "ownerId": "123e4567-e89b-42d3-a456-426614174000",
+  "aws": {
+    "profile": "replace-me",
+    "accountId": "000000000000",
+    "region": "us-east-2"
+  },
+  "resources": {
+    "userPool": "example-dev-auth",
+    "authTable": "example-dev-Auth-UserProfiles",
+    "apiFunction": "example-dev-auth-api",
+    "triggerFunction": "example-dev-auth-triggers",
+    "api": "example-dev-auth",
+    "rolePrefix": "example-dev-auth",
+    "exchangeCodeTable": "example-dev-Auth-ExchangeCodes",
+    "originFunction": "example-dev-auth-origin",
+    "auditTable": "example-dev-AuditLogs",
+    "originSecretName": "example-dev-auth-origin",
+    "auditMetricNamespace": "example-dev/AuthenticationAudit",
+    "clientDirectory": {
+      "tableName": "example-dev-ClientDetail",
+      "partitionKeyAttribute": "clientId",
+      "partitionKeyValueTemplate": "{id}",
+      "sortKeyAttribute": null,
+      "sortKeyValue": null,
+      "displayNamePath": "businessName"
+    }
+  },
+  "applications": [
+    {
+      "id": "portal",
+      "name": "Portal",
+      "roles": [
+        "Admin",
+        "Basic"
+      ],
+      "clientRoles": [
+        "Admin",
+        "Manager",
+        "Basic"
+      ],
+      "appRolePermissions": {
+        "Admin": [
+          "ReadAppUsers",
+          "ManageAppUsers"
+        ],
+        "Basic": []
+      },
+      "clientRolePermissions": {
+        "Admin": [
+          "ReadClientUsers",
+          "ManageClientUsers"
+        ],
+        "Manager": [
+          "ReadClientUsers"
+        ],
+        "Basic": []
+      },
+      "clientName": "example-dev-portal",
+      "vendor": "example",
+      "rpId": "example.com",
+      "origins": [
+        "https://app.example.com"
+      ],
+      "callbackUrls": [
+        "https://app.example.com/auth/callback"
+      ],
+      "policyStoreId": "",
+      "senderIdentity": "verification@mail.example.com",
+      "loginBranding": {
+        "displayName": "Example",
+        "logoUrl": null,
+        "badgeLight": null,
+        "badgeDark": null,
+        "primaryColor": "#1a1a2e",
+        "termsUrl": null
+      }
+    }
+  ],
+  "branding": {
+    "name": "Example"
+  },
+  "hosting": {
+    "apiHostname": "api.example.com",
+    "hostedZoneId": "REPLACE_ME",
+    "cloudFrontDistributionIds": [
+      "REPLACE_ME"
+    ],
+    "publicApiOrigin": "https://auth-api.example.com"
+  },
+  "email": {
+    "provider": "mailgun",
+    "apiKeySecretName": "example/dev/auth/mailgun-sending",
+    "apiRegion": "us"
+  }
+}

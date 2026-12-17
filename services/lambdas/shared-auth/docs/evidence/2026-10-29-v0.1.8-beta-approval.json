@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "purpose": "authentication-bugfix-acceptance",
+  "approved": true,
+  "approvedBy": "Christian Lehinger",
+  "authorityReference": "Codex chat 01a187ee-7347-7a52-b86e-5bca53de76f2; 2026-10-29 structured answer call_cebfc53b1e9548fc88923bd95144b745: Approve scoped BETA test",
+  "sourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+  "configSha256": "6c46fe7ea6432dbc55b2be29ec2c98360a25ac1d9628c0b8c5c904423edf539f",
+  "target": {
+    "project": "connectedmind-platform",
+    "environment": "beta",
+    "ownerId": "cd23a93c-fff8-434a-b4fa-24ceb88ee79c",
+    "aws": {
+      "profile": "connectedmind",
+      "accountId": "600333647428",
+      "region": "us-east-2"
+    },
+    "poolName": "ConnectedMindPlatform-Authentication",
+    "poolId": "us-east-2_nfG0vrHnh"
+  },
+  "scope": "Apply and verify this exact candidate to the existing named consumer pool; no teardown or release approval",
+  "testedSourceCommit": "c91ced157e68295d54fa4936dbab99b2733dfaa0",
+  "reviewSourceCommit": "67e42f193d9cee1828ca2c3e4cfe1831ca9ac933",
+  "executionOwnerThread": "01a183d6-7faf-7622-86d1-4eed8a6a31a0",
+  "humanAnswer": "Approve scoped BETA test",
+  "deploymentReady": false,
+  "liveAcceptance": false,
+  "executionResult": "Pending consumer evidence; this record grants scope, not a success claim"
+}

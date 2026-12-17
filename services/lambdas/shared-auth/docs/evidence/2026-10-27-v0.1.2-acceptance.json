@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "verifiedAt": "2026-10-28T01:13:54.145952+00:00",
+  "profile": "darice",
+  "accountId": "486553676298",
+  "region": "us-east-2",
+  "poolName": "shared-tools-temp",
+  "poolId": "us-east-2_wDvMFKH4V",
+  "authTable": "shared-tools-temp-Auth-UserProfiles",
+  "exchangeCodeTable": "shared-tools-temp-Auth-ExchangeCodes",
+  "sourceSha256": "66ed9e0a1689c17b5fce17db2f28dab8032ed7632b8e4a97a19bf6cbf2f100c9",
+  "testedSourceCommit": "2f30cea84bbb343996df27dcf13759b111a24d8e",
+  "artifactSha256": {
+    "auth-api": "QHp0SUd8Jf84xFftAiBDqq27heXtQDOOfGOr11SexHc=",
+    "auth-triggers": "WbgX/AKrTC4wFq540WiDIBTClULjT+dGTdB7WLL2BMw=",
+    "origin-authorizer": "PU1xSc7XlYSWb4+q0jQTzacbzwRgLh6Oab1uBtL/IE4="
+  },
+  "nativeBinarySha256": {
+    "auth-api": "2c28d9fa668dd519b99a961238d09fc73fe23a56f31698ddd73019e499db2762",
+    "auth-triggers": "321a8972942b8642291679ad912141d1450eb5f8f8c78abb413812301337c818",
+    "origin-authorizer": "d87a5a5aff2142de72d266e6e83de7c62b2219b2aa333c630851cb8ad685228e"
+  },
+  "flows": {
+    "otpLogin": "passed",
+    "passkeyRegistration": "passed",
+    "passkeySignIn": "passed",
+    "clientSelection": "passed",
+    "emailChange": "passed"
+  },
+  "recordDiff": {
+    "passed": true,
+    "sourceFixtureCases": 28,
+    "liveRecordComparisons": 36,
+    "approvedShapeChanges": [
+      "PASSKEY sort-key hash",
+      "configured APP roles"
+    ],
+    "failureCount": 0,
+    "reportSha256": "b46339a0397ffc64c736cd783dc46d4c0d93e60f3dae05ab2650f45f04f32823"
+  },
+  "portalSelection": {
+    "passed": true,
+    "poolId": "us-east-2_wDvMFKH4V",
+    "sourceSha256": "66ed9e0a1689c17b5fce17db2f28dab8032ed7632b8e4a97a19bf6cbf2f100c9",
+    "requests": 10,
+    "appRoleUpdatePreservedGrant": true,
+    "sameAccessToken": true,
+    "selectionUnchanged": true,
+    "rolesRestored": true,
+    "scenarios": [
+      {
+        "appRole": "Admin",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          200,
+          200,
+          200
+        ]
+      },
+      {
+        "appRole": "Admin",
+        "clientRole": "Basic",
+        "appClientAppStatuses": [
+          200,
+          403,
+          200
+        ]
+      },
+      {
+        "appRole": "Basic",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          403,
+          200,
+          403
+        ]
+      }
+    ],
+    "method": "IAM Invoke of deployed Rust API with real Cognito token and AVP"
+  },
+  "deploymentReadback": {
+    "passed": true,
+    "poolId": "us-east-2_wDvMFKH4V",
+    "nativeArtifacts": 3,
+    "tables": 4,
+    "accountId": "486553676298",
+    "region": "us-east-2"
+  },
+  "verificationEmail": {
+    "sourcePath": "services/infrastructure/ses-templates/otp-code.json",
+    "sourceCommit": "d19a2cbb51488750f871f0f7184a2f4016975fee",
+    "sourceSha256": "7b9c3ca8cbe8e65b22dd1885c80f265c89547dd5ef55f5ce3ec23e61dd3b6bfe"
+  },
+  "method": {
+    "invocation": "IAM Lambda Invoke of real provided.al2023 ARM64 handlers",
+    "authenticator": "Software ES256 WebAuthn authenticator with signed registration/assertions",
+    "emailProvider": "mailgun",
+    "senderIdentity": "verification@auxilar.com",
+    "emailDelivery": "Human-supplied codes from login, current-address and new-address emails",
+    "cognitoBoundary": "Native user contains sub only; token-authorized email attribute mutation rejected"
+  },
+  "limitations": [
+    "IAM-invoked virtual edge/RP fixtures; public API/CDN/DNS hosting is live-unverified",
+    "Physical browser authenticator ceremony is unverified",
+    "SES has local SDK-input coverage; live delivery used Mailgun"
+  ],
+  "cleanup": "completed",
+  "cleanupSummary": {
+    "poolDeleted": true,
+    "managedResourcesRemoved": 15,
+    "absenceVerified": true,
+    "abandoned": false,
+    "reusedMailgunSecretDeleted": false,
+    "publicHostingChanged": false
+  },
+  "reviewFollowups": [
+    "S2",
+    "S3",
+    "S4",
+    "S5"
+  ],
+  "testCounts": {
+    "rustAws": 41,
+    "rustDefault": 38,
+    "python": 25,
+    "ui": 6,
+    "setup": 4,
+    "fullConfigurationTotal": 76
+  }
+}

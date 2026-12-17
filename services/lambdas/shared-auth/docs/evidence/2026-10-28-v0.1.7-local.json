@@ -1,0 +1,31 @@
+{
+  "release": "authentication-v0.1.7",
+  "testedSourceCommit": "d6cc1f7c08d1a19072aa3635970e7a836884762f",
+  "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+  "localTests": {
+    "rustAws": 62,
+    "rustDefault": 55,
+    "python": 34,
+    "ui": 9,
+    "setup": 6,
+    "totalFullConfiguration": 111
+  },
+  "nativeBuild": {
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "binaries": {
+      "auth-api": "11118ccdd75211726cff76a832abe0f2129cf1e3d3d42db36e8e5a7eba12ce7d",
+      "auth-triggers": "2c80711990f3a5fd816fb6d4abe2fc32c79f1d28a7f6b101bb253b0762ce8404",
+      "origin-authorizer": "b124238125aaf81b80df2d79e25636830f97fe2188b5e7e089f950c2d4f9e344"
+    },
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "target": "aarch64-unknown-linux-gnu"
+  },
+  "coverage": [
+    "Workspace default GetItem/name contract and legacy Accounting configuration normalization",
+    "Platform composite key and nested display name",
+    "Missing, non-string and blank names fail visibly",
+    "Mapping field validation in Python and Rust"
+  ],
+  "liveAcceptance": "passed; reviewed live and authorized teardown verified",
+  "deploymentReady": true
+}

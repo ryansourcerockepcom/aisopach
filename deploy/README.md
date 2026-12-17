@@ -1,0 +1,24 @@
+# Deploying AIsopach Forecast
+
+Idempotent Bash and the AWS CLI, the Fifth Meridian way: each script looks its resource up, creates it only if
+missing and brings it to the desired state, so a second run changes nothing.
+
+**Nothing here has been run.** Every name is in [`names.env`](names.env) and is proposed, not confirmed: Ryan names
+every resource first. Until `NAMES_CONFIRMED=yes` is set on his word, `--apply` refuses and the scripts only read.
+
+| Script | What it does |
+|---|---|
+| `01-tables.sh` | `ais-Accounts`: licences, the AI credit ledger, users. On-demand, deletion protection, PITR |
+| `02-storage.sh` | Upload bucket (private, encrypted, expiring, CORS for the app only) and the app's bucket |
+| `03-ssm.sh` | `/ais/config` (no plan on sale until pricing is settled); checks the Stripe secrets Ryan puts |
+| `04-iam.sh` | The API's role: its table, its upload prefix, its parameters, its logs |
+| `05-lambda.sh` | `ais-api` from CodeBuild's `out/ais-api/bootstrap.zip` (arm64, provided.al2023) |
+| `06-api.sh` | HTTP API, CORS for the app, the Stripe webhook route, then the JWT routes once the sign-in pool exists |
+
+Still to write: the shared sign-in's stack (Fifth Meridian's `05c`/`05d`, renamed), the CodeBuild project, the
+certificate, CloudFront for `app.aisopach.com`, DNS, and alarms.
+
+```bash
+deploy/01-tables.sh            # plan: read-only, prints what would change
+deploy/01-tables.sh --apply    # only once names.env is confirmed
+```
