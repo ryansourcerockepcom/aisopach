@@ -22,6 +22,8 @@ fn sign(secret: &str, t: i64, body: &[u8]) -> String {
 struct Mem {
     licences: Mutex<HashMap<String, Licence>>,
     ledgers: Mutex<HashMap<String, Ledger>>,
+    jobs: Mutex<HashMap<String, crate::assist::Job>>,
+    started: Mutex<Vec<String>>,
 }
 impl Store for Mem {
     async fn licence(&self, t: &str) -> Result<Option<Licence>, String> {
@@ -54,6 +56,22 @@ impl Store for Mem {
     }
     async fn users(&self, _: &str) -> Result<u32, String> {
         Ok(1)
+    }
+    async fn put_job(&self, j: &crate::assist::Job) -> Result<(), String> {
+        self.jobs
+            .lock()
+            .unwrap()
+            .insert(format!("{}|{}", j.tenant_id, j.id), j.clone());
+        Ok(())
+    }
+    async fn job(&self, t: &str, id: &str) -> Result<Option<crate::assist::Job>, String> {
+        Ok(self.jobs.lock().unwrap().get(&format!("{t}|{id}")).cloned())
+    }
+}
+impl crate::Jobs for Mem {
+    async fn start(&self, t: &str, id: &str) -> Result<(), String> {
+        self.started.lock().unwrap().push(format!("{t}|{id}"));
+        Ok(())
     }
 }
 
@@ -105,6 +123,7 @@ fn cfg(term: Term, seats: Seats) -> Config {
         stripe_tolerance_s: 300,
         application_id: "aisopach".into(),
         signup_company: "AIsopachUsers".into(),
+        assist: None,
     }
 }
 
@@ -142,13 +161,14 @@ async fn signed_out_and_unlicensed_callers_are_refused_before_anything_runs() {
         Bucket::default(),
         Pay,
     );
-    let r = route(&c, &s, &o, &p, &req("GET", "/v1/me", "", None)).await;
+    let r = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", None)).await;
     assert_eq!(r.status, 401);
     let r = route(
         &c,
         &s,
         &o,
         &p,
+        &s,
         &req(
             "POST",
             "/v1/uploads",
@@ -161,7 +181,7 @@ async fn signed_out_and_unlicensed_callers_are_refused_before_anything_runs() {
         (r.status, r.body["code"].as_str()),
         (402, Some("no_licence"))
     );
-    let me = route(&c, &s, &o, &p, &req("GET", "/v1/me", "", Some("t1"))).await;
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
     assert_eq!(me.body["entitled"], false);
     assert_eq!(me.body["plan"]["price_cents"], 19_900);
 }
@@ -179,6 +199,7 @@ async fn checkout_then_webhook_starts_the_licence_and_grants_starter_credit_once
         &s,
         &o,
         &p,
+        &s,
         &req(
             "POST",
             "/v1/billing/checkout",
@@ -194,13 +215,13 @@ async fn checkout_then_webhook_starts_the_licence_and_grants_starter_credit_once
     let ev = format!(
         r#"{{"id":"evt_1","type":"checkout.session.completed","created":{NOW},"data":{{"object":{{"metadata":{{"tenant_id":"t1","product":"licence","seats":"3"}}}}}}}}"#
     );
-    assert_eq!(route(&c, &s, &o, &p, &hook(&ev)).await.status, 200);
+    assert_eq!(route(&c, &s, &o, &p, &s, &hook(&ev)).await.status, 200);
     assert_eq!(
-        route(&c, &s, &o, &p, &hook(&ev)).await.status,
+        route(&c, &s, &o, &p, &s, &hook(&ev)).await.status,
         200,
         "a replay is accepted and books nothing"
     );
-    let me = route(&c, &s, &o, &p, &req("GET", "/v1/me", "", Some("t1"))).await;
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
     assert_eq!(me.body["entitled"], true);
     assert_eq!(me.body["licence"]["seats"], 3);
     assert_eq!(me.body["licence"]["paid_through"], "2027-12-16");
@@ -218,15 +239,15 @@ async fn bad_signatures_and_foreign_events_change_nothing() {
     let ev = r#"{"id":"evt_x","type":"checkout.session.completed","data":{"object":{"metadata":{"tenant_id":"t1","product":"licence"}}}}"#;
     let mut forged = hook(ev);
     forged.body = ev.replace("t1", "t2").into_bytes();
-    assert_eq!(route(&c, &s, &o, &p, &forged).await.status, 400);
+    assert_eq!(route(&c, &s, &o, &p, &s, &forged).await.status, 400);
     let mut unsigned = hook(ev);
     unsigned.stripe_signature = None;
-    assert_eq!(route(&c, &s, &o, &p, &unsigned).await.status, 400);
+    assert_eq!(route(&c, &s, &o, &p, &s, &unsigned).await.status, 400);
     assert!(s.licences.lock().unwrap().is_empty());
     let other =
         r#"{"id":"evt_y","type":"checkout.session.completed","data":{"object":{"metadata":{}}}}"#;
     assert_eq!(
-        route(&c, &s, &o, &p, &hook(other)).await.body["ignored"],
+        route(&c, &s, &o, &p, &s, &hook(other)).await.body["ignored"],
         "checkout.session.completed"
     );
 }
@@ -242,10 +263,10 @@ async fn credit_packs_renewals_and_refunds_follow_their_events() {
     let start = format!(
         r#"{{"id":"evt_1","type":"checkout.session.completed","created":{NOW},"data":{{"object":{{"metadata":{{"tenant_id":"t1","product":"licence"}}}}}}}}"#
     );
-    route(&c, &s, &o, &p, &hook(&start)).await;
+    route(&c, &s, &o, &p, &s, &hook(&start)).await;
     let pack = r#"{"id":"evt_2","type":"checkout.session.completed","data":{"object":{"metadata":{"tenant_id":"t1","product":"pack:small"}}}}"#;
     assert_eq!(
-        route(&c, &s, &o, &p, &hook(pack)).await.body["credit"],
+        route(&c, &s, &o, &p, &s, &hook(pack)).await.body["credit"],
         "added"
     );
     let renewal = format!(
@@ -253,15 +274,15 @@ async fn credit_packs_renewals_and_refunds_follow_their_events() {
         NOW + 30 * 86_400
     );
     assert_eq!(
-        route(&c, &s, &o, &p, &hook(&renewal)).await.body["licence"],
+        route(&c, &s, &o, &p, &s, &hook(&renewal)).await.body["licence"],
         "renewed"
     );
-    let me = route(&c, &s, &o, &p, &req("GET", "/v1/me", "", Some("t1"))).await;
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
     assert_eq!(me.body["licence"]["paid_through"], "2027-02-16");
     assert_eq!(me.body["creditMicros"], 2_000_000 + 20_000_000 + 2_000_000);
     let refund = r#"{"id":"evt_4","type":"charge.refunded","data":{"object":{"metadata":{"tenant_id":"t1","product":"licence"}}}}"#;
-    route(&c, &s, &o, &p, &hook(refund)).await;
-    let me = route(&c, &s, &o, &p, &req("GET", "/v1/me", "", Some("t1"))).await;
+    route(&c, &s, &o, &p, &s, &hook(refund)).await;
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
     assert_eq!(me.body["entitled"], false);
 }
 
@@ -283,6 +304,7 @@ async fn uploads_and_intake_stay_inside_the_tenant_and_read_the_file() {
         &s,
         &o,
         &p,
+        &s,
         &req(
             "POST",
             "/v1/uploads",
@@ -303,6 +325,7 @@ async fn uploads_and_intake_stay_inside_the_tenant_and_read_the_file() {
             &s,
             &o,
             &p,
+            &s,
             &req("POST", "/v1/uploads", &big, Some("t1"))
         )
         .await
@@ -319,6 +342,7 @@ async fn uploads_and_intake_stay_inside_the_tenant_and_read_the_file() {
         &s,
         &o,
         &p,
+        &s,
         &req(
             "POST",
             "/v1/intake",
@@ -340,6 +364,7 @@ async fn uploads_and_intake_stay_inside_the_tenant_and_read_the_file() {
             &s,
             &o,
             &p,
+            &s,
             &req("POST", "/v1/intake", theirs, Some("t1"))
         )
         .await
@@ -353,6 +378,7 @@ async fn uploads_and_intake_stay_inside_the_tenant_and_read_the_file() {
             &s,
             &o,
             &p,
+            &s,
             &req("POST", "/v1/intake", sneaky, Some("t1"))
         )
         .await
@@ -388,4 +414,186 @@ fn tenant_comes_from_the_sign_in_claims() {
     assert!(crate::caller_from(&c, "u-1", Some("fifthmeridian"), Some("Acme"), None).is_none());
     assert!(crate::caller_from(&c, "u-1", None, None, None).is_none());
     assert!(crate::caller_from(&c, "", Some("aisopach"), None, None).is_none());
+}
+
+fn with_assist(mut c: Config) -> Config {
+    // Test values only; real prices come from SSM.
+    c.assist = Some(crate::assist::AssistConfig {
+        model: "claude-opus-5-5".into(),
+        map_effort: "low".into(),
+        extract_effort: "high".into(),
+        prices: vec![crate::assist::NamedPrice {
+            model: "claude-opus-5-5".into(),
+            price: account::ModelPrice {
+                input_per_mtok: 4_000_000,
+                output_per_mtok: 20_000_000,
+                cache_read_per_mtok: 200_000,
+                cache_write_per_mtok: 5_000_000,
+            },
+        }],
+        markup_bps: 0,
+        map_estimate_micros: 50_000,
+        extract_estimate_micros: 500_000,
+        max_tokens: 16_000,
+        fallbacks: true,
+    });
+    c
+}
+
+/// Answers every request with one fixed response, and remembers what it was sent.
+struct Fake(serde_json::Value, Mutex<Vec<serde_json::Value>>);
+impl crate::Claude for Fake {
+    async fn messages(
+        &self,
+        body: &serde_json::Value,
+        _: Option<&'static str>,
+    ) -> Result<serde_json::Value, String> {
+        self.1.lock().unwrap().push(body.clone());
+        Ok(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn an_assist_job_needs_ai_on_a_licence_and_credit_then_charges_once() {
+    let (c, s, o, p) = (
+        cfg(Term::OneTime, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay,
+    );
+    let rows = r#"{"rows":[["Well","Prod Date","Oil BBL"],["Smith 1H","2025-01","100"]]}"#;
+    let start = async |c: &Config| {
+        let r = req("POST", "/v1/assist/map", rows, Some("t1"));
+        route(c, &s, &o, &p, &s, &r).await
+    };
+    assert_eq!(start(&c).await.status, 402, "no licence");
+    s.put_licence(
+        &account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-01", 1).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(start(&c).await.body["code"], "ai_off");
+    let c = with_assist(c);
+    assert_eq!(start(&c).await.body["code"], "credit_low");
+    s.book(
+        "t1",
+        &account::Entry {
+            at: "2026-12-01".into(),
+            kind: account::EntryKind::Starter,
+            micros: 2_000_000,
+            reference: "starter".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let r = start(&c).await;
+    assert_eq!(r.status, 202);
+    let id = r.body["jobId"].as_str().unwrap().to_string();
+    assert_eq!(s.started.lock().unwrap().as_slice(), [format!("t1|{id}")]);
+    let poll = async || {
+        let r = req("GET", &format!("/v1/assist/jobs/{id}"), "", Some("t1"));
+        route(&c, &s, &o, &p, &s, &r).await
+    };
+    assert_eq!(poll().await.body["status"], "pending");
+    let other = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", &format!("/v1/assist/jobs/{id}"), "", Some("t2")),
+    )
+    .await;
+    assert_eq!(other.status, 404, "another tenant cannot see the job");
+
+    let answer = serde_json::json!({"headerRow": 0, "layout": "wide", "confidence": 0.9, "notes": "",
+        "columns": [{"column": 0, "field": "well"}, {"column": 1, "field": "month"}, {"column": 2, "field": "oil"}]});
+    let claude = Fake(
+        serde_json::json!({"model": "claude-opus-5-5", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": answer.to_string()}],
+            "usage": {"input_tokens": 10_000, "output_tokens": 1_000}}),
+        Mutex::new(vec![]),
+    );
+    run_job(&c, &s, &o, &claude, "t1", &id, "2026-12-17")
+        .await
+        .unwrap();
+    run_job(&c, &s, &o, &claude, "t1", &id, "2026-12-17")
+        .await
+        .unwrap();
+    assert_eq!(
+        claude.1.lock().unwrap().len(),
+        1,
+        "a finished job is not run again"
+    );
+    let done = poll().await.body;
+    assert_eq!(done["status"], "done");
+    assert_eq!(done["result"]["mapping"]["oil"], 2);
+    assert_eq!(done["chargedMicros"], 60_000);
+    assert_eq!(s.ledger("t1").await.unwrap().balance(), 2_000_000 - 60_000);
+}
+
+#[tokio::test]
+async fn extraction_reads_only_the_tenants_uploads_and_a_refusal_is_reported() {
+    let c = with_assist(cfg(Term::OneTime, Seats::PerUser));
+    let (s, o, p) = (Mem::default(), Bucket::default(), Pay);
+    s.put_licence(
+        &account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-01", 1).unwrap(),
+    )
+    .await
+    .unwrap();
+    s.book(
+        "t1",
+        &account::Entry {
+            at: "2026-12-01".into(),
+            kind: account::EntryKind::Starter,
+            micros: 2_000_000,
+            reference: "starter".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let theirs = r#"{"key":"tenants/t2/uploads/x/report.pdf"}"#;
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/assist/extract", theirs, Some("t1")),
+    )
+    .await;
+    assert_eq!(r.status, 403);
+    let key = "tenants/t1/uploads/abc/report.pdf";
+    o.0.lock()
+        .unwrap()
+        .insert(key.into(), b"%PDF-1.7 test".to_vec());
+    let body = format!(r#"{{"key":"{key}"}}"#);
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/assist/extract", &body, Some("t1")),
+    )
+    .await;
+    assert_eq!(r.status, 202);
+    let id = r.body["jobId"].as_str().unwrap().to_string();
+    let claude = Fake(
+        serde_json::json!({"model": "claude-opus-5-5", "stop_reason": "refusal", "content": [],
+            "usage": {"input_tokens": 1_000, "output_tokens": 0}}),
+        Mutex::new(vec![]),
+    );
+    run_job(&c, &s, &o, &claude, "t1", &id, "2026-12-17")
+        .await
+        .unwrap();
+    let sent = claude.1.lock().unwrap()[0].clone();
+    assert_eq!(sent["messages"][0]["content"][0]["type"], "document");
+    let j = s.job("t1", &id).await.unwrap().unwrap();
+    assert_eq!(j.status, crate::assist::Status::Failed);
+    assert!(j.message.unwrap().contains("declined"));
+    assert_eq!(
+        j.charged_micros, 4_000,
+        "the tokens the refusal used are charged"
+    );
 }

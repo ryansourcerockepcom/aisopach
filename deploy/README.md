@@ -10,9 +10,9 @@ every resource first. Until `NAMES_CONFIRMED=yes` is set on his word, `--apply` 
 |---|---|
 | `01-tables.sh` | `ais-Accounts`: licences, the AI credit ledger, users. On-demand, deletion protection, PITR |
 | `02-storage.sh` | Upload bucket (private, encrypted, expiring, CORS for the app only) and the app's bucket |
-| `03-ssm.sh` | `/ais/config` (no plan on sale until pricing is settled); checks the Stripe secrets Ryan puts |
+| `03-ssm.sh` | `/ais/config` (no plan on sale, AI off, until pricing is settled); checks the Stripe and Anthropic keys Ryan puts |
 | `04-iam.sh` | The API's role: its table, its upload prefix, its parameters, its logs |
-| `05-lambda.sh` | `ais-api` from CodeBuild's `out/ais-api/bootstrap.zip` (arm64, provided.al2023) |
+| `05-lambda.sh` | `ais-api` and `ais-assist` (Claude jobs, 5 min, at most 10 at once) from CodeBuild's zips (arm64) |
 | `06-api.sh` | HTTP API, CORS for the app, the Stripe webhook route, then the JWT routes once the sign-in pool exists |
 | `07-auth-stack.sh` | The sign-in module's tables, pool and client, policy store, origin secret, alarm topic, runtime configuration |
 | `08-auth-lambdas.sh` | His three functions (repacked with their configuration), the pool's triggers, his API behind the origin check |

@@ -23,7 +23,7 @@ import {
   type ResourceCategory,
   runCase,
 } from "./engine/engine.ts";
-import { analyzeText, type ProdRec } from "./engine/parse.ts";
+import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 
 export interface WellCase {
   id: string;
@@ -198,8 +198,20 @@ let seq = 0;
 export const newId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** Text files (CSV, TSV, ARIES and PHDWin flat exports) are read here; everything else goes to the server. */
-export function importText(file: string, text: string, book: Book): { book: Book; result: ImportResult } {
-  const a = analyzeText(text, IMPORT_LIMITS);
+/** A column mapping the evaluator confirmed (from the AI's proposal), applied instead of the detected one. */
+export interface ConfirmedMapping {
+  mapping: Mapping;
+  layout: Layout;
+  headerRow: number;
+}
+
+export function importText(
+  file: string,
+  text: string,
+  book: Book,
+  confirmed?: ConfirmedMapping,
+): { book: Book; result: ImportResult } {
+  const a = analyzeText(text, IMPORT_LIMITS, confirmed ? () => confirmed : undefined);
   const base = { file, added: 0, merged: 0, wells: 0, months: 0, vendor: a.vendor };
   if (a.status === "failed")
     return { book, result: { ...base, status: "failed", message: a.reason ?? "The file could not be read." } };

@@ -52,6 +52,7 @@ dependencies = [
  "account",
  "aws-config",
  "aws-sdk-dynamodb",
+ "aws-sdk-lambda",
  "aws-sdk-s3",
  "aws-sdk-ssm",
  "engine",

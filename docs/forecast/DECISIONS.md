@@ -45,6 +45,10 @@ bottom. Open questions sit at the end until he answers them.
   the role Basic, then buys a licence. Each such person is a tenant of one (their `sub`); a company set up for a
   team shares `CO#<clientId>`. The API takes the tenant from the module's `custom:clientId`, and refuses a token
   whose `custom:applicationId` isn't `aisopach`.
+- Claude assist runs on Claude Opus 5.5 (`claude-opus-5-5`) with the server-side refusal fallback on, low effort
+  for column mapping and high for PDF/Word extraction. Every result is a proposal the evaluator applies or
+  dismisses. AI stays off (`assist` absent from `/ais/config`) until Ryan sets its prices and markup; the
+  Anthropic key is a SecureString he puts at `/ais/anthropic/api-key`.
 - The module's step-up "stake" is a licence of one's own (`ais-Accounts`, `TenantId=<sub>`, `Key=LICENCE`).
 
 ## Open questions

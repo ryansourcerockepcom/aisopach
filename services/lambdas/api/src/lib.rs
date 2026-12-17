@@ -7,7 +7,11 @@
 //! | `POST /v1/intake`             | licensed     | read an uploaded file: kinds, sheets, mapped production       |
 //! | `POST /v1/billing/checkout`   | signed in    | a Stripe Checkout URL for the licence or a credit pack        |
 //! | `POST /v1/billing/webhook`    | Stripe       | signature-checked; books licences, renewals, refunds, credit  |
+//! | `POST /v1/assist/map`         | licensed     | start an AI column-mapping proposal (metered)                 |
+//! | `POST /v1/assist/extract`     | licensed     | start an AI read of a PDF or Word file's production (metered) |
+//! | `GET  /v1/assist/jobs/{id}`   | signed in    | a job's status, its proposal, and what it cost               |
 
+pub mod assist;
 pub mod aws;
 pub mod routes;
 
@@ -34,6 +38,9 @@ pub struct Config {
     /// tenant; members of any other company share that company's tenant.
     #[serde(default = "default_signup_company")]
     pub signup_company: String,
+    /// The AI features (`assist`); absent until Ryan switches them on with their prices.
+    #[serde(default)]
+    pub assist: Option<assist::AssistConfig>,
 }
 
 fn default_application_id() -> String {
@@ -110,6 +117,26 @@ pub trait Store {
     /// Books one entry; false when its reference was already booked (idempotent).
     fn book(&self, tenant: &str, e: &Entry) -> impl Future<Output = Result<bool, String>> + Send;
     fn users(&self, tenant: &str) -> impl Future<Output = Result<u32, String>> + Send;
+    fn put_job(&self, job: &assist::Job) -> impl Future<Output = Result<(), String>> + Send;
+    fn job(
+        &self,
+        tenant: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<assist::Job>, String>> + Send;
+}
+
+/// Starts an assist job in `ais-assist` without waiting for it.
+pub trait Jobs {
+    fn start(&self, tenant: &str, id: &str) -> impl Future<Output = Result<(), String>> + Send;
+}
+
+/// The Messages API: one request body in, the response JSON out.
+pub trait Claude {
+    fn messages(
+        &self,
+        body: &serde_json::Value,
+        beta: Option<&'static str>,
+    ) -> impl Future<Output = Result<serde_json::Value, String>> + Send;
 }
 
 pub trait Objects {

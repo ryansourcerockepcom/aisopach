@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use api::aws::{Dynamo, S3, Stripe, load};
+use api::aws::{Dynamo, LambdaJobs, S3, Stripe, load};
 use api::{Caller, Config, Req, routes};
 use lambda_http::{Body, Error, Request, RequestExt, Response, service_fn};
 
@@ -11,6 +11,7 @@ struct App {
     store: Dynamo,
     objects: S3,
     pay: Stripe,
+    jobs: LambdaJobs,
 }
 
 #[tokio::main]
@@ -22,6 +23,7 @@ async fn main() -> Result<(), Error> {
         cfg,
         store: Dynamo::new(&sdk)?,
         objects: S3::new(&sdk)?,
+        jobs: LambdaJobs::new(&sdk)?,
         pay: Stripe {
             http: reqwest::Client::new(),
             secret_key,
@@ -72,7 +74,7 @@ async fn handle(app: &App, req: Request) -> Result<Response<Body>, Error> {
         ),
         now_s: now.unix_timestamp(),
     };
-    let out = routes::route(&app.cfg, &app.store, &app.objects, &app.pay, &r).await;
+    let out = routes::route(&app.cfg, &app.store, &app.objects, &app.pay, &app.jobs, &r).await;
     Ok(Response::builder()
         .status(out.status)
         .header("content-type", "application/json")

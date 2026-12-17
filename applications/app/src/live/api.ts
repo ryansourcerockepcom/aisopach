@@ -37,6 +37,8 @@ export interface Me {
   packs: CreditPack[];
 }
 export interface IntakeReport {
+  /** The upload's key, for an AI reading of the same file. */
+  key: string;
   file: {
     name: string;
     kind: string;
@@ -123,9 +125,53 @@ export async function intake(s: Session, file: File): Promise<IntakeReport> {
       "upload_failed",
       "The upload was refused. Try again.",
     );
-  return call<IntakeReport>(s, "POST", "/v1/intake", { key: up.key });
+  const report = await call<Omit<IntakeReport, "key">>(s, "POST", "/v1/intake", { key: up.key });
+  return { ...report, key: up.key };
 }
 
 /** Money for people: $199.00. */
 export const dollars = (cents: number) =>
   (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+export interface MapProposal {
+  headerRow: number;
+  layout: "wide" | "long_product" | "long_description";
+  mapping: Record<string, number>;
+  confidence: number;
+  notes: string;
+}
+export interface ExtractProposal {
+  production: ServerSheet["production"];
+  dropped: number;
+  notes: string;
+}
+interface JobState<T> {
+  status: "pending" | "done" | "failed";
+  result: T | null;
+  message: string | null;
+  chargedMicros: number;
+}
+
+/** Waits for an assist job: polls every two seconds, up to six minutes (ais-assist stops at five). */
+async function finished<T>(s: Session, jobId: string): Promise<{ result: T; chargedMicros: number }> {
+  const until = Date.now() + 6 * 60_000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 2_000));
+    const j = await call<JobState<T>>(s, "GET", `/v1/assist/jobs/${encodeURIComponent(jobId)}`);
+    if (j.status === "done" && j.result) return { result: j.result, chargedMicros: j.chargedMicros };
+    if (j.status === "failed") throw new ApiError(422, "assist_failed", j.message ?? "The AI could not read it.");
+  }
+  throw new ApiError(504, "assist_slow", "The AI is taking too long. Try again in a minute.");
+}
+
+/** An AI proposal for the columns of a file the parser couldn't map; nothing changes until it is applied. */
+export async function proposeMapping(s: Session, rows: string[][]) {
+  const { jobId } = await call<{ jobId: string }>(s, "POST", "/v1/assist/map", { rows: rows.slice(0, 25) });
+  return finished<MapProposal>(s, jobId);
+}
+
+/** An AI reading of a PDF or Word file's production, from its upload; nothing changes until it is applied. */
+export async function proposeExtraction(s: Session, key: string) {
+  const { jobId } = await call<{ jobId: string }>(s, "POST", "/v1/assist/extract", { key });
+  return finished<ExtractProposal>(s, jobId);
+}

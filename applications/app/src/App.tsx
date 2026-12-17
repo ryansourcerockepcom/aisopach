@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReportingMode } from "./engine/classification.ts";
-import { LIVE, intake } from "./live/api.ts";
+import { LIVE, intake, proposeExtraction, proposeMapping } from "./live/api.ts";
 import { Session } from "./live/auth.ts";
 import { Account } from "./screens/Account.tsx";
 import { Cases } from "./screens/Cases.tsx";
@@ -120,7 +120,15 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
               setBook(demoBook(thisMonth()));
               setTab("dashboard");
             }}
-            upload={session ? (f) => intake(session, f) : undefined}
+            server={
+              session
+                ? {
+                    upload: (f) => intake(session, f),
+                    proposeMapping: (rows) => proposeMapping(session, rows),
+                    proposeExtraction: (key) => proposeExtraction(session, key),
+                  }
+                : undefined
+            }
           />
         )}
         {tab === "cases" && (

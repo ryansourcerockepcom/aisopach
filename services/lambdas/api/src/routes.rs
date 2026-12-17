@@ -4,7 +4,8 @@ use account::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Caller, CheckoutItem, Config, Objects, Payments, Req, Resp, Store};
+use crate::assist::{self, Input, Job, Status};
+use crate::{Caller, CheckoutItem, Claude, Config, Jobs, Objects, Payments, Req, Resp, Store};
 
 fn resp(status: u16, body: Value) -> Resp {
     Resp { status, body }
@@ -22,11 +23,12 @@ fn internal(e: String) -> Resp {
     )
 }
 
-pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync>(
+pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jobs + Sync>(
     cfg: &Config,
     store: &S,
     objects: &O,
     pay: &P,
+    jobs: &J,
     req: &Req,
 ) -> Resp {
     let path = req.path.trim_end_matches('/');
@@ -47,6 +49,15 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync>(
             Err(r) => r,
         },
         ("POST", "/v1/billing/checkout") => checkout(cfg, pay, caller, req).await,
+        ("POST", "/v1/assist/map") | ("POST", "/v1/assist/extract") => {
+            match gate(store, caller, req).await {
+                Ok(()) => assist_start(cfg, store, jobs, caller, req, path.ends_with("map")).await,
+                Err(r) => r,
+            }
+        }
+        ("GET", p) if p.starts_with("/v1/assist/jobs/") => {
+            assist_job(store, caller, &p["/v1/assist/jobs/".len()..]).await
+        }
         _ => refused(404, "not_found", "No such route."),
     }
 }
@@ -441,3 +452,214 @@ async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &
 
 #[cfg(test)]
 mod tests;
+
+// ---------- Claude assist ----------
+
+#[derive(Deserialize)]
+struct MapReq {
+    rows: Vec<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct ExtractReq {
+    key: String,
+}
+
+/// Checks the request and the credit, records the job and starts it; the app polls `/v1/assist/jobs/{id}`.
+async fn assist_start<S: Store, J: Jobs>(
+    cfg: &Config,
+    store: &S,
+    jobs: &J,
+    caller: &Caller,
+    req: &Req,
+    map: bool,
+) -> Resp {
+    let Some(a) = &cfg.assist else {
+        return refused(503, "ai_off", "AI features are not switched on yet.");
+    };
+    let (input, estimate) = if map {
+        let Ok(r) = serde_json::from_slice::<MapReq>(&req.body) else {
+            return refused(400, "bad_request", "Send the file's first rows.");
+        };
+        if r.rows.is_empty() {
+            return refused(400, "bad_request", "Send the file's first rows.");
+        }
+        let rows = r.rows.into_iter().take(assist::MAP_SAMPLE_ROWS).collect();
+        (Input::Map { rows }, a.map_estimate_micros)
+    } else {
+        let Ok(r) = serde_json::from_slice::<ExtractReq>(&req.body) else {
+            return refused(400, "bad_request", "Send the uploaded file's key.");
+        };
+        let own = format!("tenants/{}/uploads/", caller.tenant_id);
+        if !r.key.starts_with(&own) || r.key.contains("..") {
+            return refused(403, "not_yours", "That file is not in your account.");
+        }
+        (Input::Extract { key: r.key }, a.extract_estimate_micros)
+    };
+    let ledger = match store.ledger(&caller.tenant_id).await {
+        Ok(l) => l,
+        Err(e) => return internal(e),
+    };
+    if let Err(r) = ledger.authorize(estimate) {
+        return refused(402, r.code, &r.message);
+    }
+    let job = Job {
+        id: uuid::Uuid::new_v4().to_string(),
+        tenant_id: caller.tenant_id.clone(),
+        user_id: caller.user_id.clone(),
+        input,
+        status: Status::Pending,
+        created: req.now_s,
+        result: None,
+        message: None,
+        charged_micros: 0,
+    };
+    if let Err(e) = store.put_job(&job).await {
+        return internal(e);
+    }
+    if let Err(e) = jobs.start(&job.tenant_id, &job.id).await {
+        return internal(e);
+    }
+    resp(202, json!({ "jobId": job.id }))
+}
+
+async fn assist_job<S: Store>(store: &S, caller: &Caller, id: &str) -> Resp {
+    if uuid::Uuid::parse_str(id).is_err() {
+        return refused(404, "not_found", "No such job.");
+    }
+    match store.job(&caller.tenant_id, id).await {
+        Ok(Some(j)) => resp(
+            200,
+            json!({
+                "status": j.status,
+                "result": j.result,
+                "message": j.message,
+                "chargedMicros": j.charged_micros,
+            }),
+        ),
+        Ok(None) => refused(404, "not_found", "No such job."),
+        Err(e) => internal(e),
+    }
+}
+
+/// `ais-assist`'s work on one job: call Claude, check the answer, book what it cost, keep the proposal. A job that
+/// is no longer pending is left alone (a retried event does nothing twice). A call that fails before Claude answers
+/// costs nothing; one that answers is charged even when its answer is refused by the checks, as the tokens were spent.
+pub async fn run_job<S: Store, O: Objects, C: Claude>(
+    cfg: &Config,
+    store: &S,
+    objects: &O,
+    claude: &C,
+    tenant: &str,
+    id: &str,
+    today: &str,
+) -> Result<(), String> {
+    let Some(mut job) = store.job(tenant, id).await? else {
+        return Ok(());
+    };
+    if job.status != Status::Pending {
+        return Ok(());
+    }
+    let a = cfg.assist.as_ref().ok_or("assist is not configured")?;
+    let fail = |mut job: Job, message: String| async move {
+        job.status = Status::Failed;
+        job.message = Some(message);
+        store.put_job(&job).await
+    };
+    let body = match &job.input {
+        Input::Map { rows } => assist::map_request(a, rows),
+        Input::Extract { key } => {
+            let Some(bytes) = objects.get(key, cfg.upload_max_bytes).await? else {
+                return fail(
+                    job,
+                    "The upload is no longer there. Upload it again.".into(),
+                )
+                .await;
+            };
+            let name = key.rsplit('/').next().unwrap_or("file");
+            let made = if bytes.starts_with(b"%PDF-") {
+                assist::extract_request(a, &assist::Source::Pdf(&bytes), b64)
+            } else {
+                let f = intake::read(name, &bytes, intake::Limits::default());
+                let text = all_text(&f);
+                assist::extract_request(a, &assist::Source::Text(&text), b64)
+            };
+            match made {
+                Ok(b) => b,
+                Err(m) => return fail(job, m).await,
+            }
+        }
+    };
+    let response = match claude.messages(&body, assist::beta_header(a)).await {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("ais-assist: Claude call failed: {e}");
+            return fail(
+                job,
+                "The AI service did not answer. Nothing was charged; try again.".into(),
+            )
+            .await;
+        }
+    };
+    let charge = assist::charge_of(a, &response);
+    store
+        .book(
+            tenant,
+            &Entry {
+                at: today.to_string(),
+                kind: EntryKind::Usage,
+                micros: -charge,
+                reference: format!("assist:{}", job.id),
+            },
+        )
+        .await?;
+    job.charged_micros = charge;
+    let checked = assist::answer(&response).and_then(|ans| match &job.input {
+        Input::Map { rows } => assist::check_map(&ans, rows),
+        Input::Extract { .. } => assist::check_extract(&ans),
+    });
+    match checked {
+        Ok(result) => {
+            job.status = Status::Done;
+            job.result = Some(result);
+            store.put_job(&job).await
+        }
+        Err(m) => fail(job, m).await,
+    }
+}
+
+/// The text of a file and everything in it (a Word document, or the documents in a ZIP).
+fn all_text(f: &intake::IntakeFile) -> String {
+    let mut out = f.text.clone().unwrap_or_default();
+    for c in &f.children {
+        let t = all_text(c);
+        if !t.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&t);
+        }
+    }
+    out
+}
+
+fn b64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(A[(n >> 18) as usize & 63] as char);
+        out.push(A[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            A[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            A[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}

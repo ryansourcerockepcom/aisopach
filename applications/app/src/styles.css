@@ -536,3 +536,6 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
+.proposal td {
+  background: var(--ink-0);
+}

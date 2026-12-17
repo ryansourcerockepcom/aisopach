@@ -78,7 +78,8 @@ if [[ $auth == None || -z $auth ]]; then
     --query "Items[?Name=='ais-jwt'].AuthorizerId | [0]" --output text 2>/dev/null || true)
 else ok "ais-jwt $auth"; fi
 
-for key in "GET /v1/me" "POST /v1/uploads" "POST /v1/intake" "POST /v1/billing/checkout"; do
+for key in "GET /v1/me" "POST /v1/uploads" "POST /v1/intake" "POST /v1/billing/checkout" \
+    "POST /v1/assist/map" "POST /v1/assist/extract" "GET /v1/assist/jobs/{id}"; do
   ensure_route "$key" "$auth"
 done
 

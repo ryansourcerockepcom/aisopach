@@ -7,10 +7,18 @@ use account::{Entry, Ledger, Licence};
 use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_s3::presigning::PresigningConfig;
 
-use crate::{CheckoutItem, Config, Objects, Payments, Store};
+use crate::assist::Job;
+use crate::{CheckoutItem, Claude, Config, Jobs, Objects, Payments, Store};
 
 fn env(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("{name} is not set"))
+}
+
+/// Reads `/<prefix>/config` (JSON, a `Config`) alone: what ais-assist needs.
+pub async fn load_config(sdk: &aws_config::SdkConfig) -> Result<Config, String> {
+    let prefix = env("AIS_SSM_PREFIX")?;
+    serde_json::from_str(&secret(sdk, &format!("{prefix}/config")).await?)
+        .map_err(|e| format!("config: {e}"))
 }
 
 /// Reads `/<prefix>/config` (JSON, a `Config`) and the two Stripe secrets (SecureString).
@@ -81,6 +89,48 @@ impl Store for Dynamo {
             Some(json) => serde_json::from_str(json)
                 .map(Some)
                 .map_err(|e| format!("licence json: {e}")),
+            None => Ok(None),
+        }
+    }
+
+    async fn put_job(&self, job: &Job) -> Result<(), String> {
+        let json = serde_json::to_string(job).map_err(|e| e.to_string())?;
+        // DynamoDB items stop at 400 KB; a proposal that large is refused rather than cut.
+        if json.len() > 350_000 {
+            return Err("job too large to keep".into());
+        }
+        self.client
+            .put_item()
+            .table_name(&self.table)
+            .item("TenantId", s(&job.tenant_id))
+            .item("Key", s(&format!("JOB#{}", job.id)))
+            .item("Data", s(&json))
+            .send()
+            .await
+            .map_err(|e| format!("put job: {e}"))?;
+        Ok(())
+    }
+
+    async fn job(&self, tenant: &str, id: &str) -> Result<Option<Job>, String> {
+        let out = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .key("TenantId", s(tenant))
+            .key("Key", s(&format!("JOB#{id}")))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(|e| format!("get job: {e}"))?;
+        match out
+            .item
+            .as_ref()
+            .and_then(|i| i.get("Data"))
+            .and_then(|d| d.as_s().ok())
+        {
+            Some(json) => serde_json::from_str(json)
+                .map(Some)
+                .map_err(|e| format!("job json: {e}")),
             None => Ok(None),
         }
     }
@@ -319,4 +369,92 @@ impl Payments for Stripe {
     fn webhook_secret(&self) -> &str {
         &self.webhook_secret
     }
+}
+
+// ---------- assist: starting jobs, and the Messages API ----------
+
+/// Starts `ais-assist` asynchronously (InvocationType Event) with `{"tenantId", "jobId"}`.
+pub struct LambdaJobs {
+    pub client: aws_sdk_lambda::Client,
+    pub function: String,
+}
+
+impl LambdaJobs {
+    pub fn new(sdk: &aws_config::SdkConfig) -> Result<Self, String> {
+        Ok(LambdaJobs {
+            client: aws_sdk_lambda::Client::new(sdk),
+            function: env("AIS_ASSIST_FUNCTION")?,
+        })
+    }
+}
+
+impl Jobs for LambdaJobs {
+    async fn start(&self, tenant: &str, id: &str) -> Result<(), String> {
+        let payload = serde_json::json!({ "tenantId": tenant, "jobId": id }).to_string();
+        self.client
+            .invoke()
+            .function_name(&self.function)
+            .invocation_type(aws_sdk_lambda::types::InvocationType::Event)
+            .payload(aws_sdk_lambda::primitives::Blob::new(payload))
+            .send()
+            .await
+            .map_err(|e| format!("start assist job: {e}"))?;
+        Ok(())
+    }
+}
+
+/// The Claude API over HTTPS. The key is read from SSM at cold start and never logged.
+pub struct Anthropic {
+    pub http: reqwest::Client,
+    pub api_key: String,
+}
+
+impl Claude for Anthropic {
+    async fn messages(
+        &self,
+        body: &serde_json::Value,
+        beta: Option<&'static str>,
+    ) -> Result<serde_json::Value, String> {
+        let mut r = self
+            .http
+            .post("https://api.anthropic.com/v1/messages")
+            .header("x-api-key", &self.api_key)
+            .header("anthropic-version", "2026-10-21")
+            .header("content-type", "application/json")
+            .timeout(Duration::from_secs(600));
+        if let Some(b) = beta {
+            r = r.header("anthropic-beta", b);
+        }
+        let res = r
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("messages: {e}"))?;
+        let status = res.status();
+        let v: serde_json::Value = res
+            .json()
+            .await
+            .map_err(|e| format!("messages body: {e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "messages {status}: {}",
+                v["error"]["type"].as_str().unwrap_or("?")
+            ));
+        }
+        Ok(v)
+    }
+}
+
+/// Reads one SecureString parameter (the Anthropic key for ais-assist).
+pub async fn secret(sdk: &aws_config::SdkConfig, name: &str) -> Result<String, String> {
+    aws_sdk_ssm::Client::new(sdk)
+        .get_parameter()
+        .name(name)
+        .with_decryption(true)
+        .send()
+        .await
+        .map_err(|e| format!("ssm {name}: {e}"))?
+        .parameter
+        .and_then(|p| p.value)
+        .ok_or(format!("ssm {name} is empty"))
 }
