@@ -1,0 +1,357 @@
+import { useState } from "react";
+import { DeclineChart } from "../charts.tsx";
+import {
+  type ArpsParams,
+  addMonths,
+  arpsOf,
+  daysInMonth,
+  isSegmented,
+  RESOURCE_CATEGORIES,
+  RESOURCE_CATEGORY_LABEL,
+  type ResourceCategory,
+  resourceClass,
+  type StreamModel,
+} from "../engine/engine.ts";
+import { boe, int, pct, usd } from "../format.ts";
+import type { Book, CaseRun, WellCase } from "../workbench.ts";
+
+type Props = {
+  book: Book;
+  setBook: (f: (b: Book) => Book) => void;
+  runs: Map<string, CaseRun>;
+  open: string | null;
+  setOpen: (id: string | null) => void;
+};
+
+export function Cases({ book, setBook, runs, open, setOpen }: Props) {
+  const [filter, setFilter] = useState("");
+  const c = book.cases.find((x) => x.id === open);
+  if (c)
+    return (
+      <CaseDetail
+        c={c}
+        run={runs.get(c.id)}
+        mode={book.settings.mode}
+        back={() => setOpen(null)}
+        save={(next) => setBook((b) => ({ ...b, cases: b.cases.map((x) => (x.id === next.id ? next : x)) }))}
+        remove={() => {
+          setBook((b) => ({ ...b, cases: b.cases.filter((x) => x.id !== c.id) }));
+          setOpen(null);
+        }}
+      />
+    );
+  const shown = book.cases.filter((x) =>
+    `${x.name} ${x.api} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()),
+  );
+  return (
+    <>
+      <section className="head">
+        <div>
+          <p className="eyebrow">Cases</p>
+          <h1>{book.cases.length} wells and projects</h1>
+        </div>
+        <input
+          className="search"
+          placeholder="Filter by name, API, lease or category"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          aria-label="Filter cases"
+        />
+      </section>
+      <section className="panel">
+        <table className="grid">
+          <thead>
+            <tr>
+              <th>Case</th>
+              <th>Category</th>
+              <th>WI / NRI</th>
+              <th>History</th>
+              <th>Net BOE</th>
+              <th>PV10</th>
+              <th>IRR</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((x) => {
+              const r = runs.get(x.id);
+              return (
+                <tr key={x.id}>
+                  <td>
+                    <button type="button" className="link" onClick={() => setOpen(x.id)}>
+                      {x.name}
+                    </button>
+                    <div className="muted small">{x.api}</div>
+                  </td>
+                  <td>{x.category}</td>
+                  <td>
+                    {pct(x.wi)} / {pct(x.nri)}
+                  </td>
+                  <td>{x.history.length ? `${x.history.length} mo` : "none"}</td>
+                  {r?.econ ? (
+                    <>
+                      <td>{boe(r.econ.net.boe)}</td>
+                      <td>{usd(r.econ.pv["10"] ?? 0)}</td>
+                      <td>{r.econ.irr == null ? "n/a" : pct(r.econ.irr)}</td>
+                    </>
+                  ) : (
+                    <td colSpan={3} className="warn">
+                      {r?.error ?? "Not run"}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+    </>
+  );
+}
+
+/** Fitted values shown to a sensible precision; what the user types is kept as typed. */
+const round = (k: keyof ArpsParams, v: number | undefined) =>
+  v == null ? v : k === "qi" ? Math.round(v * 10) / 10 : Math.round(v * 1000) / 1000;
+
+function fitted(s: StreamModel | undefined): ArpsParams | null {
+  if (!s || isSegmented(s)) return null;
+  const a = arpsOf(s);
+  return a.refused ? null : a;
+}
+
+function NumberField({
+  label,
+  value,
+  step = "any",
+  onChange,
+}: {
+  label: string;
+  value: number | null | undefined;
+  step?: string;
+  onChange: (v: number | null) => void;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        type="number"
+        step={step}
+        value={value == null || Number.isNaN(value) ? "" : value}
+        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
+      />
+    </label>
+  );
+}
+
+function CaseDetail({
+  c,
+  run,
+  mode,
+  back,
+  save,
+  remove,
+}: {
+  c: WellCase;
+  run: CaseRun | undefined;
+  mode: string;
+  back: () => void;
+  save: (c: WellCase) => void;
+  remove: () => void;
+}) {
+  const econ = run?.econ;
+  const oilFit = fitted(run?.forecast?.oil);
+  const gasFit = fitted(run?.forecast?.gas);
+  const rc = resourceClass(c.category);
+  const set = (patch: Partial<WellCase>) => save({ ...c, ...patch });
+  const setOil = (k: keyof ArpsParams, v: number | null) => {
+    const o = { ...(c.oilOverride ?? {}) } as Record<string, number>;
+    if (v == null) delete o[k];
+    else o[k] = v;
+    set({ oilOverride: Object.keys(o).length ? o : null });
+  };
+  // Daily rates: monthly volumes would saw-tooth with the length of each month.
+  const history = c.history.map((h) => {
+    const d = h.days || daysInMonth(h.month);
+    return { month: h.month, oil: h.oil / d, gas: h.gas / d };
+  });
+  // Twenty years past the last history month keeps the history readable on the same axis.
+  const lastShown = addMonths(c.history.at(-1)?.month ?? c.startMonth ?? "2000-01", 240);
+  const forecast = (econ?.rows ?? [])
+    .filter((r) => r.month <= lastShown)
+    .map((r) => ({ month: r.month, oil: r.oil / daysInMonth(r.month), gas: r.gas / daysInMonth(r.month) }));
+
+  return (
+    <>
+      <section className="head">
+        <div>
+          <button type="button" className="link" onClick={back}>
+            All cases
+          </button>
+          <h1>{c.name}</h1>
+          <p className="muted">
+            {[c.api, c.lease, c.operator, c.county && `${c.county} ${c.state ?? ""}`, c.source]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+        {econ && (
+          <div className="kpis compact">
+            <div className="kpi">
+              <span className="label">Net BOE</span>
+              <span className="num">{boe(econ.net.boe)}</span>
+            </div>
+            <div className="kpi">
+              <span className="label">PV10</span>
+              <span className="num">{usd(econ.pv["10"] ?? 0)}</span>
+            </div>
+            <div className="kpi">
+              <span className="label">EUR oil</span>
+              <span className="num">{int(econ.eur.oil)}</span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {run?.error && <p className="warn panel">{run.error}</p>}
+
+      <section className="panel">
+        <h2>Decline</h2>
+        <DeclineChart history={history} forecast={forecast} />
+        {run?.forecast?.notes.length ? (
+          <ul className="notes">
+            {run.forecast.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
+
+      <div className="two">
+        <section className="panel">
+          <h2>Classification</h2>
+          <label className="field">
+            <span>Category</span>
+            <select value={c.category} onChange={(e) => set({ category: e.target.value as ResourceCategory })}>
+              {RESOURCE_CATEGORIES.map((k) => (
+                <option key={k} value={k}>
+                  {k}: {RESOURCE_CATEGORY_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {c.category === "PUD" && (
+            <label className="field">
+              <span>First booked as PUD (SEC five-year rule)</span>
+              <input
+                type="month"
+                value={c.meta.bookedMonth ?? ""}
+                onChange={(e) => set({ meta: { ...c.meta, bookedMonth: e.target.value || null } })}
+              />
+            </label>
+          )}
+          {rc !== "reserves" && (
+            <>
+              <NumberField
+                label="Chance of development (0 to 1)"
+                value={c.meta.chanceOfDevelopment}
+                onChange={(v) => set({ meta: { ...c.meta, chanceOfDevelopment: v } })}
+              />
+              {rc === "prospective" && (
+                <NumberField
+                  label="Chance of discovery (0 to 1)"
+                  value={c.meta.chanceOfDiscovery}
+                  onChange={(v) => set({ meta: { ...c.meta, chanceOfDiscovery: v } })}
+                />
+              )}
+              <label className="field">
+                <span>Project maturity sub-class</span>
+                <input
+                  value={c.meta.subclass ?? ""}
+                  placeholder={rc === "contingent" ? "Development Pending" : "Prospect"}
+                  onChange={(e) => set({ meta: { ...c.meta, subclass: e.target.value || null } })}
+                />
+              </label>
+              {mode === "sec" && <p className="muted small">Left out of SEC reports: resources are not disclosed.</p>}
+            </>
+          )}
+          <NumberField label="Working interest" value={c.wi} onChange={(v) => set({ wi: v ?? 0 })} />
+          <NumberField label="Net revenue interest" value={c.nri} onChange={(v) => set({ nri: v ?? 0 })} />
+        </section>
+
+        <section className="panel">
+          <h2>Oil forecast</h2>
+          <p className="muted small">
+            {c.history.length
+              ? "Fitted to history. Enter a value to override it; clear it to go back to the fit."
+              : "No history: the type curve below sets the forecast from first production."}
+          </p>
+          {(["qi", "di", "b", "dmin"] as const).map((k) => (
+            <NumberField
+              key={k}
+              label={
+                {
+                  qi: "qi, bbl/day",
+                  di: "Di, nominal per year",
+                  b: "b-factor",
+                  dmin: "Terminal decline, per year",
+                }[k]
+              }
+              value={c.oilOverride?.[k] ?? round(k, c.history.length ? oilFit?.[k] : c.typeCurve?.oil[k])}
+              onChange={(v) =>
+                c.history.length || !c.typeCurve
+                  ? setOil(k, v)
+                  : set({ typeCurve: { ...c.typeCurve, oil: { ...c.typeCurve.oil, [k]: v ?? 0 } } })
+              }
+            />
+          ))}
+          {gasFit && (
+            <p className="muted small">
+              Gas fit: qi {int(gasFit.qi)} mcf/d, Di {gasFit.di.toFixed(2)}, b {gasFit.b.toFixed(2)}
+            </p>
+          )}
+          {!c.history.length && (
+            <label className="field">
+              <span>First production</span>
+              <input type="month" value={c.startMonth ?? ""} onChange={(e) => set({ startMonth: e.target.value })} />
+            </label>
+          )}
+        </section>
+
+        <section className="panel">
+          <h2>Costs</h2>
+          <NumberField label="Fixed LOE, $ per month" value={c.loeFixed} onChange={(v) => set({ loeFixed: v ?? 0 })} />
+          <NumberField label="Variable LOE, $ per BOE" value={c.loeVarBoe} onChange={(v) => set({ loeVarBoe: v ?? 0 })} />
+          {c.capex.map((x, i) => (
+            <div className="row" key={`${x.month}-${i}`}>
+              <label className="field">
+                <span>Capital month</span>
+                <input
+                  type="month"
+                  value={x.month}
+                  onChange={(e) =>
+                    set({ capex: c.capex.map((y, j) => (j === i ? { ...y, month: e.target.value } : y)) })
+                  }
+                />
+              </label>
+              <NumberField
+                label="Capital, $ (8/8)"
+                value={x.usd}
+                onChange={(v) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, usd: v ?? 0 } : y)) })}
+              />
+            </div>
+          ))}
+          <div className="row">
+            <button
+              type="button"
+              onClick={() => set({ capex: [...c.capex, { month: c.startMonth ?? c.history.at(-1)?.month ?? "", usd: 0 }] })}
+            >
+              Add capital
+            </button>
+            <button type="button" className="danger" onClick={remove}>
+              Delete case
+            </button>
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

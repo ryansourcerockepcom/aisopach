@@ -1,6 +1,6 @@
 name: Checks
 
-# The forecast engine and intake crates, and the engine's TypeScript twin. Any failure fails the PR.
+# The forecast engine and intake crates, and the app (its engine twin's tests, type check and build). Any failure fails the PR.
 # CodeBuild runs the same commands before any deploy (same rule as Fifth Meridian's buildspec).
 
 on:
@@ -31,11 +31,22 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-  engine-ts:
+  app:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: applications/app
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          # The version comes from the app's packageManager field; the repo root has no package.json.
+          package_json_file: applications/app/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test --experimental-strip-types --no-warnings applications/app/src/engine/*.test.ts
+          cache: pnpm
+          cache-dependency-path: applications/app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
