@@ -7,6 +7,8 @@
 # its command line, so no secret is printed.
 # shellcheck disable=SC2034
 set -euo pipefail
+# Git Bash on Windows rewrites arguments that look like paths (/aws/lambda/x, /ais/config) into Windows paths.
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=names.env
@@ -114,4 +116,5 @@ find_cert() {
     [[ $(aws acm list-tags-for-certificate --region "$rg" --certificate-arn "$arn" \
       --query "Tags[?Key=='Name'].Value | [0]" --output text) == "$tag" ]] && { printf '%s' "$arn"; return; }
   done
+  return 0
 }
