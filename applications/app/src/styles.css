@@ -1259,3 +1259,14 @@ textarea {
 .field.inline.grow {
   min-width: 160px;
 }
+input.cell {
+  background: var(--ink-0);
+  color: inherit;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.editor {
+  margin-top: 12px;
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+}

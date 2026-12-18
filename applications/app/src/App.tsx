@@ -254,7 +254,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "groups" && <GroupsScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "scenarios" && <ScenariosScreen book={book} set={caseSet} setSet={setCaseSet} />}
         {tab === "risk" && <RiskScreen book={book} set={caseSet} setSet={setCaseSet} />}
-        {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} />}
+        {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} runs={ev.runs} />}
         {tab === "deal" && <DealScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "glossary" && <GlossaryScreen />}

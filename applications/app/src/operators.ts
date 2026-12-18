@@ -73,6 +73,7 @@ export const GROUP_FIELDS = [
   ["state", "State or province"],
   ["country", "Country"],
   ["basin", "Basin"],
+  ["formation", "Formation"],
   ["interest", "What is owned"],
   ["source", "Source file"],
 ] as const;
@@ -96,7 +97,9 @@ export function attrOf(c: WellCase, f: GroupField): string {
                   ? c.country
                   : f === "basin"
                     ? c.basin
-                    : f === "interest"
+                    : f === "formation"
+                      ? c.formation
+                      : f === "interest"
                       ? INTEREST_LABEL[c.interest ?? "wi"]
                       : c.source;
   return v?.trim() ? v.trim() : "(not set)";

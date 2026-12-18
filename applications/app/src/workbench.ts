@@ -167,6 +167,11 @@ export interface SavedTypeCurve {
   p10: { oil: ArpsParams; gas: ArpsParams };
   p50: { oil: ArpsParams; gas: ArpsParams };
   p90: { oil: ArpsParams; gas: ArpsParams };
+  /** The lateral length the rates are normalised to, feet; null when not normalised. */
+  lateralFt?: number | null;
+  /** Built from analog wells, or typed in by hand. */
+  source?: "analogs" | "manual";
+  notes?: string;
 }
 
 export interface Book {
@@ -609,6 +614,8 @@ export function demoBook(asOf = "2026-11"): Book {
     country: "US",
     basin: "Midland Basin",
     category: "PDP",
+    formation: n % 2 ? "Wolfcamp A" : "Lower Spraberry",
+    lateralFt: 7500 + ((n * 1250) % 5000),
     wi: 0.5,
     nri: 0.375,
     history: hist(qi, 1.1, 1.0, age, 2.8),
