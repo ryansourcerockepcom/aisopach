@@ -49,7 +49,7 @@ export function ScenariosScreen({
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Scenarios</p>
+          <p className="eyebrow">What if</p>
           <h1>What the book is worth if things change</h1>
         </div>
         <CaseSetPicker value={set} onChange={setSet} mode={book.settings.mode} counts={counts} />

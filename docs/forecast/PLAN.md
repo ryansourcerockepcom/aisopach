@@ -66,7 +66,11 @@ docs/forecast/                   this plan and the decision log
    bookings; the reserves rollforward from a booking to now (the engine's reconcile, by class and well by well);
    the lookback of a booking's forecast against the production that came in. Read-only lender access needs the
    API and comes with the sharing work.
-8. **Design pass** (PR 7). The whole app reviewed for ease of use once every piece is on screen.
+8. **Design pass** (PR 7). Navigation grouped by the job (your book, understand it, deals and lenders) with a
+   line on what each section is for; the home page answers first and offers the common next steps; plain names
+   (Wells, What if, New wells, Where the value is); readable figures; percentages instead of fractions; advanced
+   market inputs folded away; wells that need attention listed first; a glossary; larger text; keyboard skip link
+   and focus rings; a narrow-screen layout.
 9. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 

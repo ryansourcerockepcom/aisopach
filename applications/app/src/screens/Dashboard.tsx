@@ -1,7 +1,18 @@
 import { StackedYears } from "../charts.tsx";
 import type { Dashboard } from "../engine/classification.ts";
 import { boe, boeUnit, getDisplay, kpi, usd } from "../format.ts";
+import { Answer, Term } from "../help.tsx";
 import type { Book } from "../workbench.ts";
+
+/** Where people usually go next, in their words. */
+const TASKS: [string, string, string][] = [
+  ["scenarios", "What if prices fall?", "Your book under lower prices, higher costs or delays"],
+  ["groups", "Where is the value?", "By county, operator or lease, down to the well"],
+  ["deal", "What should I pay?", "Price an acquisition of wells, minerals or royalties"],
+  ["bank", "How much can I borrow?", "Your borrowing base on a bank's prices"],
+  ["typecurves", "Forecast new wells", "Build a type curve from wells you already have"],
+  ["import", "Add more data", "New production, reports or exports"],
+];
 
 const SECTION: Record<string, string> = {
   reserves: "Reserves",
@@ -15,12 +26,14 @@ export function DashboardScreen({
   onOpen,
   onDemo,
   onImport,
+  onGo,
 }: {
   book: Book;
   dashboard: Dashboard;
   onOpen: (id: string) => void;
   onDemo: () => void;
   onImport: () => void;
+  onGo: (section: string) => void;
 }) {
   if (!book.cases.length)
     return (
@@ -31,6 +44,17 @@ export function DashboardScreen({
           Production in CSV, Excel, ARIES or PHDWin exports, reserve reports in PDF or Word. The engine fits every
           well, runs the economics and books each case to its category under SEC or SPE-PRMS.
         </p>
+        <ol className="steps">
+          <li>
+            <b>Add your data.</b> Drop files in; the app finds the wells and months for you.
+          </li>
+          <li>
+            <b>Check the wells.</b> Each one gets a forecast you can adjust.
+          </li>
+          <li>
+            <b>Read the answer.</b> What it is worth, what could change it, and what to pay or borrow.
+          </li>
+        </ol>
         <div className="row">
           <button type="button" className="primary" onClick={onImport}>
             Import files
@@ -42,18 +66,31 @@ export function DashboardScreen({
       </section>
     );
   const sec = d.mode === "sec";
+  const k = (key: string) => d.kpis.find((x) => x.key === key)?.value ?? 0;
   return (
     <>
       <section className="head">
         <div>
           <p className="eyebrow">{sec ? "SEC reserves (Regulation S-X 4-10)" : "SPE-PRMS 2018"}</p>
-          <h1>Effective {d.asOf}</h1>
+          <h1>Your book, effective {d.asOf}</h1>
         </div>
         <p className="muted">
           {sec
             ? "Proved reserves must be disclosed; probable and possible may be. Resources are not disclosed."
             : "Each class is cumulative within itself and never added to another."}
         </p>
+      </section>
+      <Answer>
+        Your proved reserves are <b>{boe(k("1p_boe"))}</b>, worth <b>{usd(k("1p_pv10"))}</b> today (<Term k="PV10" />
+        ). With probable added (<Term k="2P" />) they are worth <b>{usd(k("2p_pv10"))}</b>.
+      </Answer>
+      <section className="tasks" aria-label="What do you want to do?">
+        {TASKS.map(([key, title, line]) => (
+          <button key={key} type="button" className="task" onClick={() => onGo(key)}>
+            <b>{title}</b>
+            <span>{line}</span>
+          </button>
+        ))}
       </section>
 
       <section className="kpis">

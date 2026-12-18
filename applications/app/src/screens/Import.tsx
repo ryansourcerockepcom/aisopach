@@ -130,7 +130,7 @@ export function Import({
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Import</p>
+          <p className="eyebrow">Add data</p>
           <h1>Drop everything at once</h1>
         </div>
         <p className="muted">Files are identified by their contents, not their names. Nothing in them is run.</p>

@@ -102,8 +102,8 @@ export function GroupsScreen({
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Groups</p>
-          <h1>Where the value is</h1>
+          <p className="eyebrow">Where the value is</p>
+          <h1>Totals by any field, down to the well</h1>
         </div>
         {!sec && (
           <fieldset className="seg" aria-label="Resource class">
