@@ -13,6 +13,7 @@ import { setDisplay } from "./format.ts";
 import type { CaseSet } from "./operators.ts";
 import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
+import { ReportsScreen } from "./screens/Reports.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
@@ -41,6 +42,7 @@ type Tab =
   | "scenarios"
   | "risk"
   | "typecurves"
+  | "reports"
   | "deal"
   | "bank"
   | "glossary"
@@ -55,6 +57,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["dashboard", "Home", "What your reserves and resources are worth, at a glance"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
       ["cases", "Wells", "Every well: its forecast, costs and interest"],
+      ["reports", "Reports", "Print, export to Excel, ARIES or PHDWin, or build your own"],
     ],
   },
   {
@@ -247,6 +250,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "cases" && (
           <Cases book={book} setBook={setBook} runs={ev.runs} open={open} setOpen={setOpen} />
         )}
+        {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "groups" && <GroupsScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "scenarios" && <ScenariosScreen book={book} set={caseSet} setSet={setCaseSet} />}
         {tab === "risk" && <RiskScreen book={book} set={caseSet} setSet={setCaseSet} />}

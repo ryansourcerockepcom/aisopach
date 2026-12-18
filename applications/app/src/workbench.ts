@@ -13,6 +13,7 @@ import {
   addMonths,
   buildForecast,
   type CaseEcon,
+  daysInMonth,
   type CaseEconInput,
   DEFAULT_KNOBS,
   EngineRefused,
@@ -26,6 +27,7 @@ import {
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
 import { DEFAULT_DISPLAY, type Display } from "./format.ts";
+import type { ReportSpec } from "./reports.ts";
 
 export interface WellCase {
   id: string;
@@ -38,6 +40,8 @@ export interface WellCase {
   /** Province or state sits in `state`; country and basin are for grouping (Canada and international). */
   country?: string;
   basin?: string;
+  /** Producing formation or landing zone, for grouping and type curves. */
+  formation?: string;
   category: ResourceCategory;
   /**
    * What is owned: a working interest bears costs; a royalty (mineral or royalty owner) and an ORRI are cost-free
@@ -111,6 +115,10 @@ export interface Book {
   bookings?: Booking[];
   /** The lender's deck, rate and risk factors for the borrowing base. */
   bank?: BankTerms;
+  /** Reports the evaluator built and saved (Reports screen). */
+  reports?: ReportSpec[];
+  /** Company name and logo printed on reports. */
+  brand?: { company: string; logo: string | null };
 }
 
 export const DEFAULT_MARKET: Market = {
@@ -159,6 +167,22 @@ export const emptyBook = (asOf: string): Book => ({
   cases: [],
   settings: defaultSettings(asOf),
 });
+
+/** Daily rates for the decline chart: history as recorded, forecast from the engine's rows, 20 years past the last history. */
+export function declineSeries(c: WellCase, run: CaseRun | undefined) {
+  const history = c.history.map((h) => {
+    const d = h.days || daysInMonth(h.month);
+    return { month: h.month, oil: h.oil / d, gas: h.gas / d, water: (h.water ?? 0) / d };
+  });
+  const lastShown = addMonths(c.history.at(-1)?.month ?? c.startMonth ?? "2000-01", 240);
+  const forecast = (run?.econ?.rows ?? [])
+    .filter((r) => r.month <= lastShown)
+    .map((r) => {
+      const d = daysInMonth(r.month);
+      return { month: r.month, oil: r.oil / d, gas: r.gas / d, water: r.water / d };
+    });
+  return { history, forecast };
+}
 
 export interface CaseRun {
   forecast: ForecastParams | null;
