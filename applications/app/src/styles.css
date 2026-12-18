@@ -1278,3 +1278,23 @@ input.cell {
   padding: 3px 6px;
   max-width: 220px;
 }
+
+/* Checks */
+.count.warn {
+  color: var(--amber);
+}
+button.kpi {
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+button.kpi.on {
+  border-color: var(--amber);
+}
+.findings li .grow {
+  flex: 1;
+}
+.findings li > button:not(.link) {
+  white-space: nowrap;
+}

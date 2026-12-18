@@ -17,6 +17,8 @@ import { ReportsScreen } from "./screens/Reports.tsx";
 import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
+import { checkBook } from "./checks.ts";
+import { ChecksScreen } from "./screens/Checks.tsx";
 import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
@@ -46,6 +48,7 @@ type Tab =
   | "typecurves"
   | "reports"
   | "decks"
+  | "checks"
   | "canada"
   | "deal"
   | "bank"
@@ -63,6 +66,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["cases", "Wells", "Every well: its forecast, costs and interest"],
       ["reports", "Reports", "Print, export to Excel, ARIES or PHDWin, or build your own"],
       ["decks", "Price decks", "Flat, escalated, strip or consultant decks, and the value on each"],
+      ["checks", "Checks", "What to fix in the data before the numbers go out"],
     ],
   },
   {
@@ -134,6 +138,8 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
     localStorage.setItem(STORE, JSON.stringify(book));
   }, [book]);
   const ev = useMemo(() => evaluate(book), [book]);
+  const issues = useMemo(() => checkBook(book, ev.runs), [book, ev]);
+  const toFix = issues.filter((i) => i.severity !== "info").length;
   // NI 51-101 reports COGEH categories, which follow PRMS; the engine runs in PRMS mode with reserves only reported.
   const setStandard = (m: ReportingMode | "ni51") =>
     setBook((b) => ({ ...b, settings: { ...b.settings, mode: m === "sec" ? "sec" : "prms", ni51: m === "ni51" } }));
@@ -158,6 +164,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
       >
         <span>{label}</span>
         {k === "cases" && book.cases.length ? <span className="count">{book.cases.length}</span> : null}
+        {k === "checks" && toFix ? <span className="count warn">{toFix}</span> : null}
         <small>{hint}</small>
       </button>
     </li>
@@ -272,6 +279,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "canada" && <CanadaScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "glossary" && <GlossaryScreen />}
+        {tab === "checks" && <ChecksScreen book={book} setBook={setBook} issues={issues} onOpen={openCase} />}
         {tab === "decks" && <DecksScreen book={book} setBook={setBook} />}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
