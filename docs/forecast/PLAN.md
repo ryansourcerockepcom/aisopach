@@ -71,7 +71,56 @@ docs/forecast/                   this plan and the decision log
    (Wells, What if, New wells, Where the value is); readable figures; percentages instead of fractions; advanced
    market inputs folded away; wells that need attention listed first; a glossary; larger text; keyboard skip link
    and focus rings; a narrow-screen layout.
-9. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+9. **Reports** (PR 8). A Reports section: reserves summary with 1P/2P/3P totals, one line per well, cash flow by
+   year and month (book, category or well), standardized measure, assumptions and printable forecast pages; a
+   report builder (rows by well or any field, any columns, own formulas, period, filters, saved with the book);
+   print to PDF, Excel with live totals (dependency-free writer), CSV; ARIES and PHDWin exports; book backup and
+   restore; company name and logo on reports.
+10. **Full per-well editing** (PR 8). Oil, gas and water each fitted, set by hand, multi-segment or a ratio to
+   oil (GOR, WOR) with trends; forced decline shape and fit window; NGL yield trend; interest changes at payout
+   or a date; overhead, plugging and salvage, economic limit, per-well market terms, state severance incentives,
+   income tax per well; cash flow table; editable history; well facts (formation, lateral, location); adding,
+   copying and bulk-editing wells.
+11. **Type curve builder** (PR 8). Analogs by any field and vintage, lateral-length normalisation, probit plot
+   of analog EURs (SPEE Monograph 5), curves by hand, edit/copy/delete saved curves, apply with a risk factor and
+   scaled to each location's lateral.
+12. **Canada** (PR 8). NI 51-101 as a third reporting standard (COGEH categories, reserves only); Alberta MRF
+   Crown royalty (C* allowance, price-sensitive rates, maturity adjustment) on every Canadian well; B.C.'s 2027
+   framework on Alberta's curves until B.C. publishes its own; a Saskatchewan model with placeholder parameters;
+   Canadian corporate tax with CEE/CDE/COGPE/Class 41 pools; the Form 51-101F1 tables under forecast and
+   constant prices, in C$ and metric. The Crown royalty is charged inside the engine with the severance
+   taxes (app `src/engine/crown.ts`, Rust twin `services/lambdas/engine/src/crown.rs`), so the economic
+   limit, scenarios, the tornado, Monte Carlo, groups, reports and the borrowing base all see it.
+13. **Price decks** (PR 8). Named decks kept with the book: flat, escalated, pasted futures strips or a
+   consultant's annual deck (any period format), with escalation and caps past the last price. One deck is
+   active for the book, any well can use its own, and the book is valued on every deck side by side. Under the
+   SEC the book keeps the flat average prices; the borrowing base keeps the lender's flat deck.
+14. **Checks** (PR 8). A data-quality review of the whole book on every change: interests (NRI over WI,
+   ranges, burdens), production (duplicates, negatives, gaps, spikes, stale data), categories against the data
+   (shut-in PDP, undeveloped with history, PUD without capital, the SEC five-year rule), forecasts (b over 2,
+   no terminal decline, a start far from the last production) and economics. Mechanical fixes are one click.
+15. **History and locked bookings** (PR 8). Every change to the book is recorded (who, what, from, to, when),
+   repeated edits merged, kept in the book and its backup, searchable and downloadable. A booking can be
+   locked: it keeps a full copy of the book as booked and can no longer be renamed or deleted.
+16. **Workflow and navigation** (PR 8). Home asks what you are working on (year-end reserves, bank
+   redetermination, valuing an acquisition, planning new wells) and shows that job's steps in order, ticking
+   what the app can see and letting you tick the rest, with one button straight to each step. Find anything
+   (Ctrl+K, or /) jumps to any screen, well or common action. Wells step previous/next through the filtered
+   list ([ and ], Esc back). The sidebar is grouped by job.
+17. **Behind-pipe zones** (PR 8). "Add a behind-pipe zone" on a producing well makes a zone case (PDNP by
+   default) linked to the zone above. It opens the month after the zone above reaches its economic limit, plus
+   a delay, or on a date; the recompletion is paid when the zone above stops; the well is plugged once, after
+   its last zone. Zones chain (zone 3 waits for zone 2). Starts follow the base case in every screen
+   (`zones.ts`, zoneReady); a scenario that shortens the zone above keeps the base-case start.
+18. **Gas terms and differentials by area** (PR 8). Market terms gain gas shrink (fuel, flare, processing),
+   a processing fee per wellhead mcf, percent of proceeds and NGL transport and fractionation, in the TS engine
+   and the Rust twin. Areas (`MarketArea` in workbench.ts) match wells by basin, state, county, formation or
+   operator and override any market term; first match wins; a well can pick an area or none.
+19. **NYMEX strip pull** (PR 8). "Pull today's strip" on Prices and differentials reads WTI (RCLC1-4) and
+   Henry Hub (RNGC1-4) settlements from the EIA open-data API (free key, kept in the browser), maps contracts
+   to delivery months and escalates past month 4 (`strip.ts`). A full 5-10 year strip needs CME data under
+   licence (DataMine or a vendor) through a backend Lambda: waiting on Messer's choice of feed and names.
+20. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks

@@ -11,17 +11,27 @@ import {
 import type { Book, Settings } from "../workbench.ts";
 
 /** Market inputs; a price is entered in the evaluator's currency and units and stored per barrel/mcf in USD. */
-const MARKET_FIELDS: [keyof Market, string, PriceKind | "pct" | null][] = [
-  ["oil_diff", "Oil differential (your price less WTI)", "per_bbl"],
-  ["gas_diff", "Gas differential (your price less Henry Hub)", "per_mmbtu"],
-  ["btu_factor", "Gas heat content factor", null],
-  ["gathering_per_mcf", "Gathering", "per_mcf"],
-  ["transport_per_bbl", "Oil transport", "per_bbl"],
-  ["sev_tax_oil_pct", "Oil severance or production tax, %", "pct"],
-  ["sev_tax_gas_pct", "Gas severance or production tax, %", "pct"],
-  ["ad_val_pct", "Ad valorem or property tax, %", "pct"],
-  ["water_disposal_per_bbl", "Water disposal", "per_bbl"],
+export type MarketGroup = "Oil" | "Gas" | "NGL" | "Water" | "Taxes";
+export const MARKET_FIELDS: [keyof Market, string, PriceKind | "pct" | null, MarketGroup][] = [
+  ["oil_diff", "Oil differential (your price less WTI)", "per_bbl", "Oil"],
+  ["transport_per_bbl", "Oil transport", "per_bbl", "Oil"],
+  ["gas_diff", "Gas basis differential (your hub less Henry Hub)", "per_mmbtu", "Gas"],
+  ["btu_factor", "Gas heat content factor (MMBtu per mcf)", null, "Gas"],
+  ["shrink_pct", "Gas shrink: fuel, flare and processing, %", "pct", "Gas"],
+  ["gathering_per_mcf", "Gathering and compression", "per_mcf", "Gas"],
+  ["processing_per_mcf", "Processing fee, per wellhead mcf", "per_mcf", "Gas"],
+  ["pop_pct", "Percent of proceeds you keep (100 for a fee contract), %", "pct", "Gas"],
+  ["ngl_yield_bbl_per_mmcf", "NGL yield, bbl per MMcf of wellhead gas", null, "NGL"],
+  ["ngl_pct_wti", "NGL price, % of WTI", "pct", "NGL"],
+  ["ngl_tf_per_bbl", "NGL transport and fractionation", "per_bbl", "NGL"],
+  ["water_disposal_per_bbl", "Water disposal and hauling", "per_bbl", "Water"],
+  ["sev_tax_oil_pct", "Oil severance or production tax, %", "pct", "Taxes"],
+  ["sev_tax_gas_pct", "Gas severance or production tax, %", "pct", "Taxes"],
+  ["ad_val_pct", "Ad valorem or property tax, %", "pct", "Taxes"],
 ];
+export const MARKET_GROUPS: MarketGroup[] = ["Oil", "Gas", "NGL", "Water", "Taxes"];
+/** A blank field means this, not zero. */
+export const MARKET_BLANK: Partial<Record<keyof Market, number>> = { pop_pct: 1, btu_factor: 1 };
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
@@ -136,22 +146,33 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
         <details className="panel more">
           <summary>
             <h2>Market and taxes</h2>
-            <span className="muted small">Differentials, gathering, transport, taxes. The defaults suit a Permian well.</span>
+            <span className="muted small">Differentials, gas shrink and fees, NGL, water, taxes. The defaults suit a Permian well.</span>
           </summary>
-          {MARKET_FIELDS.map(([k, label, kind]) => (
-            <label className="field" key={k}>
-              <span>
-                {label}
-                {kind && kind !== "pct" ? `, ${priceUnit(kind, d)}` : ""}
-              </span>
-              <input
-                type="number"
-                step="any"
-                value={shown(kind, s.market[k] ?? 0)}
-                onChange={(e) => set({ market: { ...s.market, [k]: stored(kind, num(e.target.value)) } })}
-              />
-            </label>
-          ))}
+          <p className="muted small">
+            The book's defaults. Differentials that vary by basin, county or formation go in areas on the Prices and
+            differentials screen; a single well's own terms go on the well.
+          </p>
+          <div className="mgroups">
+            {MARKET_GROUPS.map((g) => (
+              <fieldset key={g} className="mgroup">
+                <legend>{g}</legend>
+                {MARKET_FIELDS.filter((f) => f[3] === g).map(([k, label, kind]) => (
+                  <label className="field" key={k}>
+                    <span>
+                      {label}
+                      {kind && kind !== "pct" ? `, ${priceUnit(kind, d)}` : ""}
+                    </span>
+                    <input
+                      type="number"
+                      step="any"
+                      value={shown(kind, (s.market[k] as number | null | undefined) ?? MARKET_BLANK[k] ?? 0)}
+                      onChange={(e) => set({ market: { ...s.market, [k]: stored(kind, num(e.target.value)) } })}
+                    />
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+          </div>
         </details>
         <section className="panel">
           <h2>This book</h2>

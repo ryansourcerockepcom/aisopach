@@ -8,6 +8,7 @@
 
 pub mod analysis;
 pub mod classification;
+pub mod crown;
 pub mod parse;
 
 use std::collections::{BTreeMap, HashMap};
@@ -2074,6 +2075,14 @@ pub struct Market {
     pub sev_tax_ngl_pct: Option<f64>,
     pub ad_val_pct: f64,
     pub water_disposal_per_bbl: Option<f64>,
+    /// Share of wellhead gas used as fuel, flared or taken out in processing (0 when `None`).
+    pub shrink_pct: Option<f64>,
+    /// Processing fee per wellhead mcf.
+    pub processing_per_mcf: Option<f64>,
+    /// Percent-of-proceeds: the producer's share of residue gas and NGL value (1 when `None`).
+    pub pop_pct: Option<f64>,
+    /// NGL transport and fractionation, per bbl.
+    pub ngl_tf_per_bbl: Option<f64>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2348,6 +2357,8 @@ pub struct CaseEconInput {
     pub cum_gas: f64,
     pub adds: Vec<ProjectAdd>,
     pub knobs: Option<ReserveKnobs>,
+    /// Canadian Crown royalty, charged with the severance taxes (see `crown`).
+    pub crown: Option<crown::CrownSpec>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EconRow {
@@ -2382,6 +2393,8 @@ pub struct EconRow {
     pub at_cf: f64,
     pub cum_at_cf: f64,
     pub payout: bool,
+    /// The Crown royalty in this month, US dollars, included in `taxes`.
+    pub crown: f64,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gross {
@@ -2749,6 +2762,14 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
     let mut hit = false;
     let mut limit_reason: Option<String> = None;
     let mut ngl_note: Option<&'static str> = None;
+    let mut crown_st = crown::CrownState {
+        cum_rev_cad: c
+            .crown
+            .as_ref()
+            .and_then(|k| k.prior_revenue_cad)
+            .unwrap_or(f64::NAN),
+        cum_oil_m3: c.cum_oil * crown::M3_PER_BBL,
+    };
     let fallback_choice = SeveranceChoice {
         source: if c.sev_tax_oil_pct.is_some() {
             SevSource::Case
@@ -2857,15 +2878,24 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
         let yield_t = trend_at(ratios.ngl_yield.as_ref(), tf);
         let mut ngl =
             (gas / 1000.0) * yield_t.unwrap_or(c.market.ngl_yield_bbl_per_mmcf) * ngl_mult;
+        // Shrink: NGL comes from the wellhead gas; the sales gas left after fuel, flare and processing is
+        // what is paid for and booked.
+        let shrink = c.market.shrink_pct.unwrap_or(0.0).clamp(0.0, 0.99);
+        gas *= 1.0 - shrink;
+        let pop = c.market.pop_pct.unwrap_or(1.0).clamp(0.0, 1.0);
+        let processing = c.market.processing_per_mcf.unwrap_or(0.0) / (1.0 - shrink);
 
         let oil_price = ((p_wti + oil_add) * oil_price_mult + c.market.oil_diff
             - c.market.transport_per_bbl)
             .max(0.0);
-        let gas_price = (((p_hh + gas_add) * gas_price_mult + c.market.gas_diff)
-            * c.market.btu_factor
-            - c.market.gathering_per_mcf)
-            .max(0.0);
-        let ngl_price = ((p_wti + oil_add) * oil_price_mult * c.market.ngl_pct_wti).max(0.0);
+        let gas_price =
+            (((p_hh + gas_add) * gas_price_mult + c.market.gas_diff) * c.market.btu_factor * pop
+                - c.market.gathering_per_mcf
+                - processing)
+                .max(0.0);
+        let ngl_price = ((p_wti + oil_add) * oil_price_mult * c.market.ngl_pct_wti * pop
+            - c.market.ngl_tf_per_bbl.unwrap_or(0.0))
+        .max(0.0);
         let mut gross_rev = (oil * oil_price + gas * gas_price + ngl * ngl_price) * nri;
         let sev = severance_for(choice, &c.market, &m, table);
         if sev.ngl_note.is_some() && ngl > 0.0 {
@@ -2877,6 +2907,38 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             (oil * oil_price * sev.oil + gas * gas_price * sev.gas + ngl * ngl_price * sev.ngl)
                 * nri
                 + gross_rev * adv;
+        // Canada: the Crown takes its royalty on the working interest's Crown share, at this month's rates.
+        let mut crown_usd = 0.0;
+        let mut crown_vol = (0.0, 0.0, 0.0);
+        if let Some(k) = c.crown.as_ref().filter(|k| k.share > 0.0 && is_wi) {
+            let cm = crown::CrownMonth {
+                oil,
+                gas,
+                ngl,
+                oil_price,
+                gas_price,
+                ngl_price,
+                btu: if c.market.btu_factor != 0.0 {
+                    c.market.btu_factor
+                } else {
+                    1.0
+                },
+                boe_gas: knobs.boe_gas,
+            };
+            if crown_st.cum_rev_cad.is_nan() {
+                crown_st.cum_rev_cad =
+                    (c.cum_oil * oil_price + c.cum_gas * gas_price) * k.cad_per_usd;
+            }
+            if !dead {
+                let r = crown::crown_rates(k, &crown_st, &cm);
+                let sh = k.share * wi;
+                crown_vol = (sh * oil * r.oil, sh * gas * r.gas, sh * ngl * r.ngl);
+                crown_usd =
+                    crown_vol.0 * oil_price + crown_vol.1 * gas_price + crown_vol.2 * ngl_price;
+                taxes += crown_usd;
+                crown::crown_advance(k, &mut crown_st, &cm);
+            }
+        }
         let boe8 = oil + gas / knobs.boe_gas + ngl;
         let producing = !dead && t >= 0;
         let mut loe = if producing && is_wi {
@@ -2943,6 +3005,8 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             w_cost = 0.0;
             overhead = 0.0;
             op_cf = 0.0;
+            crown_usd = 0.0;
+            crown_vol = (0.0, 0.0, 0.0);
         }
         if book_aro {
             aro = (c.aro_usd + add_aro) * aro_mult * e * wi;
@@ -2980,9 +3044,9 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             gas,
             ngl,
             water,
-            net_oil: oil * nri,
-            net_gas: gas * nri,
-            net_ngl: ngl * nri,
+            net_oil: (oil * nri - crown_vol.0).max(0.0),
+            net_gas: (gas * nri - crown_vol.1).max(0.0),
+            net_ngl: (ngl * nri - crown_vol.2).max(0.0),
             wi,
             nri,
             wti: p_wti,
@@ -2992,7 +3056,12 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             ngl_price,
             gross_rev,
             taxes,
-            sev_basis: sev.basis,
+            sev_basis: match c.crown.as_ref() {
+                Some(k) if crown_usd > 0.0 => {
+                    format!("{} + Crown royalty {}", sev.basis, k.province.code())
+                }
+                _ => sev.basis,
+            },
             loe,
             water_cost: w_cost,
             overhead,
@@ -3005,6 +3074,7 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             at_cf: net_cf,
             cum_at_cf: 0.0,
             payout: false,
+            crown: crown_usd,
         });
         let _ = spent;
         if dead && capex_last.is_none_or(|k| k <= mi) {
@@ -3344,6 +3414,7 @@ pub fn run_group(members: &[CaseEconInput], group: &GroupSpec) -> EResult<GroupE
                 net_cf: -aro + salvage,
                 income_tax: 0.0,
                 at_cf: -aro + salvage,
+                crown: 0.0,
                 ..last
             });
             hit = true;

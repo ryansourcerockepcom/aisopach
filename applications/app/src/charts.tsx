@@ -159,6 +159,7 @@ export interface DeclinePoint {
   month: string;
   oil: number;
   gas: number;
+  water?: number;
 }
 
 /** History (dots) and forecast (line), oil and gas, as daily rates on a log axis. */
@@ -167,7 +168,7 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
   const disp = getDisplay();
   const ko = volumeScale("oil", disp);
   const kg = volumeScale("gas", disp);
-  const scale = (p: DeclinePoint) => ({ month: p.month, oil: p.oil * ko, gas: p.gas * kg });
+  const scale = (p: DeclinePoint) => ({ month: p.month, oil: p.oil * ko, gas: p.gas * kg, water: (p.water ?? 0) * ko });
   const history = hist.map(scale);
   const forecast = fc.map(scale);
   const all = [...history, ...forecast].sort((a, b) => a.month.localeCompare(b.month));
@@ -176,7 +177,8 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
   const W = 760;
   const H = 280;
   const pad = { l: 56, r: 12, t: 12, b: 28 };
-  const vals = all.flatMap((p) => [p.oil, p.gas]).filter((v) => v > 0);
+  const showWater = all.some((p) => p.water > 0);
+  const vals = all.flatMap((p) => [p.oil, p.gas, ...(showWater ? [p.water] : [])]).filter((v) => v > 0);
   const lo = 10 ** Math.floor(Math.log10(Math.max(1, Math.min(...vals))));
   const hi = 10 ** Math.ceil(Math.log10(Math.max(10, ...vals)));
   const xi = new Map(months.map((m, i) => [m, i]));
@@ -185,7 +187,7 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
     pad.t + (H - pad.t - pad.b) * (1 - (Math.log10(Math.max(v, lo)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)));
   const decades: number[] = [];
   for (let d = lo; d <= hi; d *= 10) decades.push(d);
-  const path = (k: "oil" | "gas") =>
+  const path = (k: "oil" | "gas" | "water") =>
     forecast
       .filter((p) => p[k] > 0)
       .map((p, i) => `${i ? "L" : "M"}${x(p.month).toFixed(1)},${y(p[k]).toFixed(1)}`)
@@ -214,6 +216,12 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
             <i style={{ background: "var(--s2)" }} />
             Gas, {rateUnit("gas", disp)}
           </li>
+          {showWater && (
+            <li>
+              <i style={{ background: "var(--s3)" }} />
+              Water, {rateUnit("oil", disp)}
+            </li>
+          )}
           <li className="muted">dots history, line forecast</li>
         </ul>
       </div>
@@ -234,10 +242,12 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
                 {m.slice(0, 4)}
               </text>
             ))}
+          {showWater && <path d={path("water")} className="fline" stroke="var(--s3)" />}
           <path d={path("gas")} className="fline" stroke="var(--s2)" />
           <path d={path("oil")} className="fline" stroke="var(--s1)" />
           {history.map((p) => (
             <g key={p.month}>
+              {showWater && p.water > 0 && <circle cx={x(p.month)} cy={y(p.water)} r={2.5} fill="var(--s3)" className="dot" />}
               {p.gas > 0 && <circle cx={x(p.month)} cy={y(p.gas)} r={3} fill="var(--s2)" className="dot" />}
               {p.oil > 0 && <circle cx={x(p.month)} cy={y(p.oil)} r={3} fill="var(--s1)" className="dot" />}
             </g>
@@ -250,6 +260,7 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
             {[
               ["Oil", (hH ?? hF)?.oil ?? 0, "var(--s1)", rateUnit("oil", disp)],
               ["Gas", (hH ?? hF)?.gas ?? 0, "var(--s2)", rateUnit("gas", disp)],
+              ...(showWater ? [["Water", (hH ?? hF)?.water ?? 0, "var(--s3)", rateUnit("oil", disp)]] : []),
             ].map(([k, v, c, u]) => (
               <div key={k as string}>
                 <i style={{ background: c as string }} /> <b>{int(v as number)}</b> {u} {k}

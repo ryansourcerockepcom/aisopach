@@ -3,6 +3,7 @@
 // booking's forecast against what the wells then made. Nothing here changes a case.
 import { reconcile, type Roll, type SavedLine } from "./engine/analysis.ts";
 import { addMonths, type CaseEcon, PROVED, pvOf, type ResourceCategory, runCase } from "./engine/engine.ts";
+import { zoneReady } from "./zones.ts";
 import { type Book, type CaseRun, evaluate, inputFor, newId, type Settings } from "./workbench.ts";
 
 // ---------- borrowing base ----------
@@ -54,7 +55,8 @@ const fromStart = (e: CaseEcon, start: string) => e.rows.filter((r) => r.month >
 
 /** Every reserves case run again on the lender's deck, discounted at the lender's rate and risked by category. */
 export function borrowingBase(book: Book, terms: BankTerms): BorrowingBase {
-  const s: Settings = { ...book.settings, wti: terms.wti, hh: terms.hh, costEscPct: 0 };
+  // The lender's flat deck replaces every price deck, the book's and each well's.
+  const s: Settings = { ...book.settings, wti: terms.wti, hh: terms.hh, costEscPct: 0, deckId: null, priceDecks: [] };
   const start = addMonths(s.asOf, 1);
   const lines = new Map<ResourceCategory, BaseLine>();
   const failed: string[] = [];
@@ -62,7 +64,8 @@ export function borrowingBase(book: Book, terms: BankTerms): BorrowingBase {
   let ntm = 0;
   let provedBoe = 0;
   let provedYear = 0;
-  for (const c of book.cases) {
+  // Behind-pipe zones keep their base-case start (zones.ts).
+  for (const c of zoneReady(book).book.cases) {
     if (!BANK_CATEGORIES.includes(c.category)) continue;
     let e: CaseEcon;
     try {
@@ -122,6 +125,9 @@ export interface Booking {
   pv10: Record<string, number>;
   /** Gross oil and gas each case was forecast to make, month by month, for the first 36 months. */
   forecast: Record<string, { month: string; oil: number; gas: number }[]>;
+  /** Locked: no renaming or deleting, and a full copy of the book as booked is kept. */
+  locked?: { at: string; by: string } | null;
+  snapshot?: Book | null;
 }
 
 export function makeBooking(book: Book, name: string, created: string, runs?: Map<string, CaseRun>): Booking {

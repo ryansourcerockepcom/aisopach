@@ -28,6 +28,7 @@ import {
   STRESS_WTI,
   stressDeck,
 } from "./engine/engine.ts";
+import { zoneReady } from "./zones.ts";
 import { type Book, INTEREST_LABEL, inputFor, newId, type SavedTypeCurve, type WellCase } from "./workbench.ts";
 
 // ---------- which cases ----------
@@ -73,6 +74,7 @@ export const GROUP_FIELDS = [
   ["state", "State or province"],
   ["country", "Country"],
   ["basin", "Basin"],
+  ["formation", "Formation"],
   ["interest", "What is owned"],
   ["source", "Source file"],
 ] as const;
@@ -96,7 +98,9 @@ export function attrOf(c: WellCase, f: GroupField): string {
                   ? c.country
                   : f === "basin"
                     ? c.basin
-                    : f === "interest"
+                    : f === "formation"
+                      ? c.formation
+                      : f === "interest"
                       ? INTEREST_LABEL[c.interest ?? "wi"]
                       : c.source;
   return v?.trim() ? v.trim() : "(not set)";
@@ -107,7 +111,7 @@ export function bookCases(book: Book, set: CaseSet): { cases: BookCase[]; skippe
   const cats = CASE_SET_CATEGORIES[set];
   const cases: BookCase[] = [];
   const skipped: { name: string; why: string }[] = [];
-  for (const c of book.cases) {
+  for (const c of zoneReady(book).book.cases) {
     if (!cats.includes(c.category)) continue;
     try {
       cases.push({
