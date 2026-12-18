@@ -1594,6 +1594,14 @@ export interface Market {
   sev_tax_ngl_pct?: number | null;
   ad_val_pct: number;
   water_disposal_per_bbl?: number;
+  /** Share of wellhead gas used as fuel, flared or taken out in processing (0 if missing). */
+  shrink_pct?: number | null;
+  /** Processing fee per wellhead mcf. */
+  processing_per_mcf?: number | null;
+  /** Percent-of-proceeds: the producer's share of residue gas and NGL value (1 if missing). */
+  pop_pct?: number | null;
+  /** NGL transport and fractionation, per bbl. */
+  ngl_tf_per_bbl?: number | null;
 }
 export interface EconLimit {
   mode: "cashflow" | "rate" | "both" | "none";
@@ -2096,6 +2104,12 @@ export function runCase(c: CaseEconInput): CaseEcon {
     const yieldT = trendAt(ratios.nglYield, t);
     let ngl =
       (gas / 1000) * (yieldT ?? c.market.ngl_yield_bbl_per_mmcf) * nglMult;
+    // Shrink: NGL comes from the wellhead gas; the sales gas left after fuel, flare and processing is what
+    // is paid for and booked.
+    const shrink = Math.min(0.99, Math.max(0, c.market.shrink_pct ?? 0));
+    gas *= 1 - shrink;
+    const pop = Math.min(1, Math.max(0, c.market.pop_pct ?? 1));
+    const processing = (c.market.processing_per_mcf ?? 0) / (1 - shrink);
 
     const oilPrice = Math.max(
       0,
@@ -2107,14 +2121,18 @@ export function runCase(c: CaseEconInput): CaseEcon {
       0,
       ((p.hh + (adj.gasPriceAdd ?? 0)) * (adj.gasPriceMult ?? 1) +
         c.market.gas_diff) *
-        c.market.btu_factor -
-        c.market.gathering_per_mcf,
+        c.market.btu_factor *
+        pop -
+        c.market.gathering_per_mcf -
+        processing,
     );
     const nglPrice = Math.max(
       0,
       (p.wti + (adj.oilPriceAdd ?? 0)) *
         (adj.oilPriceMult ?? 1) *
-        c.market.ngl_pct_wti,
+        c.market.ngl_pct_wti *
+        pop -
+        (c.market.ngl_tf_per_bbl ?? 0),
     );
     let grossRev = (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * nri;
     const sev: SeveranceResult = c.severance

@@ -77,7 +77,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
   {
     group: "Prices and new wells",
     items: [
-      ["decks", "Price decks", "Flat, escalated, strip or consultant decks, and the value on each"],
+      ["decks", "Prices and differentials", "Price decks, the NYMEX strip, and differentials and gas terms by area"],
       ["typecurves", "New wells", "Build a type curve from your wells and apply it to new locations"],
     ],
   },
@@ -234,7 +234,9 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
       { id: "do:booking", group: "Do", label: "Save and lock a booking", hint: "Banks and bookings", run: () => go("bank", "roll") },
       { id: "do:package", group: "Do", label: "Download the full report package (Excel)", hint: "Reports", run: () => go("reports") },
       { id: "do:backup", group: "Do", label: "Download a backup of the book", hint: "Everything, to restore later", run: () => download(`aisopach-book-${book.settings.asOf}.json`, backupJson(book), "application/json") },
-      { id: "do:deck", group: "Do", label: "Paste a futures strip as a price deck", hint: "Price decks", run: () => go("decks") },
+      { id: "do:deck", group: "Do", label: "Paste a futures strip as a price deck", hint: "Prices and differentials", run: () => go("decks") },
+      { id: "do:nymex", group: "Do", label: "Pull today's NYMEX strip (WTI and Henry Hub)", hint: "Prices and differentials", run: () => go("decks") },
+      { id: "do:area", group: "Do", label: "Set differentials for a basin or area", hint: "Prices and differentials", run: () => go("decks") },
       { id: "do:large", group: "Do", label: large ? "Normal text size" : "Larger text", hint: "Display", run: () => setLarge((x) => !x) },
       { id: "do:demo", group: "Do", label: "Load the demo book", hint: "Replaces the book; the change is in History", run: loadDemo },
       ...standard,

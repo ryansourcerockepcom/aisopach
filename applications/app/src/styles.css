@@ -1545,3 +1545,24 @@ button.kpi.on {
   text-transform: uppercase;
   color: var(--phos);
 }
+
+/* Market terms grouped */
+.mgroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+.mgroup {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 10px 14px 4px;
+  margin: 0;
+}
+.mgroup legend {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--phos);
+  padding: 0 6px;
+}

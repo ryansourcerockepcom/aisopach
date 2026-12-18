@@ -30,6 +30,7 @@ fn market() -> Market {
         sev_tax_ngl_pct: None,
         ad_val_pct: 0.02,
         water_disposal_per_bbl: Some(1.25),
+        ..Market::default()
     }
 }
 fn ar(qi: f64, di: f64, b: f64, dmin: f64) -> ArpsParams {
@@ -2366,4 +2367,35 @@ fn crown_royalty_is_charged_with_the_taxes_and_lowers_net_volumes() {
         c.crown = Some(crown_spec(0.0, 0.0));
     }));
     near(free.net_cf, without.net_cf, 1e-9);
+}
+
+#[test]
+fn gas_shrink_processing_pop_and_ngl_fees() {
+    let plain = run(&with(|c| c.interest_type = "wi".into()));
+    let e = run(&with(|c| {
+        c.interest_type = "wi".into();
+        c.market.shrink_pct = Some(0.1);
+    }));
+    let (a, b) = (&plain.rows[0], &e.rows[0]);
+    // NGL comes from wellhead gas, so shrink leaves it alone; sales gas is 10% less.
+    near(b.ngl, a.ngl, 1e-9);
+    near(b.gas, a.gas * 0.9, 1e-9);
+    let fees = run(&with(|c| {
+        c.interest_type = "wi".into();
+        c.market.processing_per_mcf = Some(0.5);
+        c.market.pop_pct = Some(0.85);
+        c.market.ngl_tf_per_bbl = Some(4.0);
+    }));
+    let f = &fees.rows[0];
+    let m = market();
+    near(
+        f.gas_price,
+        ((f.hh + m.gas_diff) * m.btu_factor * 0.85 - m.gathering_per_mcf - 0.5).max(0.0),
+        1e-9,
+    );
+    near(
+        f.ngl_price,
+        (f.wti * m.ngl_pct_wti * 0.85 - 4.0).max(0.0),
+        1e-9,
+    );
 }

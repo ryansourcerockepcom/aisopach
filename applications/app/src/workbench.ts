@@ -124,6 +124,8 @@ export interface WellForecast {
   waterManual?: { qi: number; di: number; b: number; dmin: number } | null;
 }
 export interface WellEcon {
+  /** Differential area: an area's id, "none" for none, missing to take the first area that matches. */
+  areaId?: string | null;
   /** A price deck for this well other than the book's (null or missing: the book's). */
   deckId?: string | null;
   /** Market terms that differ from the book's (differentials, gathering, transport, taxes). */
@@ -174,7 +176,35 @@ export interface Settings {
   /** Named price decks kept with the book, and the one the book runs on (null: the flat prices above). */
   priceDecks?: PriceDeck[];
   deckId?: string | null;
+  /** Differentials and fees by area (basin, state, county, formation, operator), applied to the wells there. */
+  areas?: MarketArea[];
 }
+
+/** Market terms for the wells in an area; a well picks its area, or the first area that matches it. */
+export interface MarketArea {
+  id: string;
+  name: string;
+  /** Blank fields match anything; filled ones must all match (any case). */
+  match: { basin?: string; state?: string; county?: string; formation?: string; operator?: string };
+  market: Partial<Market>;
+}
+
+const MATCH_FIELDS = ["basin", "state", "county", "formation", "operator"] as const;
+/** Whether an area's match fits a well. An area with nothing to match fits only wells set to it. */
+export function areaMatches(a: MarketArea, c: WellCase): boolean {
+  const keys = MATCH_FIELDS.filter((k) => (a.match[k] ?? "").trim());
+  return keys.length > 0 && keys.every((k) => (c[k] ?? "").trim().toLowerCase() === (a.match[k] ?? "").trim().toLowerCase());
+}
+/** The area whose terms a well takes: its own choice ("none" for no area), else the first that matches. */
+export function areaFor(c: WellCase, s: Settings): MarketArea | null {
+  const pick = c.econ?.areaId;
+  if (pick === "none") return null;
+  const list = s.areas ?? [];
+  if (pick) return list.find((a) => a.id === pick) ?? null;
+  return list.find((a) => areaMatches(a, c)) ?? null;
+}
+/** The book's market terms with the well's area on top (the well's own terms go on top of this). */
+export const marketFor = (c: WellCase, s: Settings): Market => ({ ...s.market, ...(areaFor(c, s)?.market ?? {}) });
 
 /** A type curve derived from analog wells and kept with the book, so it can be applied again. */
 export interface SavedTypeCurve {
@@ -351,7 +381,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
   const wi = costFree ? 0 : c.wi;
   // A lease clause free of deductions: the owner is paid before gathering and transport are taken out.
   const e = c.econ ?? {};
-  const own = { ...s.market, ...(e.market ?? {}) };
+  const own = { ...marketFor(c, s), ...(e.market ?? {}) };
   const market = costFree && c.deductions === "free" ? { ...own, gathering_per_mcf: 0, transport_per_bbl: 0 } : own;
   return {
     id: c.id,

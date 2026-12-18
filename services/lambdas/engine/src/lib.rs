@@ -2075,6 +2075,14 @@ pub struct Market {
     pub sev_tax_ngl_pct: Option<f64>,
     pub ad_val_pct: f64,
     pub water_disposal_per_bbl: Option<f64>,
+    /// Share of wellhead gas used as fuel, flared or taken out in processing (0 when `None`).
+    pub shrink_pct: Option<f64>,
+    /// Processing fee per wellhead mcf.
+    pub processing_per_mcf: Option<f64>,
+    /// Percent-of-proceeds: the producer's share of residue gas and NGL value (1 when `None`).
+    pub pop_pct: Option<f64>,
+    /// NGL transport and fractionation, per bbl.
+    pub ngl_tf_per_bbl: Option<f64>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2870,15 +2878,24 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
         let yield_t = trend_at(ratios.ngl_yield.as_ref(), tf);
         let mut ngl =
             (gas / 1000.0) * yield_t.unwrap_or(c.market.ngl_yield_bbl_per_mmcf) * ngl_mult;
+        // Shrink: NGL comes from the wellhead gas; the sales gas left after fuel, flare and processing is
+        // what is paid for and booked.
+        let shrink = c.market.shrink_pct.unwrap_or(0.0).clamp(0.0, 0.99);
+        gas *= 1.0 - shrink;
+        let pop = c.market.pop_pct.unwrap_or(1.0).clamp(0.0, 1.0);
+        let processing = c.market.processing_per_mcf.unwrap_or(0.0) / (1.0 - shrink);
 
         let oil_price = ((p_wti + oil_add) * oil_price_mult + c.market.oil_diff
             - c.market.transport_per_bbl)
             .max(0.0);
-        let gas_price = (((p_hh + gas_add) * gas_price_mult + c.market.gas_diff)
-            * c.market.btu_factor
-            - c.market.gathering_per_mcf)
-            .max(0.0);
-        let ngl_price = ((p_wti + oil_add) * oil_price_mult * c.market.ngl_pct_wti).max(0.0);
+        let gas_price =
+            (((p_hh + gas_add) * gas_price_mult + c.market.gas_diff) * c.market.btu_factor * pop
+                - c.market.gathering_per_mcf
+                - processing)
+                .max(0.0);
+        let ngl_price = ((p_wti + oil_add) * oil_price_mult * c.market.ngl_pct_wti * pop
+            - c.market.ngl_tf_per_bbl.unwrap_or(0.0))
+        .max(0.0);
         let mut gross_rev = (oil * oil_price + gas * gas_price + ngl * ngl_price) * nri;
         let sev = severance_for(choice, &c.market, &m, table);
         if sev.ngl_note.is_some() && ngl > 0.0 {

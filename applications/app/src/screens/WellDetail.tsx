@@ -49,9 +49,11 @@ import {
   type WellCase,
   type WellEcon,
   type WellForecast,
+  areaFor,
+  marketFor,
 } from "../workbench.ts";
 import { ReportView } from "./Reports.tsx";
-import { MARKET_FIELDS } from "./Settings.tsx";
+import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "cashflow" | "history";
 const TABS: [Tab, string][] = [
@@ -924,6 +926,23 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
             ))}
           </select>
         </label>
+        <label className="field">
+          <span>Differential area</span>
+          <select value={e.areaId ?? ""} onChange={(ev) => setE({ areaId: ev.target.value || null })}>
+            <option value="">
+              Automatic ({(() => {
+                const a = areaFor({ ...c, econ: { ...e, areaId: null } }, book.settings);
+                return a ? a.name : "no area matches; the book's terms";
+              })()})
+            </option>
+            <option value="none">None: the book's terms</option>
+            {(book.settings.areas ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
         {book.settings.mode === "sec" && e.deckId && (
           <p className="warn small">Under the SEC every well uses the flat average prices; this deck applies under SPE-PRMS and NI 51-101.</p>
         )}
@@ -940,7 +959,7 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
                 <input
                   type="number"
                   step="any"
-                  placeholder={String(shown(kind, (book.settings.market[key] as number) ?? 0))}
+                  placeholder={String(shown(kind, (marketFor(c, book.settings)[key] as number | null | undefined) ?? MARKET_BLANK[key] ?? 0))}
                   value={own == null ? "" : shown(kind, own)}
                   onChange={(ev) => {
                     const m = { ...(e.market ?? {}) } as Partial<Market>;

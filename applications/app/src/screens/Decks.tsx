@@ -7,6 +7,8 @@ import { boe, getDisplay, priceFromDisplay, priceToDisplay, priceUnit, usd } fro
 import { CASE_SET_CATEGORIES, CASE_SET_LABEL, type CaseSet } from "../operators.ts";
 import { type Book, newId, type Settings } from "../workbench.ts";
 import { zoneReady } from "../zones.ts";
+import { pullEiaStrip } from "../strip.ts";
+import { AreasPanel } from "./Areas.tsx";
 
 type SetBook = (f: (b: Book) => Book) => void;
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -42,7 +44,7 @@ export function DecksScreen({ book, setBook }: { book: Book; setBook: SetBook })
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Price decks</p>
+          <p className="eyebrow">Prices and differentials</p>
           <h1>The prices your book runs on</h1>
           <p className="muted">
             Keep a flat case, an escalated case, a futures strip, a consultant's deck and the lender's deck together, pick
@@ -74,6 +76,23 @@ export function DecksScreen({ book, setBook }: { book: Book; setBook: SetBook })
         </fieldset>
         <p className="muted">A well can use a different deck: open it in Wells, then Costs, prices and taxes.</p>
       </section>
+
+      <NymexPanel
+        onDeck={(deck, use) =>
+          setBook((b) => {
+            const list = b.settings.priceDecks ?? [];
+            const has = list.some((x) => x.id === deck.id);
+            return {
+              ...b,
+              settings: {
+                ...b.settings,
+                priceDecks: has ? list.map((x) => (x.id === deck.id ? deck : x)) : [...list, deck],
+                deckId: use ? deck.id : b.settings.deckId,
+              },
+            };
+          })
+        }
+      />
 
       <div className="two">
         <section className="panel">
@@ -220,6 +239,8 @@ export function DecksScreen({ book, setBook }: { book: Book; setBook: SetBook })
         </div>
         <p className="muted">Every well in the set is valued on each deck, whatever deck it normally uses; costs and everything else stay the same.</p>
       </section>
+
+      <AreasPanel book={book} setBook={setBook} />
 
       {decks.map((x) => (
         <DeckEditor
@@ -460,5 +481,67 @@ function PriceChart({ points }: { points: { month: string; wti: number; hh: numb
         </svg>
       </div>
     </figure>
+  );
+}
+
+const EIA_KEY = "aisopach-forecast/eia-key";
+
+/** Pull the NYMEX strip (first four contracts, from EIA) into a deck, and optionally run the book on it. */
+function NymexPanel({ onDeck }: { onDeck: (d: PriceDeck, use: boolean) => void }) {
+  const [key, setKey] = useState(() => localStorage.getItem(EIA_KEY) ?? "");
+  const [esc, setEsc] = useState(0);
+  const [use, setUse] = useState(true);
+  const [state, setState] = useState<{ busy: boolean; msg: string | null; bad: boolean }>({ busy: false, msg: null, bad: false });
+  const pull = async () => {
+    localStorage.setItem(EIA_KEY, key.trim());
+    setState({ busy: true, msg: "Pulling the latest settlements…", bad: false });
+    try {
+      const deck = await pullEiaStrip(key.trim(), new Date().toISOString().slice(0, 10), esc / 100);
+      onDeck(deck, use);
+      const first = deck.points[0];
+      setState({
+        busy: false,
+        bad: false,
+        msg: `Saved "${deck.name}"${use ? " and the book now runs on it" : ""}. Front month ${first?.period}: ${first?.wti.toFixed(2)} $/bbl, ${first?.hh.toFixed(3)} $/MMBtu.`,
+      });
+    } catch (e) {
+      setState({ busy: false, bad: true, msg: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  return (
+    <section className="panel">
+      <div className="report-head">
+        <div>
+          <h2>Pull the NYMEX strip</h2>
+          <p className="muted small">
+            Official NYMEX settlements for WTI and Henry Hub from the U.S. Energy Information Administration, free with a
+            key from eia.gov/opendata. EIA carries the first four contracts; after them the deck goes on at the escalation
+            you set. Each well's differentials come from its area.
+          </p>
+        </div>
+      </div>
+      <div className="row">
+        <label className="field inline grow">
+          <span>EIA API key (kept in this browser)</span>
+          <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="Free from eia.gov/opendata/register.php" />
+        </label>
+        <label className="field inline">
+          <span>After month 4, % a year</span>
+          <input type="number" step="any" value={esc} onChange={(e) => setEsc(Number(e.target.value))} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={use} onChange={(e) => setUse(e.target.checked)} />
+          Run the book on it
+        </label>
+        <button type="button" className="primary" disabled={!key.trim() || state.busy} onClick={() => void pull()}>
+          {state.busy ? "Pulling…" : "Pull today's strip"}
+        </button>
+      </div>
+      {state.msg && (
+        <p className={state.bad ? "warn small" : "notes"} role="status">
+          {state.msg}
+        </p>
+      )}
+    </section>
   );
 }

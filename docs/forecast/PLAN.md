@@ -112,7 +112,15 @@ docs/forecast/                   this plan and the decision log
    a delay, or on a date; the recompletion is paid when the zone above stops; the well is plugged once, after
    its last zone. Zones chain (zone 3 waits for zone 2). Starts follow the base case in every screen
    (`zones.ts`, zoneReady); a scenario that shortens the zone above keeps the base-case start.
-18. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+18. **Gas terms and differentials by area** (PR 8). Market terms gain gas shrink (fuel, flare, processing),
+   a processing fee per wellhead mcf, percent of proceeds and NGL transport and fractionation, in the TS engine
+   and the Rust twin. Areas (`MarketArea` in workbench.ts) match wells by basin, state, county, formation or
+   operator and override any market term; first match wins; a well can pick an area or none.
+19. **NYMEX strip pull** (PR 8). "Pull today's strip" on Prices and differentials reads WTI (RCLC1-4) and
+   Henry Hub (RNGC1-4) settlements from the EIA open-data API (free key, kept in the browser), maps contracts
+   to delivery months and escalates past month 4 (`strip.ts`). A full 5-10 year strip needs CME data under
+   licence (DataMine or a vendor) through a backend Lambda: waiting on Messer's choice of feed and names.
+20. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks

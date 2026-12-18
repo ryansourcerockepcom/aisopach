@@ -186,6 +186,10 @@ fn market(v: &Value) -> Market {
         sev_tax_ngl_pct: f(v, "sev_tax_ngl_pct"),
         ad_val_pct: fz(v, "ad_val_pct"),
         water_disposal_per_bbl: f(v, "water_disposal_per_bbl"),
+        shrink_pct: f(v, "shrink_pct"),
+        processing_per_mcf: f(v, "processing_per_mcf"),
+        pop_pct: f(v, "pop_pct"),
+        ngl_tf_per_bbl: f(v, "ngl_tf_per_bbl"),
     }
 }
 fn adjust(v: &Value) -> Option<Adjust> {
