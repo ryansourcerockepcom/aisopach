@@ -203,6 +203,8 @@ export interface Book {
   brand?: { company: string; logo: string | null };
   /** Every change to the book, oldest first (audit.ts). */
   audit?: AuditEntry[];
+  /** Workflow steps the person ticked, by job, step and effective date (workflow.ts). */
+  progress?: Record<string, boolean>;
 }
 
 export const DEFAULT_MARKET: Market = {

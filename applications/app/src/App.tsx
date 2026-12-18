@@ -21,6 +21,10 @@ import { ScenariosScreen } from "./screens/Scenarios.tsx";
 import { checkBook } from "./checks.ts";
 import { ChecksScreen } from "./screens/Checks.tsx";
 import { HistoryScreen } from "./screens/History.tsx";
+import { Palette, type PaletteItem } from "./screens/Palette.tsx";
+import { backupJson } from "./reports.ts";
+import { download } from "./screens/Reports.tsx";
+import { newWell } from "./wells.ts";
 import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
@@ -64,13 +68,17 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
   {
     group: "Your book",
     items: [
-      ["dashboard", "Home", "What your reserves and resources are worth, at a glance"],
+      ["dashboard", "Home", "What your reserves are worth, and the next step of the job in hand"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
       ["cases", "Wells", "Every well: its forecast, costs and interest"],
-      ["reports", "Reports", "Print, export to Excel, ARIES or PHDWin, or build your own"],
-      ["decks", "Price decks", "Flat, escalated, strip or consultant decks, and the value on each"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
-      ["history", "History", "Every change to the book: who, what, from and to, and when"],
+    ],
+  },
+  {
+    group: "Prices and new wells",
+    items: [
+      ["decks", "Price decks", "Flat, escalated, strip or consultant decks, and the value on each"],
+      ["typecurves", "New wells", "Build a type curve from your wells and apply it to new locations"],
     ],
   },
   {
@@ -79,19 +87,20 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["groups", "Where the value is", "Totals by county, operator, lease or any field, down to the well"],
       ["scenarios", "What if", "The book under different prices, costs and timing, side by side"],
       ["risk", "Risk", "What moves the value most, and the range of outcomes"],
-      ["typecurves", "New wells", "Build a type curve from your wells and apply it to new locations"],
     ],
   },
   {
-    group: "Deals, lenders and filings",
+    group: "Report and deliver",
     items: [
+      ["reports", "Reports", "Print, export to Excel, ARIES or PHDWin, or build your own"],
       ["deal", "Value a deal", "What to pay for wells, minerals or royalties"],
-      ["bank", "Banks", "Borrowing base, what changed since last year, and the lookback"],
+      ["bank", "Banks and bookings", "Borrowing base, bookings, what changed since last year, the lookback"],
       ["canada", "Canada (NI 51-101)", "Crown royalties, Canadian tax and the Form 51-101F1 tables"],
     ],
   },
 ];
 const FOOT_NAV: [Tab, string, string][] = [
+  ["history", "History", "Every change to the book: who, what, from and to, and when"],
   ["glossary", "Words explained", "Plain meanings of every industry term used here"],
   ["settings", "Settings", "Effective date, prices, costs, units and currency"],
   ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
@@ -163,11 +172,77 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
     setTab("cases");
   };
 
-  const go = (k: Tab) => {
+  // A sub-view (Banks: borrowing base, rollforward or lookback) that a workflow step or search opens.
+  const [sub, setSub] = useState<string | undefined>(undefined);
+  const go = (k: Tab, view?: string) => {
     setTab(k);
+    setSub(view);
     if (k !== "cases") setOpen(null);
     window.scrollTo(0, 0);
   };
+  // Find anything: every screen, every well and the common actions, from one box (Ctrl+K, ⌘K or "/").
+  const [finding, setFinding] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if ((e.key === "k" || e.key === "K") && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        setFinding((f) => !f);
+      } else if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setFinding(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const findItems = useMemo((): PaletteItem[] => {
+    const screens = [...NAV.flatMap((g) => g.items.map((i) => [g.group, ...i] as const)), ...FOOT_NAV.map((i) => ["More", ...i] as const)].map(
+      ([group, k, label, hint]) => ({ id: `go:${k}`, group: "Go to", label, hint: `${group}: ${hint}`, run: () => go(k) }),
+    );
+    const views: PaletteItem[] = [
+      { id: "go:roll", group: "Go to", label: "What changed since a booking (rollforward)", hint: "Banks and bookings", run: () => go("bank", "roll") },
+      { id: "go:lookback", group: "Go to", label: "Lookback: last year's forecast against actuals", hint: "Banks and bookings", run: () => go("bank", "lookback") },
+      { id: "go:base", group: "Go to", label: "Borrowing base", hint: "Banks and bookings", run: () => go("bank", "base") },
+    ];
+    const wells: PaletteItem[] = book.cases.map((c) => ({
+      id: `well:${c.id}`,
+      group: "Well",
+      label: c.name,
+      hint: [c.category, c.api, c.lease, c.operator, c.formation].filter(Boolean).join(" · "),
+      run: () => openCase(c.id),
+    }));
+    const standard = (["sec", "prms", "ni51"] as const).map((m) => ({
+      id: `std:${m}`,
+      group: "Do",
+      label: `Report under ${m === "sec" ? "the SEC" : m === "prms" ? "SPE-PRMS" : "NI 51-101"}`,
+      hint: "Reporting standard",
+      run: () => setStandard(m),
+    }));
+    const actions: PaletteItem[] = [
+      {
+        id: "do:addwell",
+        group: "Do",
+        label: "Add a well by hand",
+        hint: "A new location, opened to edit",
+        run: () => {
+          const w = newWell(book, `NEW WELL ${book.cases.length + 1}`);
+          setBook((b) => ({ ...b, cases: [...b.cases, w] }));
+          openCase(w.id);
+        },
+      },
+      { id: "do:booking", group: "Do", label: "Save and lock a booking", hint: "Banks and bookings", run: () => go("bank", "roll") },
+      { id: "do:package", group: "Do", label: "Download the full report package (Excel)", hint: "Reports", run: () => go("reports") },
+      { id: "do:backup", group: "Do", label: "Download a backup of the book", hint: "Everything, to restore later", run: () => download(`aisopach-book-${book.settings.asOf}.json`, backupJson(book), "application/json") },
+      { id: "do:deck", group: "Do", label: "Paste a futures strip as a price deck", hint: "Price decks", run: () => go("decks") },
+      { id: "do:large", group: "Do", label: large ? "Normal text size" : "Larger text", hint: "Display", run: () => setLarge((x) => !x) },
+      { id: "do:demo", group: "Do", label: "Load the demo book", hint: "Replaces the book; the change is in History", run: loadDemo },
+      ...standard,
+    ];
+    return [...screens, ...views, ...actions, ...wells];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, large]);
+
   const navItem = ([k, label, hint]: [Tab, string, string]) => (
     <li key={k}>
       <button
@@ -187,6 +262,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
 
   return (
     <div className={`shell${large ? " large" : ""}`}>
+      <Palette open={finding} onClose={() => setFinding(false)} items={findItems} />
       <a className="skip" href="#content">
         Skip to the page
       </a>
@@ -201,6 +277,11 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         <span className="where" aria-hidden="true">
           {LABEL[tab]}
         </span>
+        <button type="button" className="findbtn" onClick={() => setFinding(true)} title="Find a well, a screen or an action (Ctrl+K)">
+          <span aria-hidden="true">⌕</span>
+          <span className="findtext">Find a well, screen or action</span>
+          <kbd>Ctrl K</kbd>
+        </button>
         <div className="topright">
           <span className="modelabel" title="Which rules the reserves are reported under">
             Reporting standard
@@ -261,6 +342,9 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
             onDemo={loadDemo}
             onImport={() => go("import")}
             onGo={(k) => go(k as Tab)}
+            setBook={setBook}
+            issues={issues}
+            onStep={(t) => go(t.tab as Tab, t.sub)}
           />
         )}
         {tab === "import" && (
@@ -292,7 +376,9 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} runs={ev.runs} />}
         {tab === "deal" && <DealScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "canada" && <CanadaScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
-        {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} who={who} />}
+        {tab === "bank" && (
+          <BankScreen key={sub ?? "bank"} book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} who={who} initialView={sub} />
+        )}
         {tab === "glossary" && <GlossaryScreen />}
         {tab === "history" && <HistoryScreen book={book} who={who} setWho={setWho} onOpen={openCase} />}
         {tab === "checks" && <ChecksScreen book={book} setBook={setBook} issues={issues} onOpen={openCase} />}

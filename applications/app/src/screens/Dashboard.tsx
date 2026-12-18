@@ -2,7 +2,10 @@ import { StackedYears } from "../charts.tsx";
 import type { Dashboard } from "../engine/classification.ts";
 import { boe, boeUnit, getDisplay, kpi, usd } from "../format.ts";
 import { Answer, Term } from "../help.tsx";
+import type { Issue } from "../checks.ts";
 import type { Book } from "../workbench.ts";
+import type { Target } from "../workflow.ts";
+import { NextSteps } from "./NextSteps.tsx";
 
 /** Where people usually go next, in their words. */
 const TASKS: [string, string, string][] = [
@@ -27,8 +30,14 @@ export function DashboardScreen({
   onDemo,
   onImport,
   onGo,
+  setBook,
+  issues,
+  onStep,
 }: {
   book: Book;
+  setBook: (f: (b: Book) => Book) => void;
+  issues: Issue[];
+  onStep: (t: Target) => void;
   dashboard: Dashboard;
   onOpen: (id: string) => void;
   onDemo: () => void;
@@ -84,14 +93,7 @@ export function DashboardScreen({
         Your proved reserves are <b>{boe(k("1p_boe"))}</b>, worth <b>{usd(k("1p_pv10"))}</b> today (<Term k="PV10" />
         ). With probable added (<Term k="2P" />) they are worth <b>{usd(k("2p_pv10"))}</b>.
       </Answer>
-      <section className="tasks" aria-label="What do you want to do?">
-        {TASKS.map(([key, title, line]) => (
-          <button key={key} type="button" className="task" onClick={() => onGo(key)}>
-            <b>{title}</b>
-            <span>{line}</span>
-          </button>
-        ))}
-      </section>
+      <NextSteps book={book} setBook={setBook} issues={issues} onGo={onStep} />
 
       <section className="kpis">
         {d.kpis.map((k) => (
@@ -99,6 +101,15 @@ export function DashboardScreen({
             <span className="label">{k.label}</span>
             <span className="num">{kpi(k.value, k.unit)}</span>
           </div>
+        ))}
+      </section>
+
+      <section className="tasks" aria-label="Questions you can ask">
+        {TASKS.map(([key, title, line]) => (
+          <button key={key} type="button" className="task" onClick={() => onGo(key)}>
+            <b>{title}</b>
+            <span>{line}</span>
+          </button>
         ))}
       </section>
 

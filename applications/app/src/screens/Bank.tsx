@@ -31,14 +31,16 @@ export function BankScreen({
   runs,
   onOpen,
   who,
+  initialView,
 }: {
   book: Book;
   setBook: (f: (b: Book) => Book) => void;
   runs: Map<string, CaseRun>;
   onOpen: (id: string) => void;
   who: string;
+  initialView?: string;
 }) {
-  const [view, setView] = useState<View>("base");
+  const [view, setView] = useState<View>(VIEWS.some(([k]) => k === initialView) ? (initialView as View) : "base");
   const [lockNew, setLockNew] = useState(false);
   const bookings = book.bookings ?? [];
   const [chosen, setChosen] = useState<string>("");

@@ -102,7 +102,12 @@ docs/forecast/                   this plan and the decision log
 15. **History and locked bookings** (PR 8). Every change to the book is recorded (who, what, from, to, when),
    repeated edits merged, kept in the book and its backup, searchable and downloadable. A booking can be
    locked: it keeps a full copy of the book as booked and can no longer be renamed or deleted.
-16. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+16. **Workflow and navigation** (PR 8). Home asks what you are working on (year-end reserves, bank
+   redetermination, valuing an acquisition, planning new wells) and shows that job's steps in order, ticking
+   what the app can see and letting you tick the rest, with one button straight to each step. Find anything
+   (Ctrl+K, or /) jumps to any screen, well or common action. Wells step previous/next through the filtered
+   list ([ and ], Esc back). The sidebar is grouped by job.
+17. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks

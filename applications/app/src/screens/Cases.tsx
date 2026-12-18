@@ -18,12 +18,25 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
   const [filter, setFilter] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const c = book.cases.find((x) => x.id === open);
-  if (c)
+  // Wells the engine could not run come first, so nothing that needs attention hides at the bottom.
+  const shown = book.cases
+    .filter((x) => `${x.name} ${x.api} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()))
+    .sort((a, b) => Number(!!runs.get(b.id)?.error) - Number(!!runs.get(a.id)?.error));
+  if (c) {
+    // Previous and next follow the list as it was filtered, so a reviewer can step through exactly those wells.
+    const order = shown.some((x) => x.id === c.id) ? shown : book.cases;
+    const i = order.findIndex((x) => x.id === c.id);
+    const step = (d: number) => {
+      const n = order[(i + d + order.length) % order.length];
+      if (n) setOpen(n.id);
+    };
     return (
       <WellDetail
+        key={c.id}
         book={book}
         c={c}
         run={runs.get(c.id)}
+        position={{ at: i + 1, of: order.length, prev: () => step(-1), next: () => step(1), prevName: order[(i - 1 + order.length) % order.length]?.name ?? "", nextName: order[(i + 1) % order.length]?.name ?? "" }}
         back={() => setOpen(null)}
         copy={() => {
           const n = copyWell(c);
@@ -37,10 +50,7 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
         }}
       />
     );
-  // Wells the engine could not run come first, so nothing that needs attention hides at the bottom.
-  const shown = book.cases
-    .filter((x) => `${x.name} ${x.api} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()))
-    .sort((a, b) => Number(!!runs.get(b.id)?.error) - Number(!!runs.get(a.id)?.error));
+  }
   const failing = book.cases.filter((x) => runs.get(x.id)?.error).length;
   return (
     <>

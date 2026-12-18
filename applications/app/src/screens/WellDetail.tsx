@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DeclineChart } from "../charts.tsx";
 import {
   type ArpsForm,
@@ -112,10 +112,12 @@ export function WellDetail({
   save,
   remove,
   copy,
+  position,
 }: {
   book: Book;
   c: WellCase;
   run: CaseRun | undefined;
+  position?: { at: number; of: number; prev: () => void; next: () => void; prevName: string; nextName: string };
   back: () => void;
   save: (c: WellCase) => void;
   remove: () => void;
@@ -125,13 +127,40 @@ export function WellDetail({
   const econ = run?.econ;
   const set = (patch: Partial<WellCase>) => save({ ...c, ...patch });
   const { history, forecast } = declineSeries(c, run);
+  // [ and ] step through the wells, Esc goes back to the list (not while typing in a field).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (typing || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".palette")) return;
+      if (e.key === "[" && position) position.prev();
+      else if (e.key === "]" && position) position.next();
+      else if (e.key === "Escape") back();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [position, back]);
   return (
     <>
+      <nav className="wellnav" aria-label="Wells">
+        <button type="button" className="link" onClick={back} title="Back to the list (Esc)">
+          ← All wells
+        </button>
+        {position && position.of > 1 && (
+          <div className="stepper">
+            <button type="button" onClick={position.prev} title={`${position.prevName} ( [ )`}>
+              ‹ Previous
+            </button>
+            <span className="muted small">
+              {position.at} of {position.of}
+            </span>
+            <button type="button" onClick={position.next} title={`${position.nextName} ( ] )`}>
+              Next ›
+            </button>
+          </div>
+        )}
+      </nav>
       <section className="head">
         <div>
-          <button type="button" className="link" onClick={back}>
-            All wells
-          </button>
           <h1>{c.name}</h1>
           <p className="muted">
             {[c.api, c.lease, c.operator, c.county && `${c.county} ${c.state ?? ""}`, c.basin, c.formation, c.typeCurveName && `Type curve: ${c.typeCurveName}`, c.source]
