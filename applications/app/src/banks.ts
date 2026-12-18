@@ -3,6 +3,7 @@
 // booking's forecast against what the wells then made. Nothing here changes a case.
 import { reconcile, type Roll, type SavedLine } from "./engine/analysis.ts";
 import { addMonths, type CaseEcon, PROVED, pvOf, type ResourceCategory, runCase } from "./engine/engine.ts";
+import { zoneReady } from "./zones.ts";
 import { type Book, type CaseRun, evaluate, inputFor, newId, type Settings } from "./workbench.ts";
 
 // ---------- borrowing base ----------
@@ -63,7 +64,8 @@ export function borrowingBase(book: Book, terms: BankTerms): BorrowingBase {
   let ntm = 0;
   let provedBoe = 0;
   let provedYear = 0;
-  for (const c of book.cases) {
+  // Behind-pipe zones keep their base-case start (zones.ts).
+  for (const c of zoneReady(book).book.cases) {
     if (!BANK_CATEGORIES.includes(c.category)) continue;
     let e: CaseEcon;
     try {

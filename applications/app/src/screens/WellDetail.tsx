@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
+import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
 import { DeclineChart } from "../charts.tsx";
 import {
+  addMonths,
   type ArpsForm,
+  daysInMonth,
   type ArpsParams,
   arpsOf,
   DEFAULT_ECON_LIMIT,
@@ -113,12 +116,16 @@ export function WellDetail({
   remove,
   copy,
   position,
+  openWell,
+  addZoneHere,
 }: {
   book: Book;
   c: WellCase;
   run: CaseRun | undefined;
   position?: { at: number; of: number; prev: () => void; next: () => void; prevName: string; nextName: string };
   back: () => void;
+  openWell?: (id: string) => void;
+  addZoneHere?: () => void;
   save: (c: WellCase) => void;
   remove: () => void;
   copy: () => void;
@@ -126,7 +133,10 @@ export function WellDetail({
   const [tab, setTab] = useState<Tab>("forecast");
   const econ = run?.econ;
   const set = (patch: Partial<WellCase>) => save({ ...c, ...patch });
-  const { history, forecast } = declineSeries(c, run);
+  // A well with behind-pipe zones is drawn whole: the producing zone's history, then every zone's forecast added up.
+  const top = wellOf(book, c);
+  const chain = [top, ...zonesBelow(book, top.id)];
+  const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run);
   // [ and ] step through the wells, Esc goes back to the list (not while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -191,6 +201,9 @@ export function WellDetail({
       </section>
 
       {run?.error && <p className="warn panel">{run.error}</p>}
+
+      <ZoneStrip book={book} c={c} openWell={openWell} addZoneHere={addZoneHere} />
+      {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
         <DeclineChart history={history} forecast={forecast} />
@@ -382,10 +395,14 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
                 onChange={(v) => set({ typeCurveFactor: v })}
                 hint="1 is the curve as built; 0.8 is 80% of its volumes"
               />
-              <label className="field">
-                <span>First production</span>
-                <input type="month" value={c.startMonth ?? ""} onChange={(e) => set({ startMonth: e.target.value })} />
-              </label>
+              {c.zone ? (
+                <p className="muted small">First production follows the zone above: set it under "Opening this zone".</p>
+              ) : (
+                <label className="field">
+                  <span>First production</span>
+                  <input type="month" value={c.startMonth ?? ""} onChange={(e) => set({ startMonth: e.target.value })} />
+                </label>
+              )}
             </>
           )}
         </>
@@ -1079,4 +1096,118 @@ function HistoryTab({ c, set }: { c: WellCase; set: (p: Partial<WellCase>) => vo
       )}
     </section>
   );
+}
+
+// ---------- behind-pipe zones ----------
+
+/** The well's zones in order, the one on screen highlighted, each a click away, and the button to add one. */
+function ZoneStrip({ book, c, openWell, addZoneHere }: { book: Book; c: WellCase; openWell?: (id: string) => void; addZoneHere?: () => void }) {
+  const top = wellOf(book, c);
+  const chain = [top, ...zonesBelow(book, top.id)];
+  const ready = zoneReady(book);
+  if (chain.length < 2 && !c.history.length) return null;
+  return (
+    <section className="panel zones">
+      <div className="report-head">
+        <div>
+          <h2>Zones in this well</h2>
+          <p className="muted small">
+            {chain.length < 2
+              ? "One zone. Add a behind-pipe zone for reserves in another zone, opened when this one is done."
+              : "Each zone opens when the one above it reaches its economic limit; the well is plugged after the last."}
+          </p>
+        </div>
+        {addZoneHere && (
+          <button type="button" className={chain.length < 2 ? "" : "primary"} onClick={addZoneHere}>
+            + Add a behind-pipe zone
+          </button>
+        )}
+      </div>
+      {chain.length > 1 && (
+        <ol className="zonechain">
+          {chain.map((z, i) => {
+            const e = ready.runs.get(z.id)?.econ;
+            const st = ready.starts.get(z.id);
+            const when = i === 0 ? (e?.lastMonth ? `producing to ${e.lastMonth}` : "producing") : st?.start ? `opens ${st.start}${e?.lastMonth ? `, to ${e.lastMonth}` : ""}` : `waiting: ${st?.why ?? ""}`;
+            return (
+              <li key={z.id} className={z.id === c.id ? "on" : ""}>
+                <button type="button" onClick={() => openWell?.(z.id)} disabled={z.id === c.id}>
+                  <span className="zn">{i === 0 ? "Producing zone" : `Zone ${i + 1}`}</span>
+                  <b>{z.name}</b>
+                  <span className="muted small">
+                    {z.category} · {when}
+                  </span>
+                  <span className="small">
+                    {e ? `${boe(e.net.boe)} · ${usd(e.pv["10"] ?? 0)}` : ""}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** When a behind-pipe zone opens and what opening it costs. */
+function ZoneSettings({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<WellCase>) => void }) {
+  const z = c.zone as Zone;
+  const disp = getDisplay();
+  const sym = currencySymbol(disp.currency);
+  const st = zoneReady(book).starts.get(c.id);
+  const setZ = (patch: Partial<Zone>) => set({ zone: { ...z, ...patch } });
+  return (
+    <section className="panel">
+      <h2>Opening this zone</h2>
+      <div className="fieldgrid">
+        <label className="field">
+          <span>Opens</span>
+          <select value={z.start} onChange={(e) => setZ({ start: e.target.value as Zone["start"], month: z.month ?? addMonths(book.settings.asOf, 12) })}>
+            <option value="after">When the zone above reaches its limit</option>
+            <option value="date">On a date</option>
+          </select>
+        </label>
+        {z.start === "date" && (
+          <label className="field">
+            <span>First production</span>
+            <input type="month" value={z.month ?? ""} onChange={(e) => setZ({ month: e.target.value || null })} />
+          </label>
+        )}
+        <label className="field">
+          <span>Months from the zone above stopping to first production</span>
+          <input type="number" min={0} step={1} value={z.delayMonths} onChange={(e) => setZ({ delayMonths: Math.max(0, Math.round(Number(e.target.value))) })} />
+        </label>
+        <label className="field">
+          <span>Recompletion cost, 8/8, {sym}</span>
+          <input
+            type="number"
+            step="any"
+            value={Math.round(z.recompleteUsd * disp.perUsd)}
+            onChange={(e) => setZ({ recompleteUsd: Number(e.target.value) / (disp.perUsd > 0 ? disp.perUsd : 1) })}
+          />
+        </label>
+      </div>
+      <p className={st?.start ? "muted small" : "warn small"}>
+        {st?.start ? `Opens ${st.start}, ${st.why}; the recompletion is paid ${st.spend}.` : `Not opening within the forecast: ${st?.why ?? "unknown"}.`} Set this zone's
+        decline on the Forecast tab; its category and interest on the next tab.
+      </p>
+    </section>
+  );
+}
+
+/** History of the producing zone and the forecast of every zone of the well, added up month by month, whole life. */
+function wellSeries(book: Book, chain: WellCase[]) {
+  const ready = zoneReady(book);
+  const top = chain[0] as WellCase;
+  const { history } = declineSeries(top, ready.runs.get(top.id));
+  const sum = new Map<string, { month: string; oil: number; gas: number; water: number }>();
+  for (const z of chain)
+    for (const r of ready.runs.get(z.id)?.econ?.rows ?? []) {
+      if (r.oil + r.gas + r.water <= 0) continue;
+      const d = daysInMonth(r.month);
+      const a = sum.get(r.month) ?? { month: r.month, oil: 0, gas: 0, water: 0 };
+      sum.set(r.month, { month: r.month, oil: a.oil + r.oil / d, gas: a.gas + r.gas / d, water: a.water + r.water / d });
+    }
+  return { history, forecast: [...sum.values()].sort((a, b) => a.month.localeCompare(b.month)) };
 }

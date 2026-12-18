@@ -1497,3 +1497,51 @@ button.kpi.on {
   align-items: center;
   gap: 10px;
 }
+
+/* Behind-pipe zones */
+.zonechain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  counter-reset: z;
+}
+.zonechain li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.zonechain li + li::before {
+  content: "→";
+  color: var(--fog);
+}
+.zonechain button {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  min-width: 190px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--rule);
+  background: var(--ink-0);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.zonechain button:hover:not(:disabled) {
+  border-color: var(--phos);
+}
+.zonechain li.on button {
+  border-color: var(--phos);
+  background: var(--ink-2);
+  cursor: default;
+}
+.zonechain .zn {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--phos);
+}

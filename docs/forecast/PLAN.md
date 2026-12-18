@@ -107,7 +107,12 @@ docs/forecast/                   this plan and the decision log
    what the app can see and letting you tick the rest, with one button straight to each step. Find anything
    (Ctrl+K, or /) jumps to any screen, well or common action. Wells step previous/next through the filtered
    list ([ and ], Esc back). The sidebar is grouped by job.
-17. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+17. **Behind-pipe zones** (PR 8). "Add a behind-pipe zone" on a producing well makes a zone case (PDNP by
+   default) linked to the zone above. It opens the month after the zone above reaches its economic limit, plus
+   a delay, or on a date; the recompletion is paid when the zone above stops; the well is plugged once, after
+   its last zone. Zones chain (zone 3 waits for zone 2). Starts follow the base case in every screen
+   (`zones.ts`, zoneReady); a scenario that shortens the zone above keeps the base-case start.
+18. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks

@@ -4,6 +4,7 @@ import { boe, boeUnit, currencySymbol, getDisplay, pct, priceFromDisplay, priceU
 import { Term } from "../help.tsx";
 import { BULK_FIELDS, bulkEdit, copyWell, newWell } from "../wells.ts";
 import { type Book, type CaseRun, isCostFree } from "../workbench.ts";
+import { addZone, removeZone, wellOf } from "../zones.ts";
 import { WellDetail } from "./WellDetail.tsx";
 
 type Props = {
@@ -38,6 +39,16 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
         run={runs.get(c.id)}
         position={{ at: i + 1, of: order.length, prev: () => step(-1), next: () => step(1), prevName: order[(i - 1 + order.length) % order.length]?.name ?? "", nextName: order[(i + 1) % order.length]?.name ?? "" }}
         back={() => setOpen(null)}
+        openWell={(id) => setOpen(id)}
+        addZoneHere={
+          c.interest && c.interest !== "wi"
+            ? undefined
+            : () => {
+                const { zone } = addZone(book, c, runs);
+                setBook((b) => ({ ...b, cases: [...b.cases, zone] }));
+                setOpen(zone.id);
+              }
+        }
         copy={() => {
           const n = copyWell(c);
           setBook((b) => ({ ...b, cases: [...b.cases, n] }));
@@ -45,8 +56,9 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
         }}
         save={(next) => setBook((b) => ({ ...b, cases: b.cases.map((x) => (x.id === next.id ? next : x)) }))}
         remove={() => {
-          setBook((b) => ({ ...b, cases: b.cases.filter((x) => x.id !== c.id) }));
-          setOpen(null);
+          // A zone's zones below move up; deleting a producing well deletes its behind-pipe zones too.
+          setBook((b) => (c.zone ? removeZone(b, c.id) : { ...b, cases: b.cases.filter((x) => x.id !== c.id && wellOf(b, x).id !== c.id) }));
+          setOpen(c.zone ? c.zone.parentId : null);
         }}
       />
     );

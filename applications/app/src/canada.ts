@@ -19,6 +19,7 @@ import {
 } from "./engine/crown.ts";
 import { addMonths, type CaseEcon, type CaseEconInput, DEFAULT_KNOBS, type EconRow, type PricePoint } from "./engine/engine.ts";
 import type { Book, CaseRun, Settings, WellCase } from "./workbench.ts";
+import { zoneReady } from "./zones.ts";
 
 export type Province = "AB" | "BC" | "SK" | "other";
 export const PROVINCE_LABEL: Record<Province, string> = {
@@ -257,7 +258,7 @@ export function ni51Runs(
   if (priceCase === "constant") return runs;
   const cfg = canadaSettings(book.settings);
   const deck = forecastDeck(book.settings, cfg);
-  return new Map(book.cases.map((c) => [c.id, rerun(c, deck, cfg.costEscPct)]));
+  return new Map(zoneReady(book).book.cases.map((c) => [c.id, rerun(c, deck, cfg.costEscPct)]));
 }
 
 export const NI_LINES: { key: string; label: string; cats: string[]; total?: boolean }[] = [

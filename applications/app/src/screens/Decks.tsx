@@ -6,6 +6,7 @@ import { compareDecks, decksApply, deckPoints, escalatedDeck, flatDeckOf, parseD
 import { boe, getDisplay, priceFromDisplay, priceToDisplay, priceUnit, usd } from "../format.ts";
 import { CASE_SET_CATEGORIES, CASE_SET_LABEL, type CaseSet } from "../operators.ts";
 import { type Book, newId, type Settings } from "../workbench.ts";
+import { zoneReady } from "../zones.ts";
 
 type SetBook = (f: (b: Book) => Book) => void;
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -32,8 +33,8 @@ export function DecksScreen({ book, setBook }: { book: Book; setBook: SetBook })
   const wellsUsing = (id: string) => book.cases.filter((c) => c.econ?.deckId === id).length;
 
   const compare = useMemo(
-    () => compareDecks(book.cases.filter((c) => CASE_SET_CATEGORIES[scope].includes(c.category)), s),
-    [book.cases, s, scope],
+    () => compareDecks(zoneReady(book).book.cases.filter((c) => CASE_SET_CATEGORIES[scope].includes(c.category)), s),
+    [book, s, scope],
   );
   const best = Math.max(...compare.map((r) => r.pv10));
 

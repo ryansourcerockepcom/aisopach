@@ -64,7 +64,8 @@ export function checkBook(book: Book, runs: Map<string, CaseRun>): Issue[] {
   const byName = new Map<string, WellCase[]>();
   for (const c of book.cases) {
     const api = c.api.replace(/[^0-9a-z]/gi, "");
-    if (api) byApi.set(api, [...(byApi.get(api) ?? []), c]);
+    // A behind-pipe zone shares its well's API by design.
+    if (api && !c.zone) byApi.set(api, [...(byApi.get(api) ?? []), c]);
     const n = c.name.trim().toLowerCase();
     if (n) byName.set(n, [...(byName.get(n) ?? []), c]);
   }
@@ -149,6 +150,9 @@ export function checkBook(book: Book, runs: Map<string, CaseRun>): Issue[] {
       if (monthsBetween(s.asOf, firstSpend.slice(0, 7)) > 60)
         add(c, s.mode === "sec" ? "error" : "warning", "Category", "pud_five_year", `Capital starts ${firstSpend.slice(0, 7)}, more than five years after the effective date. Under the SEC a PUD must be drilled within five years of first booking.`);
     }
+
+    if (c.zone && e && e.net.boe === 0 && reserves)
+      add(c, "warning", "Category", "zone_never_opens", "This behind-pipe zone never opens within the forecast: the zone above does not reach its economic limit. Open it on a date, or check the zone above's decline.");
 
     // ---------- forecast ----------
     if (run?.error) add(c, "error", "Forecast", "engine_refused", `The engine could not run it: ${run.error}`);

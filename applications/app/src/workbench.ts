@@ -40,6 +40,7 @@ import { deckFor, deckPoints, type PriceDeck } from "./decks.ts";
 import { type CanadaSettings, type CanadaWell, canadaSettings, crownSpecFor } from "./canada.ts";
 import { DEFAULT_DISPLAY, type Display } from "./format.ts";
 import type { AuditEntry } from "./audit.ts";
+import { type Zone, zoneReady } from "./zones.ts";
 import type { ReportSpec } from "./reports.ts";
 
 export interface WellCase {
@@ -90,6 +91,8 @@ export interface WellCase {
   reversion?: Reversion | null;
   /** Canadian Crown royalty inputs (province, Crown share, product type, C* drivers). */
   canada?: CanadaWell | null;
+  /** A behind-pipe zone of a producing well: starts when the zone above is done (zones.ts). */
+  zone?: Zone | null;
   /** The share of the type curve's volumes this well is expected to make (a risk or spacing factor). */
   typeCurveFactor?: number | null;
   /** Which saved type curve (and percentile) set it, when one was applied from the Type curves screen. */
@@ -402,8 +405,8 @@ export interface Evaluation {
 }
 
 export function evaluate(book: Book): Evaluation {
-  const runs = new Map<string, CaseRun>();
-  for (const c of book.cases) runs.set(c.id, runOne(c, book.settings));
+  // Behind-pipe zones start when the zone above stops, so cases run in that order (zones.ts).
+  const { runs } = zoneReady(book);
   const s = book.settings;
   const inputs = book.cases.flatMap((c) => {
     const econ = runs.get(c.id)?.econ;

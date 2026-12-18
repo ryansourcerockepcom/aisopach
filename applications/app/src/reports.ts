@@ -28,6 +28,7 @@ import {
 } from "./format.ts";
 import { attrOf, bookCases, GROUP_FIELDS, type GroupField } from "./operators.ts";
 import { deckFor, deckYears } from "./decks.ts";
+import { zoneReady } from "./zones.ts";
 import { type Book, type CaseRun, inputFor, INTEREST_LABEL, type WellCase } from "./workbench.ts";
 import type { XCell, XSheet } from "./xlsx.ts";
 
@@ -739,6 +740,8 @@ export function buildReport(book: Book, runs: Map<string, CaseRun>, spec: Report
 
 /** The book's cases as the engine's export cases (reserves the standard reports). */
 export function exportCases(book: Book, runs: Map<string, CaseRun>): ExportCase[] {
+  // Behind-pipe zones export with their settled start and recompletion cost.
+  const settled = new Map(zoneReady(book).book.cases.map((c) => [c.id, c]));
   return ran(book, runs, reportedCategories(book)).flatMap(({ c, e }, i) => {
     try {
       return [
@@ -752,7 +755,7 @@ export function exportCases(book: Book, runs: Map<string, CaseRun>): ExportCase[
           basin: c.basin ?? "",
           category: c.category,
           interest: c.interest ?? "wi",
-          input: inputFor(c, book.settings, runs.get(c.id)?.forecast ?? undefined),
+          input: inputFor(settled.get(c.id) ?? c, book.settings, runs.get(c.id)?.forecast ?? undefined),
           econ: e,
         },
       ];
