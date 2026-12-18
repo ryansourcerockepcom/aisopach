@@ -1172,3 +1172,90 @@ details.panel[open] > summary {
     display: none;
   }
 }
+
+/* ---------- well detail ---------- */
+.subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.subtabs button.on {
+  border-color: var(--phos);
+  color: var(--white);
+  background: var(--phos-g);
+}
+.three {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+}
+.kpis.compact.four {
+  grid-template-columns: repeat(4, minmax(110px, auto));
+}
+.segments {
+  display: grid;
+  gap: 10px;
+}
+.segment {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: grid;
+  gap: 6px;
+}
+.segment input,
+.segments input {
+  max-width: 120px;
+}
+.fieldgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 4px 16px;
+}
+.compact-grid td {
+  padding: 4px 6px;
+}
+.scroll.tall {
+  max-height: 560px;
+  overflow: auto;
+}
+input.cell {
+  width: 110px;
+  text-align: right;
+  padding: 3px 6px;
+}
+input.cell.short {
+  width: 64px;
+}
+.bulk {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--phos);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+h3 {
+  font-size: 14px;
+  margin: 16px 0 6px;
+  color: var(--fog);
+  font-weight: 500;
+}
+textarea {
+  width: 100%;
+  background: var(--ink-0);
+  color: inherit;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 8px;
+  font: inherit;
+}
+.segments > button {
+  justify-self: start;
+}
+.field.inline.grow {
+  min-width: 160px;
+}

@@ -1,0 +1,1039 @@
+import { useState } from "react";
+import { DeclineChart } from "../charts.tsx";
+import {
+  type ArpsForm,
+  type ArpsParams,
+  arpsOf,
+  DEFAULT_ECON_LIMIT,
+  DEFAULT_INCOME_TAX,
+  type EconLimit,
+  IRR_CEILING,
+  isSegmented,
+  type Market,
+  RESOURCE_CATEGORIES,
+  RESOURCE_CATEGORY_LABEL,
+  type ResourceCategory,
+  resourceClass,
+  type Segment,
+  type SegmentedStream,
+  type StreamModel,
+  type Trend,
+} from "../engine/engine.ts";
+import { STATE_SEVERANCE } from "../engine/severance.ts";
+import {
+  boe,
+  boeUnit,
+  currencySymbol,
+  getDisplay,
+  oil,
+  pct,
+  priceFromDisplay,
+  priceToDisplay,
+  priceUnit,
+  rateUnit,
+  usd,
+  volumeScale,
+} from "../format.ts";
+import { annualCashFlow } from "../reports.ts";
+import {
+  type Book,
+  type CaseRun,
+  declineSeries,
+  INTEREST_LABEL,
+  type Interest,
+  isCostFree,
+  type StreamMethod,
+  type WellCase,
+  type WellEcon,
+  type WellForecast,
+} from "../workbench.ts";
+import { ReportView } from "./Reports.tsx";
+import { MARKET_FIELDS } from "./Settings.tsx";
+
+type Tab = "forecast" | "facts" | "interest" | "costs" | "cashflow" | "history";
+const TABS: [Tab, string][] = [
+  ["forecast", "Forecast"],
+  ["interest", "Category and interest"],
+  ["costs", "Costs, prices and taxes"],
+  ["cashflow", "Cash flow"],
+  ["history", "Production history"],
+  ["facts", "Well facts"],
+];
+
+export function NumberField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  step = "any",
+  hint,
+}: {
+  label: string;
+  value: number | null | undefined;
+  onChange: (v: number | null) => void;
+  placeholder?: string;
+  step?: string;
+  hint?: string;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        type="number"
+        step={step}
+        placeholder={placeholder}
+        title={hint}
+        value={value == null || Number.isNaN(value) ? "" : value}
+        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
+      />
+    </label>
+  );
+}
+function TextField({ label, value, onChange, placeholder }: { label: string; value: string | undefined | null; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
+/** A decline (fraction per year) shown and typed as a percent. */
+const toPct = (v: number | undefined | null) => (v == null ? null : r2(v * 100));
+const fromPct = (v: number | null) => (v == null ? null : v / 100);
+
+export function WellDetail({
+  book,
+  c,
+  run,
+  back,
+  save,
+  remove,
+  copy,
+}: {
+  book: Book;
+  c: WellCase;
+  run: CaseRun | undefined;
+  back: () => void;
+  save: (c: WellCase) => void;
+  remove: () => void;
+  copy: () => void;
+}) {
+  const [tab, setTab] = useState<Tab>("forecast");
+  const econ = run?.econ;
+  const set = (patch: Partial<WellCase>) => save({ ...c, ...patch });
+  const { history, forecast } = declineSeries(c, run);
+  return (
+    <>
+      <section className="head">
+        <div>
+          <button type="button" className="link" onClick={back}>
+            All wells
+          </button>
+          <h1>{c.name}</h1>
+          <p className="muted">
+            {[c.api, c.lease, c.operator, c.county && `${c.county} ${c.state ?? ""}`, c.basin, c.formation, c.typeCurveName && `Type curve: ${c.typeCurveName}`, c.source]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
+        {econ && (
+          <div className="kpis compact four">
+            <div className="kpi">
+              <span className="label">Net {boeUnit(getDisplay())}</span>
+              <span className="num">{boe(econ.net.boe)}</span>
+            </div>
+            <div className="kpi">
+              <span className="label">PV10</span>
+              <span className="num">{usd(econ.pv["10"] ?? 0)}</span>
+            </div>
+            <div className="kpi">
+              <span className="label">Return (IRR)</span>
+              <span className="num">{econ.irr == null || econ.irr >= IRR_CEILING ? "n/a" : pct(econ.irr)}</span>
+            </div>
+            <div className="kpi">
+              <span className="label">EUR oil</span>
+              <span className="num">{oil(econ.eur.oil)}</span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {run?.error && <p className="warn panel">{run.error}</p>}
+
+      <section className="panel">
+        <DeclineChart history={history} forecast={forecast} />
+        {run?.forecast?.notes.length ? (
+          <ul className="notes">
+            {run.forecast.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+            {econ?.limitReason && <li>Economic limit: {econ.limitReason}</li>}
+            {econ?.reversionMonth && <li>Interest changes in {econ.reversionMonth}.</li>}
+            {econ?.warnings.map((w) => <li key={w}>{w}</li>)}
+          </ul>
+        ) : null}
+      </section>
+
+      <nav className="subtabs" aria-label="Well sections">
+        {TABS.map(([k, label]) => (
+          <button key={k} type="button" className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>
+            {label}
+          </button>
+        ))}
+        <span className="grow" />
+        <button type="button" onClick={copy} title="A copy with a new id, for an offset location">
+          Copy well
+        </button>
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            if (confirm(`Delete ${c.name}? This cannot be undone (back up the book first if unsure).`)) remove();
+          }}
+        >
+          Delete well
+        </button>
+      </nav>
+
+      {tab === "forecast" && <ForecastTab c={c} run={run} set={set} />}
+      {tab === "facts" && <FactsTab c={c} set={set} />}
+      {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
+      {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
+      {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
+      {tab === "history" && <HistoryTab c={c} set={set} />}
+    </>
+  );
+}
+
+// ---------- forecast ----------
+
+const fitted = (s: StreamModel | null | undefined): (ArpsParams & { r2?: number; months?: number }) | null => {
+  if (!s || isSegmented(s)) return null;
+  const a = arpsOf(s);
+  return a.refused ? null : a;
+};
+
+type Stream = "oil" | "gas" | "water";
+
+function ForecastTab({ c, run, set }: { c: WellCase; run: CaseRun | undefined; set: (p: Partial<WellCase>) => void }) {
+  const f: WellForecast = c.forecast ?? {};
+  const setF = (patch: Partial<WellForecast>) => set({ forecast: { ...f, ...patch } });
+  const undeveloped = !c.history.some((h) => h.oil > 0 || h.gas > 0);
+  return (
+    <>
+      {!undeveloped && (
+        <section className="panel">
+          <h2>How the fit is done</h2>
+          <div className="row">
+            <label className="field inline">
+              <span>Decline shape</span>
+              <select value={f.form ?? ""} onChange={(e) => setF({ form: (e.target.value || null) as ArpsForm | null })}>
+                <option value="">Let the fit choose (hyperbolic, b fitted)</option>
+                <option value="exponential">Exponential (b = 0)</option>
+                <option value="hyperbolic">Hyperbolic</option>
+                <option value="harmonic">Harmonic (b = 1)</option>
+              </select>
+            </label>
+            <label className="field inline">
+              <span>Fit from (after a workover or choke change)</span>
+              <input type="month" value={f.fitFrom ?? ""} onChange={(e) => setF({ fitFrom: e.target.value || null })} />
+            </label>
+            <p className="muted small grow">
+              Every stream with "Fitted to history" refits when these change. Months before "fit from" stay as history but are not
+              used.
+            </p>
+          </div>
+        </section>
+      )}
+      <div className="three">
+        <StreamCard c={c} run={run} set={set} stream="oil" />
+        <StreamCard c={c} run={run} set={set} stream="gas" />
+        <StreamCard c={c} run={run} set={set} stream="water" />
+      </div>
+      <section className="panel">
+        <h2>NGL yield</h2>
+        <p className="muted small">Barrels of NGL per million cubic feet of gas; blank uses the book's yield from Settings.</p>
+        <TrendEditor
+          unit="bbl/MMcf"
+          trend={f.ratios?.nglYield ?? null}
+          onChange={(t) => setF({ ratios: { ...(f.ratios ?? {}), nglYield: t } })}
+        />
+      </section>
+    </>
+  );
+}
+
+const METHOD_LABEL: Record<StreamMethod, string> = {
+  fit: "Fitted to history",
+  manual: "Set by hand",
+  segments: "Segments (flat, ramp, decline…)",
+  ratio: "Ratio to oil",
+};
+
+function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undefined; set: (p: Partial<WellCase>) => void; stream: Stream }) {
+  const d = getDisplay();
+  const f: WellForecast = c.forecast ?? {};
+  const undeveloped = !c.history.some((h) => h.oil > 0 || h.gas > 0);
+  const override = stream === "oil" ? c.oilOverride : stream === "gas" ? c.gasOverride : null;
+  const stored = f[stream];
+  const method: StreamMethod = stored ?? (override && Object.keys(override).length ? "manual" : "fit");
+  const k = volumeScale(stream === "gas" ? "gas" : "oil", d);
+  const unit = rateUnit(stream === "gas" ? "gas" : "oil", d);
+  const model = run?.forecast?.[stream] ?? null;
+  const fit = fitted(model);
+  const setF = (patch: Partial<WellForecast>) => set({ forecast: { ...f, ...patch } });
+  const options: StreamMethod[] =
+    stream === "oil" ? ["fit", "manual", "segments"] : stream === "gas" ? ["fit", "manual", "segments", "ratio"] : ["fit", "manual", "segments", "ratio"];
+  const title = { oil: "Oil", gas: "Gas", water: "Water" }[stream];
+  const tcStream = stream === "water" ? null : c.typeCurve?.[stream];
+
+  const choose = (m: StreamMethod) => {
+    const patch: Partial<WellCase> = { forecast: { ...f, [stream]: m } };
+    // Switching to "by hand" starts from the fitted numbers, so nothing jumps.
+    if (m === "manual" && fit && stream !== "water" && !override)
+      patch[stream === "oil" ? "oilOverride" : "gasOverride"] = { qi: r2(fit.qi), di: r4(fit.di), b: r4(fit.b), dmin: r4(fit.dmin) };
+    if (m === "manual" && stream === "water" && !f.waterManual)
+      patch.forecast = { ...f, water: m, waterManual: fit ? { qi: r2(fit.qi), di: r4(fit.di), b: r4(fit.b), dmin: r4(fit.dmin) } : { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 } };
+    if (m === "segments" && !f.segments?.[stream]?.segments.length) {
+      const q0 = fit?.qi ?? tcStream?.qi ?? 100;
+      patch.forecast = {
+        ...(patch.forecast ?? f),
+        [stream]: m,
+        segments: { ...(f.segments ?? {}), [stream]: { segments: [{ kind: "flat", months: 6, qi: r2(q0) }, { kind: "arps", di: 0.6, b: 0.9, dmin: 0.07 }] } },
+      };
+    }
+    if (m === "ratio" && !f.ratios?.[stream === "gas" ? "gor" : "wor"]?.length) {
+      const h = c.history.slice(-6);
+      const o = h.reduce((a, x) => a + x.oil, 0);
+      const v = h.reduce((a, x) => a + (stream === "gas" ? x.gas : (x.water ?? 0)), 0);
+      // GOR in scf per barrel (the engine's unit); WOR in barrels per barrel.
+      const ratio = o > 0 ? (stream === "gas" ? Math.round((v / o) * 1000) : r2(v / o)) : stream === "gas" ? 2000 : 1;
+      patch.forecast = { ...(patch.forecast ?? f), [stream]: m, ratios: { ...(f.ratios ?? {}), [stream === "gas" ? "gor" : "wor"]: [{ value: ratio }] } };
+    }
+    set(patch);
+  };
+
+  const arpsFields = (p: Partial<ArpsParams> | null | undefined, base: ArpsParams | null, onSet: (key: keyof ArpsParams, v: number | null) => void) => (
+    <>
+      <NumberField label={`Initial rate qi, ${unit}`} value={p?.qi != null ? r2(p.qi * k) : base ? r2(base.qi * k) : null} onChange={(v) => onSet("qi", v == null ? null : v / k)} />
+      <NumberField label="Initial decline Di, % a year (nominal)" value={toPct(p?.di ?? base?.di)} onChange={(v) => onSet("di", fromPct(v))} />
+      <NumberField label="b-factor (0 exponential, 1 harmonic)" value={p?.b ?? (base ? r4(base.b) : null)} onChange={(v) => onSet("b", v)} />
+      <NumberField label="Terminal decline, % a year" value={toPct(p?.dmin ?? base?.dmin)} onChange={(v) => onSet("dmin", fromPct(v))} />
+    </>
+  );
+
+  return (
+    <section className="panel">
+      <h2>{title}</h2>
+      <label className="field">
+        <span>Method</span>
+        <select value={method} onChange={(e) => choose(e.target.value as StreamMethod)}>
+          {options.map((m) => (
+            <option key={m} value={m}>
+              {m === "fit" && undeveloped && stream !== "water" ? "Type curve" : m === "ratio" ? (stream === "gas" ? "Ratio to oil (GOR)" : "Ratio to oil (WOR)") : METHOD_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {undeveloped && stream !== "water" && method === "fit" ? (
+        <>
+          <p className="muted small">Not yet drilled: the type curve sets this stream from first production.</p>
+          {tcStream &&
+            arpsFields(tcStream, null, (key, v) =>
+              c.typeCurve && set({ typeCurve: { ...c.typeCurve, [stream]: { ...tcStream, [key]: v ?? 0 } } }),
+            )}
+          {stream === "oil" && (
+            <>
+              <NumberField
+                label="Share of the type curve (risk or spacing factor)"
+                value={c.typeCurveFactor ?? 1}
+                onChange={(v) => set({ typeCurveFactor: v })}
+                hint="1 is the curve as built; 0.8 is 80% of its volumes"
+              />
+              <label className="field">
+                <span>First production</span>
+                <input type="month" value={c.startMonth ?? ""} onChange={(e) => set({ startMonth: e.target.value })} />
+              </label>
+            </>
+          )}
+        </>
+      ) : null}
+      {method === "fit" && !(undeveloped && stream !== "water") && (
+        fit ? (
+          <table className="grid compact-grid">
+            <tbody>
+              <tr>
+                <td>qi</td>
+                <td className="num">
+                  {r2(fit.qi * k)} {unit}
+                </td>
+              </tr>
+              <tr>
+                <td>Di</td>
+                <td className="num">{r2(fit.di * 100)}% a year</td>
+              </tr>
+              <tr>
+                <td>b</td>
+                <td className="num">{r4(fit.b)}</td>
+              </tr>
+              <tr>
+                <td>Terminal</td>
+                <td className="num">{r2(fit.dmin * 100)}% a year</td>
+              </tr>
+              {fit.r2 != null && (
+                <tr>
+                  <td>Fit quality (R²)</td>
+                  <td className={`num${fit.r2 < 0.6 ? " warn" : ""}`}>
+                    {r2(fit.r2)} {fit.r2 < 0.6 ? "(poor: check it)" : fit.r2 > 0.85 ? "(good)" : ""}
+                  </td>
+                </tr>
+              )}
+              {fit.months != null && (
+                <tr>
+                  <td>Months fitted</td>
+                  <td className="num">{fit.months}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted small">{stream === "water" ? "No water history to fit; water is not forecast." : "Not enough history to fit (three producing months needed). Set it by hand."}</p>
+        )
+      )}
+      {method === "manual" &&
+        (stream === "water"
+          ? arpsFields(f.waterManual ?? null, null, (key, v) =>
+              set({ forecast: { ...f, waterManual: { ...(f.waterManual ?? { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 }), [key]: v ?? 0 } } }),
+            )
+          : arpsFields(override ?? null, fit, (key, v) => {
+              const o = { ...(override ?? {}) } as Record<string, number>;
+              if (v == null) delete o[key];
+              else o[key] = v;
+              set({ [stream === "oil" ? "oilOverride" : "gasOverride"]: Object.keys(o).length ? o : null });
+            }))}
+      {method === "manual" && (
+        <p className="muted small">From the forecast start. Leave qi blank to start at today's rate.</p>
+      )}
+      {method === "segments" && (
+        <SegmentEditor
+          unit={unit}
+          k={k}
+          value={f.segments?.[stream] ?? { segments: [] }}
+          onChange={(s) => setF({ segments: { ...(f.segments ?? {}), [stream]: s } })}
+        />
+      )}
+      {method === "ratio" && (
+        <TrendEditor
+          unit={stream === "gas" ? "scf per bbl (GOR)" : "bbl water per bbl oil (WOR)"}
+          trend={f.ratios?.[stream === "gas" ? "gor" : "wor"] ?? null}
+          onChange={(t) => setF({ ratios: { ...(f.ratios ?? {}), [stream === "gas" ? "gor" : "wor"]: t } })}
+        />
+      )}
+    </section>
+  );
+}
+
+const SEG_KIND: Record<Segment["kind"], string> = { flat: "Flat", ramp: "Ramp to", linear: "Straight line", arps: "Decline" };
+
+/** Segments in order from the forecast start: a flat or ramp period, then a decline. The last runs to the end. */
+function SegmentEditor({ value, onChange, unit, k }: { value: SegmentedStream; onChange: (s: SegmentedStream) => void; unit: string; k: number }) {
+  const segs = value.segments;
+  const upd = (i: number, patch: Partial<Segment>) => onChange({ ...value, segments: segs.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const n = (v: string) => (v === "" ? undefined : Number(v));
+  return (
+    <div className="segments">
+      {segs.map((s, i) => (
+        <div key={i} className="segment">
+          <div className="row">
+            <b>{i + 1}.</b>
+            <select value={s.kind} onChange={(e) => upd(i, { kind: e.target.value as Segment["kind"] })} aria-label="Segment kind">
+              {(Object.keys(SEG_KIND) as Segment["kind"][]).map((x) => (
+                <option key={x} value={x}>
+                  {SEG_KIND[x]}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="link" onClick={() => onChange({ ...value, segments: segs.filter((_, j) => j !== i) })}>
+              Remove
+            </button>
+          </div>
+          <div className="row">
+            <label className="field inline">
+              <span>{i === segs.length - 1 ? "Months (last runs on)" : "Months"}</span>
+              <input type="number" value={s.months ?? ""} onChange={(e) => upd(i, { months: n(e.target.value) })} disabled={i === segs.length - 1} />
+            </label>
+            <label className="field inline">
+              <span>Start rate, {unit}</span>
+              <input
+                type="number"
+                step="any"
+                placeholder={i ? "carry on" : ""}
+                value={s.qi != null ? r2(s.qi * k) : ""}
+                onChange={(e) => upd(i, { qi: e.target.value === "" ? undefined : Number(e.target.value) / k })}
+              />
+            </label>
+            {s.kind === "ramp" && (
+              <label className="field inline">
+                <span>End rate, {unit}</span>
+                <input type="number" step="any" value={s.qEnd != null ? r2(s.qEnd * k) : ""} onChange={(e) => upd(i, { qEnd: e.target.value === "" ? undefined : Number(e.target.value) / k })} />
+              </label>
+            )}
+            {s.kind === "linear" && (
+              <label className="field inline">
+                <span>Change per month, {unit}</span>
+                <input type="number" step="any" value={s.slope != null ? r2(s.slope * k) : ""} onChange={(e) => upd(i, { slope: e.target.value === "" ? undefined : Number(e.target.value) / k })} />
+              </label>
+            )}
+            {s.kind === "arps" && (
+              <>
+                <label className="field inline">
+                  <span>Di % a year</span>
+                  <input type="number" step="any" value={toPct(s.di) ?? ""} onChange={(e) => upd(i, { di: fromPct(e.target.value === "" ? null : Number(e.target.value)) ?? undefined })} />
+                </label>
+                <label className="field inline">
+                  <span>b</span>
+                  <input type="number" step="any" value={s.b ?? ""} onChange={(e) => upd(i, { b: n(e.target.value) })} />
+                </label>
+                <label className="field inline">
+                  <span>Terminal % a year</span>
+                  <input type="number" step="any" value={toPct(s.dmin) ?? ""} onChange={(e) => upd(i, { dmin: fromPct(e.target.value === "" ? null : Number(e.target.value)) ?? undefined })} />
+                </label>
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+      <button type="button" onClick={() => onChange({ ...value, segments: [...segs, { kind: "arps", di: 0.4, b: 0.9, dmin: 0.07, months: undefined }] })}>
+        Add a segment
+      </button>
+      {!segs.length && <p className="warn small">Add at least one segment, or pick another method.</p>}
+    </div>
+  );
+}
+
+/** A ratio over time: a value, optionally moving to an end value over some months, then the next step. */
+function TrendEditor({ trend, onChange, unit }: { trend: Trend | null; onChange: (t: Trend | null) => void; unit: string }) {
+  const t = trend ?? [];
+  const upd = (i: number, patch: Partial<Trend[number]>) => onChange(t.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const n = (v: string) => (v === "" ? undefined : Number(v));
+  return (
+    <div className="segments">
+      {t.map((s, i) => (
+        <div key={i} className="row">
+          <label className="field inline">
+            <span>{unit}</span>
+            <input type="number" step="any" value={s.value} onChange={(e) => upd(i, { value: Number(e.target.value) })} />
+          </label>
+          <label className="field inline">
+            <span>Moving to</span>
+            <input type="number" step="any" placeholder="same" value={s.endValue ?? ""} onChange={(e) => upd(i, { endValue: n(e.target.value) })} />
+          </label>
+          <label className="field inline">
+            <span>Over months</span>
+            <input type="number" placeholder={i === t.length - 1 ? "to the end" : ""} value={s.months ?? ""} onChange={(e) => upd(i, { months: n(e.target.value) })} />
+          </label>
+          <button type="button" className="link" onClick={() => onChange(t.length > 1 ? t.filter((_, j) => j !== i) : null)}>
+            Remove
+          </button>
+        </div>
+      ))}
+      <button type="button" onClick={() => onChange([...t, { value: t.at(-1)?.endValue ?? t.at(-1)?.value ?? 1 }])}>
+        {t.length ? "Add a step" : "Set a ratio"}
+      </button>
+    </div>
+  );
+}
+
+// ---------- facts ----------
+
+function FactsTab({ c, set }: { c: WellCase; set: (p: Partial<WellCase>) => void }) {
+  return (
+    <div className="two">
+      <section className="panel">
+        <h2>Identity</h2>
+        <TextField label="Name" value={c.name} onChange={(v) => set({ name: v })} />
+        <TextField label="API or UWI" value={c.api} onChange={(v) => set({ api: v })} placeholder="42-329-41001 or 100/01-02-003-04W5/00" />
+        <TextField label="Lease or unit" value={c.lease} onChange={(v) => set({ lease: v })} />
+        <TextField label="Operator" value={c.operator} onChange={(v) => set({ operator: v })} />
+        <label className="field">
+          <span>Notes</span>
+          <textarea rows={4} value={c.notes ?? ""} onChange={(e) => set({ notes: e.target.value })} />
+        </label>
+      </section>
+      <section className="panel">
+        <h2>Location and completion</h2>
+        <TextField label="County, parish or district" value={c.county} onChange={(v) => set({ county: v })} />
+        <TextField label="State or province (two letters)" value={c.state} onChange={(v) => set({ state: v.toUpperCase() })} />
+        <TextField label="Country" value={c.country} onChange={(v) => set({ country: v })} />
+        <TextField label="Basin" value={c.basin} onChange={(v) => set({ basin: v })} />
+        <TextField label="Formation or landing zone" value={c.formation} onChange={(v) => set({ formation: v })} />
+        <NumberField label="Lateral length, ft" value={c.lateralFt} onChange={(v) => set({ lateralFt: v })} />
+        <div className="row">
+          <NumberField label="Latitude" value={c.lat} onChange={(v) => set({ lat: v })} />
+          <NumberField label="Longitude" value={c.lon} onChange={(v) => set({ lon: v })} />
+        </div>
+        <p className="muted small">Source: {c.source}</p>
+      </section>
+    </div>
+  );
+}
+
+// ---------- interest ----------
+
+function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>) => void; mode: string }) {
+  const rc = resourceClass(c.category);
+  const r = c.reversion;
+  return (
+    <div className="two">
+      <section className="panel">
+        <h2>Category</h2>
+        <label className="field">
+          <span>Category</span>
+          <select value={c.category} onChange={(e) => set({ category: e.target.value as ResourceCategory })}>
+            {RESOURCE_CATEGORIES.map((k) => (
+              <option key={k} value={k}>
+                {k}: {RESOURCE_CATEGORY_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {c.category === "PUD" && (
+          <label className="field">
+            <span>First booked as PUD (SEC five-year rule)</span>
+            <input type="month" value={c.meta.bookedMonth ?? ""} onChange={(e) => set({ meta: { ...c.meta, bookedMonth: e.target.value || null } })} />
+          </label>
+        )}
+        {rc !== "reserves" && (
+          <>
+            <NumberField
+              label="Chance of development, %"
+              value={toPct(c.meta.chanceOfDevelopment)}
+              onChange={(v) => set({ meta: { ...c.meta, chanceOfDevelopment: fromPct(v) } })}
+            />
+            {rc === "prospective" && (
+              <NumberField
+                label="Chance of discovery, %"
+                value={toPct(c.meta.chanceOfDiscovery)}
+                onChange={(v) => set({ meta: { ...c.meta, chanceOfDiscovery: fromPct(v) } })}
+              />
+            )}
+            <label className="field">
+              <span>Project maturity sub-class</span>
+              <select value={c.meta.subclass ?? ""} onChange={(e) => set({ meta: { ...c.meta, subclass: e.target.value || null } })}>
+                <option value="">(not set)</option>
+                {(rc === "contingent"
+                  ? ["Development Pending", "Development on Hold", "Development Unclarified", "Development Not Viable"]
+                  : ["Prospect", "Lead", "Play"]
+                ).map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            {mode === "sec" && <p className="muted small">Left out of SEC reports: resources are not disclosed.</p>}
+          </>
+        )}
+        {rc === "reserves" && (
+          <label className="field">
+            <span>PRMS project maturity</span>
+            <select value={c.meta.subclass ?? ""} onChange={(e) => set({ meta: { ...c.meta, subclass: e.target.value || null } })}>
+              <option value="">(not set)</option>
+              {["On Production", "Approved for Development", "Justified for Development"].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </section>
+      <section className="panel">
+        <h2>Interest</h2>
+        <label className="field">
+          <span>What is owned</span>
+          <select
+            value={c.interest ?? "wi"}
+            onChange={(e) => {
+              const interest = e.target.value as Interest;
+              set(interest === "wi" ? { interest, wi: c.wi || 1 } : { interest, deductions: c.deductions ?? "bears" });
+            }}
+          >
+            {(Object.keys(INTEREST_LABEL) as Interest[]).map((k) => (
+              <option key={k} value={k}>
+                {INTEREST_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {isCostFree(c) ? (
+          <>
+            <NumberField label="Decimal interest (paid on this share of production)" value={c.nri} onChange={(v) => set({ nri: v ?? 0 })} />
+            <fieldset className="seg" aria-label="Post-production costs">
+              {(
+                [
+                  ["bears", "Pays gathering and transport"],
+                  ["free", "Free of deductions"],
+                ] as const
+              ).map(([k, label]) => (
+                <label key={k} className={(c.deductions ?? "bears") === k ? "on" : ""}>
+                  <input type="radio" name={`ded-${c.id}`} checked={(c.deductions ?? "bears") === k} onChange={() => set({ deductions: k })} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <NumberField label="Net mineral or royalty acres" value={c.netAcres} onChange={(v) => set({ netAcres: v })} />
+          </>
+        ) : (
+          <>
+            <div className="row">
+              <NumberField label="Working interest, %" value={toPct(c.wi)} onChange={(v) => set({ wi: fromPct(v) ?? 0 })} />
+              <NumberField label="Net revenue interest, %" value={toPct(c.nri)} onChange={(v) => set({ nri: fromPct(v) ?? 0 })} />
+            </div>
+            <label className="field">
+              <span>Interest changes</span>
+              <select
+                value={r?.trigger ?? ""}
+                onChange={(e) =>
+                  set({
+                    reversion: e.target.value
+                      ? { trigger: e.target.value as "payout" | "month", payoutMultiple: 1, month: null, wi: r?.wi ?? c.wi, nri: r?.nri ?? c.nri }
+                      : null,
+                  })
+                }
+              >
+                <option value="">Never (same interest for life)</option>
+                <option value="payout">At payout (before and after payout interests)</option>
+                <option value="month">On a date</option>
+              </select>
+            </label>
+            {r && (
+              <div className="row">
+                {r.trigger === "payout" ? (
+                  <NumberField label="Payout at (times capital)" value={r.payoutMultiple ?? 1} onChange={(v) => set({ reversion: { ...r, payoutMultiple: v } })} />
+                ) : (
+                  <label className="field">
+                    <span>Month</span>
+                    <input type="month" value={r.month ?? ""} onChange={(e) => set({ reversion: { ...r, month: e.target.value || null } })} />
+                  </label>
+                )}
+                <NumberField label="WI after, %" value={toPct(r.wi)} onChange={(v) => set({ reversion: { ...r, wi: fromPct(v) ?? 0 } })} />
+                <NumberField label="NRI after, %" value={toPct(r.nri)} onChange={(v) => set({ reversion: { ...r, nri: fromPct(v) ?? 0 } })} />
+              </div>
+            )}
+          </>
+        )}
+        <label className="field">
+          <span>Lease ends{c.interest === "orri" ? " (an ORRI stops here)" : ", if it does"}</span>
+          <input type="month" value={c.leaseEnd ?? ""} onChange={(e) => set({ leaseEnd: e.target.value || null })} />
+        </label>
+      </section>
+    </div>
+  );
+}
+
+// ---------- costs, prices and taxes ----------
+
+function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<WellCase>) => void }) {
+  const disp = getDisplay();
+  const sym = currencySymbol(disp.currency);
+  const money = (vUsd: number | null | undefined) => (vUsd == null ? null : Math.round(vUsd * disp.perUsd * 100) / 100);
+  const unmoney = (v: number | null) => (v == null ? null : v / (disp.perUsd > 0 ? disp.perUsd : 1));
+  const e: WellEcon = c.econ ?? {};
+  const setE = (patch: Partial<WellEcon>) => set({ econ: { ...e, ...patch } });
+  const lim: EconLimit = { ...DEFAULT_ECON_LIMIT, ...(e.econLimit ?? {}) };
+  const sev = e.severance;
+  const stateRow = sev?.state ? STATE_SEVERANCE[sev.state] : null;
+  const costFree = isCostFree(c);
+  const shown = (kind: string | null, v: number) => (kind === "pct" ? r2(v * 100) : kind ? r2(priceToDisplay(kind as never, v, disp)) : v);
+  const stored = (kind: string | null, v: number) => (kind === "pct" ? v / 100 : kind ? priceFromDisplay(kind as never, v, disp) : v);
+  const tax = e.tax;
+  return (
+    <>
+      <div className="two">
+        {!costFree && (
+          <section className="panel">
+            <h2>Operating costs and capital</h2>
+            <NumberField label={`Fixed LOE, ${sym} per month (8/8)`} value={money(c.loeFixed)} onChange={(v) => set({ loeFixed: unmoney(v) ?? 0 })} />
+            <NumberField
+              label={`Variable LOE, ${priceUnit("per_boe", disp)}`}
+              value={r2(priceToDisplay("per_boe", c.loeVarBoe, disp))}
+              onChange={(v) => set({ loeVarBoe: priceFromDisplay("per_boe", v ?? 0, disp) })}
+            />
+            <NumberField label={`Overhead (COPAS), ${sym} per month`} value={money(e.overheadPerMonth)} onChange={(v) => setE({ overheadPerMonth: unmoney(v) })} />
+            <div className="row">
+              <NumberField label={`Plugging and abandonment, ${sym} (8/8)`} value={money(e.aroUsd)} onChange={(v) => setE({ aroUsd: unmoney(v) })} />
+              <NumberField label={`Salvage, ${sym}`} value={money(e.salvageUsd)} onChange={(v) => setE({ salvageUsd: unmoney(v) })} />
+            </div>
+            <h3>Capital</h3>
+            {c.capex.map((x, i) => (
+              <div className="row" key={i}>
+                <label className="field inline">
+                  <span>Month</span>
+                  <input type="month" value={x.month} onChange={(ev) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, month: ev.target.value } : y)) })} />
+                </label>
+                <label className="field inline">
+                  <span>{sym} (8/8)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    value={money(x.usd) ?? ""}
+                    onChange={(ev) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, usd: unmoney(Number(ev.target.value)) ?? 0 } : y)) })}
+                  />
+                </label>
+                <label className="field inline grow">
+                  <span>What for</span>
+                  <input
+                    value={x.note ?? ""}
+                    placeholder="drill, complete, facilities, workover…"
+                    onChange={(ev) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, note: ev.target.value } : y)) })}
+                  />
+                </label>
+                <button type="button" className="link" onClick={() => set({ capex: c.capex.filter((_, j) => j !== i) })}>
+                  Remove
+                </button>
+              </div>
+            ))}
+            <button type="button" onClick={() => set({ capex: [...c.capex, { month: c.startMonth ?? book.settings.asOf, usd: 0 }] })}>
+              Add capital
+            </button>
+          </section>
+        )}
+        <section className="panel">
+          <h2>When the well stops</h2>
+          <label className="field">
+            <span>Economic limit</span>
+            <select value={lim.mode} onChange={(ev) => setE({ econLimit: { ...(e.econLimit ?? {}), mode: ev.target.value as EconLimit["mode"] } })}>
+              <option value="cashflow">When cash flow turns negative</option>
+              <option value="rate">Below a minimum rate</option>
+              <option value="both">Either</option>
+              <option value="none">Never (run to the end of the forecast)</option>
+            </select>
+          </label>
+          {(lim.mode === "cashflow" || lim.mode === "both") && (
+            <div className="row">
+              <NumberField
+                label={`Loss allowed, ${sym} per month`}
+                value={money(lim.lossUsd)}
+                onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), lossUsd: unmoney(v) ?? 0 } })}
+              />
+              <NumberField
+                label="For how many months in a row"
+                value={lim.consecutiveMonths}
+                onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), consecutiveMonths: v ?? 3 } })}
+              />
+            </div>
+          )}
+          {(lim.mode === "rate" || lim.mode === "both") && (
+            <NumberField
+              label="Minimum rate, BOE per day"
+              value={lim.minRateBoePerDay}
+              onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), minRateBoePerDay: v ?? 0 } })}
+            />
+          )}
+          <NumberField
+            label="Longest life, months"
+            value={lim.maxLifeMonths}
+            onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), maxLifeMonths: v ?? DEFAULT_ECON_LIMIT.maxLifeMonths } })}
+          />
+          <h3>Income tax</h3>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!!tax && tax.enabled !== false}
+              onChange={(ev) => setE({ tax: ev.target.checked ? { enabled: true } : null })}
+            />
+            Run after-tax economics for this well (depletion, IDC, MACRS)
+          </label>
+          {tax && tax.enabled !== false && (
+            <div className="row">
+              <NumberField label="Federal rate, %" value={toPct(tax.federalRate ?? DEFAULT_INCOME_TAX.federalRate)} onChange={(v) => setE({ tax: { ...tax, federalRate: fromPct(v) ?? 0 } })} />
+              <NumberField label="State rate, %" value={toPct(tax.stateRate ?? DEFAULT_INCOME_TAX.stateRate)} onChange={(v) => setE({ tax: { ...tax, stateRate: fromPct(v) ?? 0 } })} />
+              <NumberField label="Intangible share of capital, %" value={toPct(tax.idcPct ?? DEFAULT_INCOME_TAX.idcPct)} onChange={(v) => setE({ tax: { ...tax, idcPct: fromPct(v) ?? 0 } })} />
+              <label className="field">
+                <span>Depletion</span>
+                <select
+                  value={tax.depletionMethod ?? DEFAULT_INCOME_TAX.depletionMethod}
+                  onChange={(ev) => setE({ tax: { ...tax, depletionMethod: ev.target.value as "cost" | "percentage" | "greater" } })}
+                >
+                  <option value="greater">Greater of cost and percentage</option>
+                  <option value="cost">Cost</option>
+                  <option value="percentage">Percentage (15%)</option>
+                </select>
+              </label>
+            </div>
+          )}
+        </section>
+      </div>
+      <section className="panel">
+        <h2>Prices, differentials and production taxes for this well</h2>
+        <p className="muted small">Blank uses the book's value from Settings (shown faintly). Fill in only what differs for this well.</p>
+        <div className="fieldgrid">
+          {MARKET_FIELDS.map(([key, label, kind]) => {
+            const own = e.market?.[key];
+            const unit = kind === "pct" ? "" : kind ? `, ${priceUnit(kind, disp)}` : "";
+            return (
+              <label key={key} className="field">
+                <span>
+                  {label}
+                  {unit}
+                </span>
+                <input
+                  type="number"
+                  step="any"
+                  placeholder={String(shown(kind, (book.settings.market[key] as number) ?? 0))}
+                  value={own == null ? "" : shown(kind, own)}
+                  onChange={(ev) => {
+                    const m = { ...(e.market ?? {}) } as Partial<Market>;
+                    if (ev.target.value === "") delete m[key];
+                    else (m as Record<string, number>)[key] = stored(kind, Number(ev.target.value));
+                    setE({ market: m });
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
+        <div className="row">
+          <label className="field inline">
+            <span>Severance from a state's table</span>
+            <select value={sev?.state ?? ""} onChange={(ev) => setE({ severance: ev.target.value ? { state: ev.target.value, incentive: null } : null })}>
+              <option value="">No: use the rates above</option>
+              {Object.values(STATE_SEVERANCE).map((s) => (
+                <option key={s.state} value={s.state}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {stateRow && sev && (
+            <>
+              <label className="field inline">
+                <span>Exemption or incentive</span>
+                <select value={sev.incentive ?? ""} onChange={(ev) => setE({ severance: { ...sev, incentive: ev.target.value || null } })}>
+                  <option value="">None (statutory rate)</option>
+                  {Object.entries(stateRow.incentives).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {sev.incentive && (
+                <label className="field inline">
+                  <span>Until</span>
+                  <input type="month" value={sev.until ?? ""} onChange={(ev) => setE({ severance: { ...sev, until: ev.target.value || null } })} />
+                </label>
+              )}
+              <p className="muted small grow">{stateRow.base.note}</p>
+            </>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+// ---------- cash flow and history ----------
+
+function CashFlowTab({ book, c, run }: { book: Book; c: WellCase; run: CaseRun | undefined }) {
+  const [by, setBy] = useState<"year" | "month">("year");
+  if (!run?.econ) return <p className="panel warn">{run?.error ?? "The engine could not run this well."}</p>;
+  const runs = new Map([[c.id, run]]);
+  const t = annualCashFlow({ ...book, cases: [c], settings: { ...book.settings, mode: "prms" } }, runs, { caseId: c.id, by });
+  return (
+    <>
+      <fieldset className="seg" aria-label="Period">
+        {(["year", "month"] as const).map((k) => (
+          <label key={k} className={by === k ? "on" : ""}>
+            <input type="radio" name="cfby" checked={by === k} onChange={() => setBy(k)} />
+            {k === "year" ? "By year" : "By month"}
+          </label>
+        ))}
+      </fieldset>
+      <ReportView book={book} table={t} />
+    </>
+  );
+}
+
+function HistoryTab({ c, set }: { c: WellCase; set: (p: Partial<WellCase>) => void }) {
+  const d = getDisplay();
+  const ko = volumeScale("oil", d);
+  const kg = volumeScale("gas", d);
+  const [newMonth, setNewMonth] = useState("");
+  const rows = [...c.history].reverse();
+  const upd = (month: string, key: "oil" | "gas" | "water" | "days", v: number) =>
+    set({ history: c.history.map((h) => (h.month === month ? { ...h, [key]: v } : h)) });
+  return (
+    <section className="panel">
+      <div className="report-head">
+        <div>
+          <h2>Monthly production, gross</h2>
+          <p className="muted small">
+            {c.history.length} months. Edit a figure to correct it; the forecast refits. Newest first.
+          </p>
+        </div>
+        <div className="row">
+          <label className="field inline">
+            <span>Add a month</span>
+            <input type="month" value={newMonth} onChange={(e) => setNewMonth(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={!newMonth || c.history.some((h) => h.month === newMonth)}
+            onClick={() => {
+              set({ history: [...c.history, { month: newMonth, oil: 0, gas: 0, water: 0, days: 0 }].sort((a, b) => a.month.localeCompare(b.month)) });
+              setNewMonth("");
+            }}
+          >
+            Add
+          </button>
+        </div>
+      </div>
+      {!rows.length ? (
+        <p className="muted">No production recorded. Add a month, or import production on Add data.</p>
+      ) : (
+        <div className="scroll tall">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th className="num">Oil ({d.units === "metric" ? "m³" : "bbl"})</th>
+                <th className="num">Gas ({d.units === "metric" ? "e³m³" : "mcf"})</th>
+                <th className="num">Water ({d.units === "metric" ? "m³" : "bbl"})</th>
+                <th className="num">Days on</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((h) => (
+                <tr key={h.month}>
+                  <td>{h.month}</td>
+                  {(["oil", "gas", "water"] as const).map((k) => (
+                    <td key={k} className="num">
+                      <input
+                        className="cell"
+                        type="number"
+                        step="any"
+                        aria-label={`${k} ${h.month}`}
+                        value={r2((h[k] ?? 0) * (k === "gas" ? kg : ko))}
+                        onChange={(e) => upd(h.month, k, Number(e.target.value) / (k === "gas" ? kg : ko))}
+                      />
+                    </td>
+                  ))}
+                  <td className="num">
+                    <input className="cell short" type="number" aria-label={`days ${h.month}`} value={h.days ?? 0} onChange={(e) => upd(h.month, "days", Number(e.target.value))} />
+                  </td>
+                  <td>
+                    <button type="button" className="link" onClick={() => set({ history: c.history.filter((x) => x.month !== h.month) })}>
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -11,7 +11,7 @@ import {
 import type { Book, Settings } from "../workbench.ts";
 
 /** Market inputs; a price is entered in the evaluator's currency and units and stored per barrel/mcf in USD. */
-const MARKET_FIELDS: [keyof Market, string, PriceKind | "pct" | null][] = [
+export const MARKET_FIELDS: [keyof Market, string, PriceKind | "pct" | null][] = [
   ["oil_diff", "Oil differential (your price less WTI)", "per_bbl"],
   ["gas_diff", "Gas differential (your price less Henry Hub)", "per_mmbtu"],
   ["btu_factor", "Gas heat content factor", null],
