@@ -23,7 +23,7 @@ import {
   type ResourceCategory,
   runCase,
 } from "./engine/engine.ts";
-import { analyzeText, type ProdRec } from "./engine/parse.ts";
+import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 
 export interface WellCase {
   id: string;
@@ -198,8 +198,20 @@ let seq = 0;
 export const newId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /** Text files (CSV, TSV, ARIES and PHDWin flat exports) are read here; everything else goes to the server. */
-export function importText(file: string, text: string, book: Book): { book: Book; result: ImportResult } {
-  const a = analyzeText(text, IMPORT_LIMITS);
+/** A column mapping the evaluator confirmed (from the AI's proposal), applied instead of the detected one. */
+export interface ConfirmedMapping {
+  mapping: Mapping;
+  layout: Layout;
+  headerRow: number;
+}
+
+export function importText(
+  file: string,
+  text: string,
+  book: Book,
+  confirmed?: ConfirmedMapping,
+): { book: Book; result: ImportResult } {
+  const a = analyzeText(text, IMPORT_LIMITS, confirmed ? () => confirmed : undefined);
   const base = { file, added: 0, merged: 0, wells: 0, months: 0, vendor: a.vendor };
   if (a.status === "failed")
     return { book, result: { ...base, status: "failed", message: a.reason ?? "The file could not be read." } };
@@ -213,8 +225,19 @@ export function importText(file: string, text: string, book: Book): { book: Book
           "The columns were not recognised with enough confidence. AI-assisted mapping will propose one for you to confirm.",
       },
     };
+  return mergeProduction(file, a.extracted.production, a.extracted.warnings.length, base, book);
+}
+
+/** Production rows into the book: one case per API (or well and lease), months summed, existing cases extended. */
+export function mergeProduction(
+  file: string,
+  production: ProdRec[],
+  warnings: number,
+  base: Omit<ImportResult, "status" | "message">,
+  book: Book,
+): { book: Book; result: ImportResult } {
   const byKey = new Map<string, ProdRec[]>();
-  for (const r of a.extracted.production) {
+  for (const r of production) {
     const k = keyOf(r);
     byKey.set(k, [...(byKey.get(k) ?? []), r]);
   }
@@ -264,7 +287,7 @@ export function importText(file: string, text: string, book: Book): { book: Book
       added++;
     }
   }
-  const warn = a.extracted.warnings.length ? ` ${a.extracted.warnings.length} warning(s).` : "";
+  const warn = warnings ? ` ${warnings} warning(s).` : "";
   return {
     book: { ...book, cases },
     result: {
@@ -277,6 +300,52 @@ export function importText(file: string, text: string, book: Book): { book: Book
       message: `${byKey.size} well(s), ${months} well-months: ${added} new, ${merged} updated.${warn}`,
     },
   };
+}
+
+/** One sheet of the server's intake report (POST /v1/intake). */
+export interface ServerSheet {
+  file: string;
+  sheet: string;
+  status: string;
+  vendor: string | null;
+  reason: string | null;
+  production: ProdRec[];
+  warnings: string[];
+}
+
+/** The server's reading of an Excel, Word or ZIP file into the book: each recognised sheet merged as a text file is. */
+export function importServerReport(file: string, sheets: ServerSheet[], book: Book): { book: Book; results: ImportResult[] } {
+  const results: ImportResult[] = [];
+  let next = book;
+  for (const s of sheets) {
+    const label = s.sheet ? `${s.file} · ${s.sheet}` : s.file;
+    const base = { file: label, added: 0, merged: 0, wells: 0, months: 0, vendor: s.vendor };
+    if (s.production.length) {
+      const r = mergeProduction(label, s.production, s.warnings.length, base, next);
+      next = r.book;
+      results.push(r.result);
+    } else if (s.status === "failed") {
+      results.push({ ...base, status: "failed", message: s.reason ?? "The sheet could not be read." });
+    } else {
+      results.push({
+        ...base,
+        status: "needs_mapping",
+        message: "The columns were not recognised with enough confidence. AI-assisted mapping will propose one.",
+      });
+    }
+  }
+  if (!sheets.length)
+    results.push({
+      file,
+      added: 0,
+      merged: 0,
+      wells: 0,
+      months: 0,
+      vendor: null,
+      status: "failed",
+      message: "No table with production was found in the file.",
+    });
+  return { book: next, results };
 }
 
 /** What happens to a file the browser does not read itself. */

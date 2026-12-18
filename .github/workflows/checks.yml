@@ -28,8 +28,11 @@ jobs:
             services/lambdas/target
           key: cargo-${{ hashFiles('services/lambdas/Cargo.lock', 'services/lambdas/rust-toolchain.toml') }}
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --exclude authentication-core --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --exclude authentication-core --locked
+      # The shared Authentication module, with its AWS and Lambda code compiled in, as its release is tested.
+      - run: cargo clippy -p authentication-core --all-targets --all-features --locked -- -D warnings
+      - run: cargo test -p authentication-core --all-features --locked
 
   app:
     runs-on: ubuntu-latest

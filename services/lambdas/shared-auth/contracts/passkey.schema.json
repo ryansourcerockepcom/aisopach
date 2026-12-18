@@ -1,0 +1,119 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/WebAuthnAssertion",
+  "definitions": {
+    "WebAuthnAssertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "rawId",
+        "type",
+        "response",
+        "clientExtensionResults"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "rawId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "type": {
+          "$ref": "#/definitions/WebAuthnCredentialType"
+        },
+        "response": {
+          "$ref": "#/definitions/WebAuthnAssertionResponse"
+        },
+        "authenticatorAttachment": {
+          "$ref": "#/definitions/WebAuthnAttachment"
+        },
+        "clientExtensionResults": {
+          "$ref": "#/definitions/WebAuthnExtensions"
+        }
+      }
+    },
+    "WebAuthnAssertionResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authenticatorData",
+        "clientDataJSON",
+        "signature"
+      ],
+      "properties": {
+        "authenticatorData": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "clientDataJSON": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "userHandle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2048,
+          "pattern": "^[A-Za-z0-9_-]*$"
+        }
+      }
+    },
+    "WebAuthnAttachment": {
+      "type": "string",
+      "enum": [
+        "platform",
+        "cross-platform"
+      ]
+    },
+    "WebAuthnCredentialProperties": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rk"
+      ],
+      "properties": {
+        "rk": {
+          "type": "boolean"
+        }
+      }
+    },
+    "WebAuthnCredentialType": {
+      "type": "string",
+      "enum": [
+        "public-key"
+      ]
+    },
+    "WebAuthnExtensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "appid": {
+          "type": "boolean"
+        },
+        "credProps": {
+          "$ref": "#/definitions/WebAuthnCredentialProperties"
+        },
+        "hmacCreateSecret": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

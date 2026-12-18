@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "candidate": "authentication-v0.1.8",
+  "deploymentReady": false,
+  "liveAcceptance": false,
+  "verifiedAt": "2026-10-30T00:41:39.111825+00:00",
+  "moduleSourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+  "build": {
+    "sourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+    "binaries": {
+      "auth-api": "58dca1f25d908c7656eadd86cf56ed223dee42847e04001098c4689fc9b36fc1",
+      "auth-triggers": "01cc125664bc6253eed660b4109ac1c62d7d8a2cff619bf08399f21e31dedaa9",
+      "origin-authorizer": "5d095c622c05f1bee34c05d6287ddd956daddb46953aad24a5ee6be33dea2e35"
+    },
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "target": "aarch64-unknown-linux-gnu"
+  },
+  "packages": {
+    "auth-api": {
+      "sha256": "03a760db6490d0f960f49da810a8d5f53830db773b25dfbf104d4ef5d47431cd",
+      "deterministic": true,
+      "runtime": "provided.al2023",
+      "architecture": "arm64"
+    },
+    "auth-triggers": {
+      "sha256": "3fe5945d5638a81d4a5778caad0369382d44e994255c29fa6ef795a9dd786199",
+      "deterministic": true,
+      "runtime": "provided.al2023",
+      "architecture": "arm64"
+    },
+    "origin-authorizer": {
+      "sha256": "44a7eeb17ff5292816a423a59080d39f2cc879a3ee53912d0191262665a96f3d",
+      "deterministic": true,
+      "runtime": "provided.al2023",
+      "architecture": "arm64"
+    }
+  },
+  "checks": {
+    "rustAwsFeatureTests": 69,
+    "pythonTests": 40,
+    "headlessClientTests": 10,
+    "portalSetupUiTests": 21,
+    "portalProductionBuild": true,
+    "postCandidateSetupTests": 11
+  },
+  "cmpPortalAcceptance": {
+    "reportedByThread": "01a183d6-7faf-7622-86d1-4eed8a6a31a0",
+    "consumerCommit": "e00b17ac",
+    "portalTag": "portal-starter-v0.1.2",
+    "freshResendAndDeliveredCodeLogin": "passed-reported-by-consumer"
+  },
+  "candidateTarget": {
+    "project": "connectedmind-platform",
+    "environment": "beta",
+    "ownerId": "cd23a93c-fff8-434a-b4fa-24ceb88ee79c",
+    "aws": {
+      "profile": "connectedmind",
+      "accountId": "600333647428",
+      "region": "us-east-2"
+    },
+    "poolName": "ConnectedMindPlatform-Authentication",
+    "poolId": "us-east-2_nfG0vrHnh"
+  },
+  "candidateApproved": false,
+  "cloudOperationsBySharedTools": false,
+  "ssmCandidateMerged": false,
+  "limitations": [
+    "No live acceptance of this backend candidate",
+    "Rep/Trust delegation not enabled without vendor/enabled business bindings and positive fixtures",
+    "Local document evaluator does not emulate DynamoDB condition execution; real transactional rejection remains live acceptance"
+  ],
+  "testedSourceCommit": "c91ced157e68295d54fa4936dbab99b2733dfaa0",
+  "standaloneGitArchiveSourceMatchesBuild": true
+}

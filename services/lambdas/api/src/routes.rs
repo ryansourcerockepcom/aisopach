@@ -1,0 +1,665 @@
+use account::{
+    Entry, EntryKind, LicenceStatus, Term, entitled, licence_from_checkout, renew, verify_stripe,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::assist::{self, Input, Job, Status};
+use crate::{Caller, CheckoutItem, Claude, Config, Jobs, Objects, Payments, Req, Resp, Store};
+
+fn resp(status: u16, body: Value) -> Resp {
+    Resp { status, body }
+}
+fn refused(status: u16, code: &str, message: &str) -> Resp {
+    resp(status, json!({ "code": code, "message": message }))
+}
+fn internal(e: String) -> Resp {
+    // The detail goes to the log, never the caller.
+    eprintln!("ais-api internal error: {e}");
+    refused(
+        500,
+        "internal",
+        "Something went wrong on our side. Nothing was changed.",
+    )
+}
+
+pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jobs + Sync>(
+    cfg: &Config,
+    store: &S,
+    objects: &O,
+    pay: &P,
+    jobs: &J,
+    req: &Req,
+) -> Resp {
+    let path = req.path.trim_end_matches('/');
+    if req.method == "POST" && path == "/v1/billing/webhook" {
+        return webhook(store, pay, cfg, req).await;
+    }
+    let Some(caller) = &req.caller else {
+        return refused(401, "signed_out", "Sign in first.");
+    };
+    match (req.method.as_str(), path) {
+        ("GET", "/v1/me") => me(cfg, store, caller, req).await,
+        ("POST", "/v1/uploads") => match gate(store, caller, req).await {
+            Ok(()) => uploads(cfg, objects, caller, req).await,
+            Err(r) => r,
+        },
+        ("POST", "/v1/intake") => match gate(store, caller, req).await {
+            Ok(()) => intake_route(cfg, objects, caller, req).await,
+            Err(r) => r,
+        },
+        ("POST", "/v1/billing/checkout") => checkout(cfg, pay, caller, req).await,
+        ("POST", "/v1/assist/map") | ("POST", "/v1/assist/extract") => {
+            match gate(store, caller, req).await {
+                Ok(()) => assist_start(cfg, store, jobs, caller, req, path.ends_with("map")).await,
+                Err(r) => r,
+            }
+        }
+        ("GET", p) if p.starts_with("/v1/assist/jobs/") => {
+            assist_job(store, caller, &p["/v1/assist/jobs/".len()..]).await
+        }
+        _ => refused(404, "not_found", "No such route."),
+    }
+}
+
+async fn gate<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<(), Resp> {
+    let lic = store.licence(&caller.tenant_id).await.map_err(internal)?;
+    let users = store.users(&caller.tenant_id).await.map_err(internal)?;
+    entitled(lic.as_ref(), &req.today, users).map_err(|r| refused(402, r.code, &r.message))
+}
+
+async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Resp {
+    let lic = match store.licence(&caller.tenant_id).await {
+        Ok(l) => l,
+        Err(e) => return internal(e),
+    };
+    let users = match store.users(&caller.tenant_id).await {
+        Ok(u) => u,
+        Err(e) => return internal(e),
+    };
+    let ledger = match store.ledger(&caller.tenant_id).await {
+        Ok(l) => l,
+        Err(e) => return internal(e),
+    };
+    let ent = entitled(lic.as_ref(), &req.today, users);
+    resp(
+        200,
+        json!({
+            "userId": caller.user_id,
+            "tenantId": caller.tenant_id,
+            "entitled": ent.is_ok(),
+            "reason": ent.err().map(|r| json!({ "code": r.code, "message": r.message })),
+            "licence": lic,
+            "users": users,
+            "creditMicros": ledger.balance(),
+            "plan": cfg.plan,
+            "packs": cfg.packs,
+        }),
+    )
+}
+
+/// Object keys are the tenant's own prefix plus a fresh id; the file name is kept only as the last segment,
+/// reduced to safe characters.
+pub fn upload_key(tenant: &str, id: &str, name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect();
+    // No dot-runs, so a name can never read as a path step.
+    let mut safe = safe;
+    while safe.contains("..") {
+        safe = safe.replace("..", "_");
+    }
+    let safe = safe.trim_start_matches('.').to_string();
+    format!(
+        "tenants/{tenant}/uploads/{id}/{}",
+        if safe.is_empty() { "file" } else { &safe }
+    )
+}
+
+#[derive(Deserialize)]
+struct UploadReq {
+    name: String,
+    bytes: u64,
+}
+
+async fn uploads<O: Objects>(cfg: &Config, objects: &O, caller: &Caller, req: &Req) -> Resp {
+    let Ok(u) = serde_json::from_slice::<UploadReq>(&req.body) else {
+        return refused(400, "bad_request", "Send the file's name and size.");
+    };
+    if u.bytes == 0 || u.bytes > cfg.upload_max_bytes {
+        return refused(
+            413,
+            "too_large",
+            &format!(
+                "Files up to {} MB. Split a larger one, or zip it.",
+                cfg.upload_max_bytes / 1_048_576
+            ),
+        );
+    }
+    let key = upload_key(
+        &caller.tenant_id,
+        &uuid::Uuid::new_v4().to_string(),
+        &u.name,
+    );
+    match objects.presign_put(&key, u.bytes).await {
+        Ok(url) => resp(200, json!({ "key": key, "url": url })),
+        Err(e) => internal(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct IntakeReq {
+    key: String,
+}
+
+async fn intake_route<O: Objects>(cfg: &Config, objects: &O, caller: &Caller, req: &Req) -> Resp {
+    let Ok(r) = serde_json::from_slice::<IntakeReq>(&req.body) else {
+        return refused(400, "bad_request", "Send the uploaded file's key.");
+    };
+    // A tenant reads only its own uploads.
+    let own = format!("tenants/{}/uploads/", caller.tenant_id);
+    if !r.key.starts_with(&own) || r.key.contains("..") {
+        return refused(403, "not_yours", "That file is not in your account.");
+    }
+    let bytes = match objects.get(&r.key, cfg.upload_max_bytes).await {
+        Ok(Some(b)) => b,
+        Ok(None) => return refused(404, "missing", "The upload has not arrived yet."),
+        Err(e) => return internal(e),
+    };
+    let name = r.key.rsplit('/').next().unwrap_or("file");
+    resp(200, intake_report(name, &bytes, cfg.upload_max_bytes))
+}
+
+/// The intake crate's reading of one file, shaped for the app (camelCase, production flattened like the
+/// TypeScript `ProdRec`).
+pub fn intake_report(name: &str, bytes: &[u8], max_bytes: u64) -> Value {
+    let limits = intake::Limits {
+        max_bytes: usize::try_from(max_bytes).unwrap_or(usize::MAX),
+        ..intake::Limits::default()
+    };
+    let f = intake::read(name, bytes, limits);
+    let analysis = intake::analyze(
+        &f,
+        engine::parse::ImportLimits {
+            max_rows: limits.max_rows as i64,
+            max_bytes: max_bytes as i64,
+        },
+        &|_| None,
+    );
+    fn file_json(f: &intake::IntakeFile) -> Value {
+        json!({
+            "name": f.name,
+            "kind": f.kind,
+            "route": f.route,
+            "bytes": f.bytes,
+            "sheets": f.sheets.iter().map(|s| json!({ "name": s.name, "rows": s.rows.len() })).collect::<Vec<_>>(),
+            "hasText": f.text.as_ref().is_some_and(|t| !t.is_empty()),
+            "note": f.note,
+            "children": f.children.iter().map(file_json).collect::<Vec<_>>(),
+        })
+    }
+    let sheets: Vec<Value> = analysis
+        .iter()
+        .map(|(file, s)| {
+            let a = &s.analyzed;
+            let production: Vec<Value> = a
+                .extracted
+                .as_ref()
+                .map(|x| {
+                    x.production
+                        .iter()
+                        .map(|p| {
+                            json!({
+                                "api": p.key.api, "well": p.key.well, "lease": p.key.lease,
+                                "leaseNo": p.key.lease_no, "operator": p.key.operator,
+                                "county": p.key.county, "state": p.key.state,
+                                "wi": p.key.wi, "nri": p.key.nri, "category": p.key.category,
+                                "month": p.month, "oil": p.oil, "gas": p.gas,
+                                "water": p.water, "ngl": p.ngl, "days": p.days,
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({
+                "file": file,
+                "sheet": s.sheet,
+                "status": a.status,
+                "vendor": a.vendor,
+                "confidence": a.det.as_ref().map(|d| d.confidence),
+                "reason": a.reason,
+                "production": production,
+                "warnings": a.extracted.as_ref().map(|x| x.warnings.clone()).unwrap_or_default(),
+            })
+        })
+        .collect();
+    json!({ "file": file_json(&f), "sheets": sheets })
+}
+
+#[derive(Deserialize)]
+struct CheckoutReq {
+    /// "licence" or a credit pack id.
+    product: String,
+    #[serde(default)]
+    seats: Option<u32>,
+}
+
+async fn checkout<P: Payments>(cfg: &Config, pay: &P, caller: &Caller, req: &Req) -> Resp {
+    let Ok(r) = serde_json::from_slice::<CheckoutReq>(&req.body) else {
+        return refused(400, "bad_request", "Say what to buy.");
+    };
+    let back = |what: &str| format!("{}/?checkout={what}", cfg.app_url.trim_end_matches('/'));
+    let item = if r.product == "licence" {
+        let Some(plan) = &cfg.plan else {
+            return refused(503, "no_plan", "Licences are not on sale yet.");
+        };
+        let quantity = match plan.seats {
+            account::Seats::PerCompany => 1,
+            account::Seats::PerUser => r.seats.unwrap_or(1).clamp(1, 500),
+        };
+        CheckoutItem {
+            tenant_id: caller.tenant_id.clone(),
+            user_id: caller.user_id.clone(),
+            email: caller.email.clone(),
+            product: "licence".into(),
+            name: plan.name.clone(),
+            price_cents: plan.price_cents,
+            quantity,
+            recurring: match plan.term {
+                Term::OneTime => None,
+                Term::Annual => Some("year"),
+                Term::Monthly => Some("month"),
+            },
+            success_url: back("done"),
+            cancel_url: back("cancelled"),
+        }
+    } else {
+        let Some(pack) = cfg.packs.iter().find(|p| p.id == r.product) else {
+            return refused(404, "no_pack", "No such credit pack.");
+        };
+        CheckoutItem {
+            tenant_id: caller.tenant_id.clone(),
+            user_id: caller.user_id.clone(),
+            email: caller.email.clone(),
+            product: format!("pack:{}", pack.id),
+            name: format!("AI credit ({})", pack.id),
+            price_cents: pack.price_cents,
+            quantity: 1,
+            recurring: None,
+            success_url: back("done"),
+            cancel_url: back("cancelled"),
+        }
+    };
+    match pay.checkout(&item).await {
+        Ok(url) => resp(200, json!({ "url": url })),
+        Err(e) => internal(e),
+    }
+}
+
+fn day_of(unix: i64) -> Option<String> {
+    let d = time::OffsetDateTime::from_unix_timestamp(unix).ok()?.date();
+    Some(format!(
+        "{:04}-{:02}-{:02}",
+        d.year(),
+        u8::from(d.month()),
+        d.day()
+    ))
+}
+
+/// The metadata the checkout set, wherever this event type carries it.
+fn metadata(obj: &Value) -> &Value {
+    for p in [
+        "/metadata",
+        "/subscription_details/metadata",
+        "/parent/subscription_details/metadata",
+    ] {
+        if let Some(m) = obj.pointer(p)
+            && m.get("tenant_id").is_some()
+        {
+            return m;
+        }
+    }
+    &Value::Null
+}
+
+async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &Req) -> Resp {
+    let Some(sig) = &req.stripe_signature else {
+        return refused(400, "unsigned", "Missing signature.");
+    };
+    if let Err(r) = verify_stripe(
+        sig,
+        &req.body,
+        pay.webhook_secret(),
+        req.now_s,
+        cfg.stripe_tolerance_s,
+    ) {
+        return refused(400, r.code, &r.message);
+    }
+    let Ok(ev) = serde_json::from_slice::<Value>(&req.body) else {
+        return refused(400, "bad_json", "Not JSON.");
+    };
+    let id = ev["id"].as_str().unwrap_or_default().to_string();
+    let kind = ev["type"].as_str().unwrap_or_default();
+    let obj = &ev["data"]["object"];
+    let meta = metadata(obj);
+    let Some(tenant) = meta["tenant_id"].as_str() else {
+        // Not one of ours (another product on the same Stripe account): acknowledge and ignore.
+        return resp(200, json!({ "ignored": kind }));
+    };
+    let product = meta["product"].as_str().unwrap_or_default();
+    let day =
+        day_of(ev["created"].as_i64().unwrap_or(req.now_s)).unwrap_or_else(|| req.today.clone());
+    let at = format!("{day}T00:00:00Z");
+    let result: Result<Value, String> = async {
+        match (kind, product) {
+            ("checkout.session.completed", "licence") => {
+                let plan = cfg
+                    .plan
+                    .as_ref()
+                    .ok_or("a licence sold with no plan configured")?;
+                let seats = meta["seats"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(1);
+                let lic =
+                    licence_from_checkout(tenant, plan, &day, seats).map_err(|r| r.message)?;
+                store.put_licence(&lic).await?;
+                if plan.starter_credit_micros > 0 {
+                    store
+                        .book(
+                            tenant,
+                            &Entry {
+                                at,
+                                kind: EntryKind::Starter,
+                                micros: plan.starter_credit_micros,
+                                reference: format!("{id}:starter"),
+                            },
+                        )
+                        .await?;
+                }
+                Ok(json!({ "licence": "started" }))
+            }
+            ("checkout.session.completed", p) if p.starts_with("pack:") => {
+                let pack = cfg
+                    .packs
+                    .iter()
+                    .find(|x| format!("pack:{}", x.id) == p)
+                    .ok_or("unknown pack")?;
+                let fresh = store
+                    .book(
+                        tenant,
+                        &Entry {
+                            at,
+                            kind: EntryKind::Purchase,
+                            micros: pack.credit_micros,
+                            reference: id.clone(),
+                        },
+                    )
+                    .await?;
+                Ok(json!({ "credit": if fresh { "added" } else { "already booked" } }))
+            }
+            ("invoice.paid", "licence") if obj["billing_reason"] == "subscription_cycle" => {
+                let lic = store
+                    .licence(tenant)
+                    .await?
+                    .ok_or("renewal for a tenant with no licence")?;
+                store
+                    .put_licence(&renew(&lic, &day).map_err(|r| r.message)?)
+                    .await?;
+                if lic.plan.starter_credit_micros > 0 {
+                    store
+                        .book(
+                            tenant,
+                            &Entry {
+                                at,
+                                kind: EntryKind::Starter,
+                                micros: lic.plan.starter_credit_micros,
+                                reference: format!("{id}:starter"),
+                            },
+                        )
+                        .await?;
+                }
+                Ok(json!({ "licence": "renewed" }))
+            }
+            ("customer.subscription.deleted", "licence") | ("charge.refunded", "licence") => {
+                let mut lic = store.licence(tenant).await?.ok_or("no licence to end")?;
+                lic.status = if kind == "charge.refunded" {
+                    LicenceStatus::Refunded
+                } else {
+                    LicenceStatus::Cancelled
+                };
+                store.put_licence(&lic).await?;
+                Ok(json!({ "licence": "ended" }))
+            }
+            _ => Ok(json!({ "ignored": kind })),
+        }
+    }
+    .await;
+    match result {
+        Ok(v) => resp(200, v),
+        // Stripe retries a non-2xx, which is what an unconfigured or failing store should get.
+        Err(e) => internal(e),
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+// ---------- Claude assist ----------
+
+#[derive(Deserialize)]
+struct MapReq {
+    rows: Vec<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct ExtractReq {
+    key: String,
+}
+
+/// Checks the request and the credit, records the job and starts it; the app polls `/v1/assist/jobs/{id}`.
+async fn assist_start<S: Store, J: Jobs>(
+    cfg: &Config,
+    store: &S,
+    jobs: &J,
+    caller: &Caller,
+    req: &Req,
+    map: bool,
+) -> Resp {
+    let Some(a) = &cfg.assist else {
+        return refused(503, "ai_off", "AI features are not switched on yet.");
+    };
+    let (input, estimate) = if map {
+        let Ok(r) = serde_json::from_slice::<MapReq>(&req.body) else {
+            return refused(400, "bad_request", "Send the file's first rows.");
+        };
+        if r.rows.is_empty() {
+            return refused(400, "bad_request", "Send the file's first rows.");
+        }
+        let rows = r.rows.into_iter().take(assist::MAP_SAMPLE_ROWS).collect();
+        (Input::Map { rows }, a.map_estimate_micros)
+    } else {
+        let Ok(r) = serde_json::from_slice::<ExtractReq>(&req.body) else {
+            return refused(400, "bad_request", "Send the uploaded file's key.");
+        };
+        let own = format!("tenants/{}/uploads/", caller.tenant_id);
+        if !r.key.starts_with(&own) || r.key.contains("..") {
+            return refused(403, "not_yours", "That file is not in your account.");
+        }
+        (Input::Extract { key: r.key }, a.extract_estimate_micros)
+    };
+    let ledger = match store.ledger(&caller.tenant_id).await {
+        Ok(l) => l,
+        Err(e) => return internal(e),
+    };
+    if let Err(r) = ledger.authorize(estimate) {
+        return refused(402, r.code, &r.message);
+    }
+    let job = Job {
+        id: uuid::Uuid::new_v4().to_string(),
+        tenant_id: caller.tenant_id.clone(),
+        user_id: caller.user_id.clone(),
+        input,
+        status: Status::Pending,
+        created: req.now_s,
+        result: None,
+        message: None,
+        charged_micros: 0,
+    };
+    if let Err(e) = store.put_job(&job).await {
+        return internal(e);
+    }
+    if let Err(e) = jobs.start(&job.tenant_id, &job.id).await {
+        return internal(e);
+    }
+    resp(202, json!({ "jobId": job.id }))
+}
+
+async fn assist_job<S: Store>(store: &S, caller: &Caller, id: &str) -> Resp {
+    if uuid::Uuid::parse_str(id).is_err() {
+        return refused(404, "not_found", "No such job.");
+    }
+    match store.job(&caller.tenant_id, id).await {
+        Ok(Some(j)) => resp(
+            200,
+            json!({
+                "status": j.status,
+                "result": j.result,
+                "message": j.message,
+                "chargedMicros": j.charged_micros,
+            }),
+        ),
+        Ok(None) => refused(404, "not_found", "No such job."),
+        Err(e) => internal(e),
+    }
+}
+
+/// `ais-assist`'s work on one job: call Claude, check the answer, book what it cost, keep the proposal. A job that
+/// is no longer pending is left alone (a retried event does nothing twice). A call that fails before Claude answers
+/// costs nothing; one that answers is charged even when its answer is refused by the checks, as the tokens were spent.
+pub async fn run_job<S: Store, O: Objects, C: Claude>(
+    cfg: &Config,
+    store: &S,
+    objects: &O,
+    claude: &C,
+    tenant: &str,
+    id: &str,
+    today: &str,
+) -> Result<(), String> {
+    let Some(mut job) = store.job(tenant, id).await? else {
+        return Ok(());
+    };
+    if job.status != Status::Pending {
+        return Ok(());
+    }
+    let a = cfg.assist.as_ref().ok_or("assist is not configured")?;
+    let fail = |mut job: Job, message: String| async move {
+        job.status = Status::Failed;
+        job.message = Some(message);
+        store.put_job(&job).await
+    };
+    let body = match &job.input {
+        Input::Map { rows } => assist::map_request(a, rows),
+        Input::Extract { key } => {
+            let Some(bytes) = objects.get(key, cfg.upload_max_bytes).await? else {
+                return fail(
+                    job,
+                    "The upload is no longer there. Upload it again.".into(),
+                )
+                .await;
+            };
+            let name = key.rsplit('/').next().unwrap_or("file");
+            let made = if bytes.starts_with(b"%PDF-") {
+                assist::extract_request(a, &assist::Source::Pdf(&bytes), b64)
+            } else {
+                let f = intake::read(name, &bytes, intake::Limits::default());
+                let text = all_text(&f);
+                assist::extract_request(a, &assist::Source::Text(&text), b64)
+            };
+            match made {
+                Ok(b) => b,
+                Err(m) => return fail(job, m).await,
+            }
+        }
+    };
+    let response = match claude.messages(&body, assist::beta_header(a)).await {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("ais-assist: Claude call failed: {e}");
+            return fail(
+                job,
+                "The AI service did not answer. Nothing was charged; try again.".into(),
+            )
+            .await;
+        }
+    };
+    let charge = assist::charge_of(a, &response);
+    store
+        .book(
+            tenant,
+            &Entry {
+                at: today.to_string(),
+                kind: EntryKind::Usage,
+                micros: -charge,
+                reference: format!("assist:{}", job.id),
+            },
+        )
+        .await?;
+    job.charged_micros = charge;
+    let checked = assist::answer(&response).and_then(|ans| match &job.input {
+        Input::Map { rows } => assist::check_map(&ans, rows),
+        Input::Extract { .. } => assist::check_extract(&ans),
+    });
+    match checked {
+        Ok(result) => {
+            job.status = Status::Done;
+            job.result = Some(result);
+            store.put_job(&job).await
+        }
+        Err(m) => fail(job, m).await,
+    }
+}
+
+/// The text of a file and everything in it (a Word document, or the documents in a ZIP).
+fn all_text(f: &intake::IntakeFile) -> String {
+    let mut out = f.text.clone().unwrap_or_default();
+    for c in &f.children {
+        let t = all_text(c);
+        if !t.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&t);
+        }
+    }
+    out
+}
+
+fn b64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        out.push(A[(n >> 18) as usize & 63] as char);
+        out.push(A[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            A[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            A[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}

@@ -1,0 +1,12 @@
+{
+  "accessTokenMinutes": 15,
+  "idTokenMinutes": 15,
+  "refreshTokenHours": 12,
+  "codeMinutes": 5,
+  "codeTries": 3,
+  "wrongCodeWaitSeconds": 30,
+  "codeSendCooldownSeconds": 60,
+  "codeSendsPerHour": 5,
+  "logRetentionDays": null,
+  "youngPasskeyHours": 72
+}

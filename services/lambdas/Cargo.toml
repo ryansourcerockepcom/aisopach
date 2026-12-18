@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["engine", "intake"]
+members = ["engine", "intake", "account", "api",
+    # Christian Lehinger's Authentication module, as Fifth Meridian runs it (shared-auth/NOTICE.md). Linted and tested
+    # on its own with --all-features, as his release is.
+    "shared-auth/runtime"]
 
 [workspace.package]
 edition = "2024"
@@ -10,3 +13,15 @@ publish = false
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex-lite = "0.1"
+# The Lambda side, the same crates and features Fifth Meridian runs.
+lambda_runtime = "1"
+lambda_http = { version = "1", default-features = false, features = ["apigw_http", "tracing"] }
+aws-config = { version = "1", features = ["behavior-version-latest"] }
+aws-sdk-dynamodb = "1"
+aws-sdk-s3 = "1"
+aws-sdk-ssm = "1"
+aws-sdk-lambda = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+uuid = { version = "1", features = ["v4"] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros"] }

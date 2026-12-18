@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "deploymentReady": true,
+  "releaseTag": "authentication-v0.1.8",
+  "moduleSourceSha256": "e5c04d41267b1f58249d45515a3c906c688a46ade0554e41d6b176bff75d9a56",
+  "liveAcceptance": {
+    "passed": true,
+    "poolId": "us-east-2_0pn2CnLYK",
+    "sourceSha256": "e5c04d41267b1f58249d45515a3c906c688a46ade0554e41d6b176bff75d9a56",
+    "testedSourceCommit": "7f1c46d5fb0a0435cfe15f61c4113ead2bcf6fdd",
+    "evidence": "docs/evidence/2026-10-30-v0.1.8-acceptance.json",
+    "flows": {
+      "otpLogin": "passed",
+      "passkeyRegistration": "passed",
+      "passkeySignIn": "passed",
+      "clientSelection": "passed",
+      "emailChange": "passed"
+    }
+  },
+  "pending": [],
+  "previousRelease": {
+    "releaseTag": "authentication-v0.1.7",
+    "moduleSourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "evidence": "docs/evidence/2026-10-28-v0.1.7-acceptance.json"
+  },
+  "knownLimitations": [
+    "Full shared-release passkey proof uses a software ES256 authenticator; physical browser ceremony is not claimed for this source",
+    "Live shared-release email delivery used Mailgun; SES SDK-input coverage is local and scoped CMP SES proof used the earlier candidate",
+    "Rep/Trust delegation remains disabled without checked business bindings and positive fixtures",
+    "Shared Audit processor is consumer-owned and was not attached in this Authentication verification"
+  ],
+  "localVerification": {
+    "passed": true,
+    "evidence": "docs/evidence/2026-10-29-v0.1.8-local.json"
+  },
+  "candidateApproval": {
+    "approved": true,
+    "poolId": "us-east-2_nfG0vrHnh",
+    "sourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+    "configSha256": "6c46fe7ea6432dbc55b2be29ec2c98360a25ac1d9628c0b8c5c904423edf539f",
+    "evidence": "docs/evidence/2026-10-29-v0.1.8-beta-approval.json"
+  },
+  "scopedConsumerAcceptance": {
+    "passed": true,
+    "scope": "CMP clinic membership API/readbacks only; not full flow/release acceptance",
+    "poolId": "us-east-2_nfG0vrHnh",
+    "sourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+    "evidence": "docs/evidence/2026-10-29-v0.1.8-cmp-api.json"
+  },
+  "scopedBrowserAcceptance": {
+    "passed": true,
+    "scope": "CMP OTP expiry/resend, staff management and corrected host-session lifecycle",
+    "poolId": "us-east-2_nfG0vrHnh",
+    "sourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+    "evidence": "docs/evidence/2026-10-30-v0.1.8-cmp-browser.json"
+  },
+  "developmentVerification": {
+    "approved": true,
+    "poolId": "us-east-2_0pn2CnLYK",
+    "sourceSha256": "e5c04d41267b1f58249d45515a3c906c688a46ade0554e41d6b176bff75d9a56",
+    "fullFlowsPassed": true,
+    "evidence": "docs/evidence/2026-10-30-v0.1.8-acceptance.json"
+  },
+  "independentReview": {
+    "passed": true,
+    "reviewer": "/root/retained_stack_review",
+    "reviewedHead": "a3ebfbc6e5b6a2854fbb49732bd9add3de84403d",
+    "sourceSha256": "e5c04d41267b1f58249d45515a3c906c688a46ade0554e41d6b176bff75d9a56",
+    "poolId": "us-east-2_0pn2CnLYK",
+    "evidence": "docs/evidence/2026-10-30-v0.1.8-independent-review.md",
+    "blockingFindings": 0,
+    "cleanupTaggingGo": true,
+    "cleanupTaggingGoSource": {
+      "operator": "Christian Lehinger",
+      "chat": "01a18e52-e9e9-73f0-9d05-c4cc4b26cc41",
+      "decisionCommit": "0dada39"
+    }
+  },
+  "cleanup": {
+    "poolDeleted": true,
+    "absenceVerified": true,
+    "abandoned": false,
+    "supportingResourcesDeleted": 32,
+    "privateVerificationSecretsRemoved": true,
+    "evidence": "docs/evidence/2026-10-30-v0.1.8-teardown.json"
+  }
+}

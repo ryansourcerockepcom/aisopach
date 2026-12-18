@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { demoBook, emptyBook, evaluate, importText, routeFile } from "./workbench.ts";
+import { demoBook, emptyBook, evaluate, importServerReport, importText, routeFile } from "./workbench.ts";
 
 test("the demo book evaluates every case and fills every class in PRMS", () => {
   const book = demoBook();
@@ -51,4 +51,50 @@ test("unrecognised columns ask for mapping and files the browser cannot read go 
   assert.equal(routeFile("a.pdf", bytes("%PDF-1.7")), "server");
   assert.equal(routeFile("a.xlsx", bytes("PK\u0003\u0004")), "server");
   assert.equal(routeFile("a.csv", bytes("a,b\n1,2")), "text");
+});
+
+test("the server's reading of a workbook merges like a text file", () => {
+  const rec = (month: string, oil: number) => ({
+    api: "42-123-00001",
+    well: "Smith 1H",
+    lease: "Smith",
+    leaseNo: "",
+    operator: "Op",
+    county: "Reeves",
+    state: "TX",
+    wi: null,
+    nri: null,
+    category: null,
+    month,
+    oil,
+    gas: oil * 2,
+    water: 0,
+    ngl: 0,
+    days: 30,
+  });
+  const sheets = [
+    {
+      file: "prod.xlsx",
+      sheet: "Production",
+      status: "ok",
+      vendor: null,
+      reason: null,
+      warnings: [],
+      production: [rec("2025-01", 100), rec("2025-02", 90)],
+    },
+    { file: "prod.xlsx", sheet: "Notes", status: "failed", vendor: null, reason: "No table.", warnings: [], production: [] },
+  ];
+  const { book, results } = importServerReport("prod.xlsx", sheets as never, emptyBook("2026-12"));
+  assert.equal(book.cases.length, 1);
+  assert.equal(book.cases[0]?.history.length, 2);
+  assert.equal(book.cases[0]?.wi, 1);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ["added", "failed"],
+  );
+  assert.equal(results[0]?.file, "prod.xlsx · Production");
+  const again = importServerReport("prod.xlsx", sheets as never, book);
+  assert.equal(again.book.cases.length, 1);
+  assert.equal(again.results[0]?.merged, 1);
+  assert.equal(importServerReport("x.docx", [], book).results[0]?.status, "failed");
 });

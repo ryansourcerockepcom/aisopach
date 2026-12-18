@@ -1,0 +1,668 @@
+{
+  "inputs": {
+    "sub": "00000000-0000-4000-8000-000000000001",
+    "username": "00000000-0000-4000-8000-000000000002",
+    "isoTime": "2026-10-27T12:00:00.000Z",
+    "epochSeconds": 1793102400
+  },
+  "cases": [
+    {
+      "name": "profile-update",
+      "source": "profile",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PROFILE",
+        "firstName": "Jane",
+        "lastName": "De la vega",
+        "email": "jane@example.test",
+        "updatedAt": "2026-10-27T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "profile-create",
+      "source": "grants",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PROFILE",
+        "firstName": "Jane",
+        "lastName": "De la vega",
+        "email": "jane@example.test",
+        "updatedAt": "2026-10-27T12:00:00.000Z",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "updatedBy": "operator"
+      }
+    },
+    {
+      "name": "application-grant",
+      "source": "grants",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "APP#customer-portal",
+        "grantedAt": "2026-10-27T12:00:00.000Z",
+        "grantedBy": "operator"
+      }
+    },
+    {
+      "name": "client-membership",
+      "source": "grants",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "CLIENT#client-a",
+        "clientId": "client-a",
+        "email": "jane@example.test",
+        "vendor": "connectedmind",
+        "roles": [
+          "Admin"
+        ],
+        "grantedAt": "2026-10-27T12:00:00.000Z",
+        "grantedBy": "operator",
+        "rolesUpdatedAt": "2026-10-27T12:00:00.000Z",
+        "rolesUpdatedBy": "operator"
+      }
+    },
+    {
+      "name": "passkey-register",
+      "source": "passkey",
+      "allowedChanges": [
+        "2: hash PASSKEY sort key only"
+      ],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PASSKEY#Y3JlZGVudGlhbA",
+        "credentialId": "Y3JlZGVudGlhbA",
+        "publicKey": "cHVibGljLWtleQ",
+        "counter": 0,
+        "transports": [
+          "internal",
+          "hybrid"
+        ],
+        "deviceType": "multiDevice",
+        "backedUp": true,
+        "friendlyName": "Laptop",
+        "brand": "example.test",
+        "rpId": "example.test",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "cognitoUsername": "00000000-0000-4000-8000-000000000002",
+        "email": "jane@example.test",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "updatedAt": "2026-10-27T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "passkey-register-optional-absent",
+      "source": "passkey",
+      "allowedChanges": [
+        "2: hash PASSKEY sort key only"
+      ],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PASSKEY#Y3JlZGVudGlhbA",
+        "credentialId": "Y3JlZGVudGlhbA",
+        "publicKey": "cHVibGljLWtleQ",
+        "counter": 0,
+        "friendlyName": "Laptop",
+        "brand": "example.test",
+        "rpId": "example.test",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "cognitoUsername": "00000000-0000-4000-8000-000000000002",
+        "email": "jane@example.test",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "updatedAt": "2026-10-27T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "passkey-use",
+      "source": "passkey",
+      "allowedChanges": [
+        "2: hash PASSKEY sort key only"
+      ],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PASSKEY#Y3JlZGVudGlhbA",
+        "credentialId": "Y3JlZGVudGlhbA",
+        "publicKey": "cHVibGljLWtleQ",
+        "counter": 1,
+        "transports": [
+          "internal",
+          "hybrid"
+        ],
+        "deviceType": "multiDevice",
+        "backedUp": true,
+        "friendlyName": "Laptop",
+        "brand": "example.test",
+        "rpId": "example.test",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "cognitoUsername": "00000000-0000-4000-8000-000000000002",
+        "email": "jane@example.test",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "updatedAt": "2026-10-27T12:00:00.000Z",
+        "lastUsedAt": "2026-10-27T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "registration-challenge",
+      "source": "challenge",
+      "allowedChanges": [],
+      "item": {
+        "pk": "CHALLENGE#challenge-a",
+        "sk": "CHALLENGE",
+        "challengeId": "challenge-a",
+        "challenge": "Y2hhbGxlbmdl",
+        "rpId": "example.test",
+        "origin": "https://app.example.test",
+        "type": "registration",
+        "ttl": 1793102700,
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "userId": "00000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "name": "authentication-challenge",
+      "source": "challenge",
+      "allowedChanges": [],
+      "item": {
+        "pk": "CHALLENGE#challenge-a",
+        "sk": "CHALLENGE",
+        "challengeId": "challenge-a",
+        "challenge": "Y2hhbGxlbmdl",
+        "rpId": "example.test",
+        "origin": "https://app.example.test",
+        "type": "authentication",
+        "ttl": 1793102700,
+        "createdAt": "2026-10-27T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "selection-client",
+      "source": "selection",
+      "allowedChanges": [
+        "5: chosen application on the existing selection row",
+        "5: fresh switch id binds tokens to one selection write"
+      ],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "SELECTION#app-client#login-a",
+        "userSub": "00000000-0000-4000-8000-000000000001",
+        "appClientId": "app-client",
+        "sessionId": "login-a",
+        "kind": "client",
+        "companyId": "client-a",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1795694400
+      },
+      "approvedAttributes": {
+        "applicationId": "customer-portal",
+        "switchId": "00000000-0000-4000-8000-000000000009"
+      }
+    },
+    {
+      "name": "resolve-window-1",
+      "source": "rate",
+      "allowedChanges": [],
+      "item": {
+        "pk": "RESOLVE_ATTEMPT#Y3JlZGVudGlhbA",
+        "sk": "WINDOW#29885040",
+        "count": 1,
+        "ttl": 1793102700
+      }
+    },
+    {
+      "name": "resolve-window-6",
+      "source": "rate",
+      "allowedChanges": [],
+      "item": {
+        "pk": "RESOLVE_ATTEMPT#Y3JlZGVudGlhbA",
+        "sk": "WINDOW#29885040",
+        "count": 6,
+        "ttl": 1793102700
+      }
+    },
+    {
+      "name": "email-start",
+      "source": "email_start",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PENDING_EMAIL_CHANGE",
+        "changeId": "00000000-0000-4000-8000-000000000003",
+        "currentEmail": "jane@example.test",
+        "newEmail": "new@example.test",
+        "currentOtp": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+        "step": "verify-current",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793103300
+      }
+    },
+    {
+      "name": "email-wrong-current",
+      "source": "email_verify",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PENDING_EMAIL_CHANGE",
+        "changeId": "00000000-0000-4000-8000-000000000003",
+        "currentEmail": "jane@example.test",
+        "newEmail": "new@example.test",
+        "currentOtp": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+        "step": "verify-current",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793103300,
+        "attempts": 1
+      }
+    },
+    {
+      "name": "email-verify-current",
+      "source": "email_verify",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PENDING_EMAIL_CHANGE",
+        "changeId": "00000000-0000-4000-8000-000000000003",
+        "currentEmail": "jane@example.test",
+        "newEmail": "new@example.test",
+        "currentOtp": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+        "step": "verify-new",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793103300,
+        "newOtp": "481f6cc0511143ccdd7e2d1b1b94faf0a700a8b49cd13922a70b5ae28acaa8c5",
+        "attempts": 0
+      }
+    },
+    {
+      "name": "email-resend-current",
+      "source": "email_verify",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PENDING_EMAIL_CHANGE",
+        "changeId": "00000000-0000-4000-8000-000000000003",
+        "currentEmail": "jane@example.test",
+        "newEmail": "new@example.test",
+        "currentOtp": "481f6cc0511143ccdd7e2d1b1b94faf0a700a8b49cd13922a70b5ae28acaa8c5",
+        "step": "verify-current",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793103300,
+        "currentResendCount": 1
+      }
+    },
+    {
+      "name": "email-resend-new",
+      "source": "email_verify",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PENDING_EMAIL_CHANGE",
+        "changeId": "00000000-0000-4000-8000-000000000003",
+        "currentEmail": "jane@example.test",
+        "newEmail": "new@example.test",
+        "currentOtp": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+        "step": "verify-new",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793103300,
+        "newOtp": "4cc8f4d609b717356701c57a03e737e5ac8fe885da8c7163d3de47e01849c635",
+        "attempts": 0,
+        "resendCount": 1
+      }
+    },
+    {
+      "name": "email-claim-new",
+      "source": "email_verify",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PENDING_EMAIL_CHANGE",
+        "changeId": "00000000-0000-4000-8000-000000000003",
+        "currentEmail": "jane@example.test",
+        "newEmail": "new@example.test",
+        "currentOtp": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+        "step": "verifying-new",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793103300,
+        "newOtp": "481f6cc0511143ccdd7e2d1b1b94faf0a700a8b49cd13922a70b5ae28acaa8c5",
+        "attempts": 1
+      }
+    },
+    {
+      "name": "email-recovery-marker",
+      "source": "email_verify",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PENDING_EMAIL_CHANGE",
+        "changeId": "00000000-0000-4000-8000-000000000003",
+        "currentEmail": "jane@example.test",
+        "newEmail": "new@example.test",
+        "currentOtp": "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92",
+        "step": "verifying-new",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793188800,
+        "newOtp": "481f6cc0511143ccdd7e2d1b1b94faf0a700a8b49cd13922a70b5ae28acaa8c5",
+        "attempts": 1,
+        "cognitoUpdated": true
+      }
+    },
+    {
+      "name": "profile-email-finalize",
+      "source": "profile",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "PROFILE",
+        "firstName": "Jane",
+        "lastName": "De la vega",
+        "email": "new@example.test",
+        "updatedAt": "2026-10-27T12:00:00.000Z"
+      }
+    },
+    {
+      "name": "membership-email-propagate",
+      "source": "profile",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000001",
+        "sk": "CLIENT#client-a",
+        "clientId": "client-a",
+        "email": "new@example.test",
+        "vendor": "connectedmind",
+        "roles": [
+          "Admin"
+        ],
+        "grantedAt": "2026-10-27T12:00:00.000Z",
+        "grantedBy": "operator",
+        "rolesUpdatedAt": "2026-10-27T12:00:00.000Z",
+        "rolesUpdatedBy": "operator"
+      }
+    },
+    {
+      "name": "exchange-store-v2",
+      "source": "exchange",
+      "allowedChanges": [],
+      "item": {
+        "code": "00000000-0000-4000-8000-000000000004",
+        "tokens": {
+          "idToken": "synthetic-id",
+          "accessToken": "synthetic-access",
+          "refreshToken": "synthetic-refresh"
+        },
+        "email": "jane@example.test",
+        "protocolVersion": 2,
+        "redirectUri": "https://app.example.test/callback",
+        "portalOrigin": "https://app.example.test",
+        "state": "00000000-0000-4000-8000-000000000005",
+        "verifier": "00000000-0000-4000-8000-000000000006",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "ttl": 1793102460
+      }
+    },
+    {
+      "name": "login-audit-admin",
+      "source": "identity_audit",
+      "allowedChanges": [],
+      "item": {
+        "pk": "MONTH#2026-10",
+        "sk": "2026-10-27T12:00:00.000Z#00000000-0000-4000-8000-000000000010",
+        "tableName": "Auth-Login",
+        "entityId": "00000000-0000-4000-8000-000000000001",
+        "entityName": "jane@example.test",
+        "actor": "jane@example.test",
+        "oldImage": null,
+        "timestamp": "2026-10-27T12:00:00.000Z",
+        "action": "LOGIN",
+        "clientId": "ADMIN",
+        "source": "cognito",
+        "newImage": {
+          "authMethod": "EMAIL_OTP",
+          "appClientId": "appclient",
+          "clientResolution": "admin-only",
+          "triggerSource": "PostAuthentication_Authentication",
+          "userPoolId": "us-east-2_test"
+        }
+      }
+    },
+    {
+      "name": "failed-login-audit",
+      "source": "identity_audit",
+      "allowedChanges": [],
+      "item": {
+        "pk": "MONTH#2026-10",
+        "sk": "2026-10-27T12:00:00.000Z#00000000-0000-4000-8000-000000000010",
+        "tableName": "Auth-Login",
+        "entityId": "00000000-0000-4000-8000-000000000001",
+        "entityName": "jane@example.test",
+        "actor": "jane@example.test",
+        "oldImage": null,
+        "timestamp": "2026-10-27T12:00:00.000Z",
+        "action": "LOGIN_FAILED",
+        "clientId": "ADMIN",
+        "source": "cognito",
+        "newImage": {
+          "reason": "OTP_INCORRECT",
+          "answerType": "OTP",
+          "appClientId": "appclient",
+          "triggerSource": "VerifyAuthChallengeResponse_Authentication",
+          "userNotFound": false,
+          "memberships": [
+            "client-a"
+          ],
+          "membershipLookup": "ok"
+        }
+      }
+    },
+    {
+      "name": "discover-resolve-audit",
+      "source": "discover_audit",
+      "allowedChanges": [],
+      "item": {
+        "pk": "MONTH#2026-10",
+        "sk": "2026-10-27T12:00:00.000Z#00000000-0000-4000-8000-000000000010",
+        "tableName": "Auth-Login",
+        "entityId": "00000000-0000-4000-8000-000000000001",
+        "entityName": "jane@example.test",
+        "actor": "jane@example.test",
+        "oldImage": null,
+        "timestamp": "2026-10-27T12:00:00.000Z",
+        "action": "PASSKEY_SIGNIN_DISCOVER_RESOLVE",
+        "newImage": {
+          "rpId": "example.test",
+          "credentialId": "Y3JlZGVudGlhbA",
+          "ipAddress": "192.0.2.10"
+        },
+        "updatedBy": "system:LambdaAuthPasskeyDiscoverResolve",
+        "expiresAt": 1824638400
+      }
+    },
+    {
+      "name": "new-profile-create",
+      "source": "grants",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000007",
+        "sk": "PROFILE",
+        "firstName": "New",
+        "lastName": "User",
+        "email": "newuser@example.test",
+        "updatedAt": "2026-10-27T12:00:00.000Z",
+        "createdAt": "2026-10-27T12:00:00.000Z",
+        "updatedBy": "jane@example.test"
+      }
+    },
+    {
+      "name": "configured-app-role-grant",
+      "source": "grants",
+      "allowedChanges": [
+        "4: configured application roles on the APP grant"
+      ],
+      "approvedAttributes": {
+        "roles": [
+          "Admin"
+        ]
+      },
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000007",
+        "sk": "APP#customer-portal",
+        "grantedAt": "2026-10-27T12:00:00.000Z",
+        "grantedBy": "jane@example.test"
+      }
+    },
+    {
+      "name": "ordinary-client-membership",
+      "source": "grants",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000007",
+        "sk": "CLIENT#client-a",
+        "clientId": "client-a",
+        "email": "newuser@example.test",
+        "vendor": "connectedmind",
+        "roles": [
+          "Admin"
+        ],
+        "grantedAt": "2026-10-27T12:00:00.000Z",
+        "grantedBy": "jane@example.test",
+        "rolesUpdatedAt": "2026-10-27T12:00:00.000Z",
+        "rolesUpdatedBy": "jane@example.test"
+      }
+    },
+    {
+      "name": "admin-created-client-membership",
+      "source": "grants",
+      "allowedChanges": [],
+      "item": {
+        "pk": "USER#00000000-0000-4000-8000-000000000007",
+        "sk": "CLIENT#client-a",
+        "clientId": "client-a",
+        "email": "newuser@example.test",
+        "vendor": "connectedmind",
+        "roles": [
+          "Admin"
+        ],
+        "grantedAt": "2026-10-27T12:00:00.000Z",
+        "grantedBy": "jane@example.test",
+        "rolesUpdatedAt": "2026-10-27T12:00:00.000Z",
+        "rolesUpdatedBy": "jane@example.test",
+        "roleChangeCorrectionManifestEntry": {
+          "schemaVersion": "client-auth-role-change-correction-manifest-entry.v1",
+          "userSub": "00000000-0000-4000-8000-000000000007",
+          "clientId": "client-a",
+          "previousMembershipRoles": [],
+          "nextMembershipRoles": [
+            "Admin"
+          ],
+          "actor": "jane@example.test",
+          "timestamp": "2026-10-27T12:00:00.000Z"
+        }
+      }
+    },
+    {
+      "name": "support-audit-user-create",
+      "source": "membershipAudit",
+      "allowedChanges": [],
+      "item": {
+        "pk": "MONTH#2026-10",
+        "sk": "2026-10-27T12:00:00.000Z#00000000-0000-4000-8000-000000000009",
+        "timestamp": "2026-10-27T12:00:00.000Z",
+        "tableName": "Auth-UserProfiles",
+        "action": "USER_CREATE",
+        "entityId": "USER#00000000-0000-4000-8000-000000000007",
+        "entityName": "newuser@example.test",
+        "actor": "admin-portal:00000000-0000-4000-8000-000000000001",
+        "oldImage": null,
+        "newImage": {
+          "eventType": "support-user-access.v1",
+          "affectedUserEmail": "newuser@example.test",
+          "supportAuthorization": {
+            "authorizationReason": "CLIENT_ADMIN_REQUEST",
+            "authorizedBy": "Jane, Client Administrator"
+          }
+        },
+        "clientId": "client-a",
+        "source": "admin-event"
+      }
+    },
+    {
+      "name": "support-audit-permission-change",
+      "source": "membershipAudit",
+      "allowedChanges": [],
+      "item": {
+        "pk": "MONTH#2026-10",
+        "sk": "2026-10-27T12:00:00.000Z#00000000-0000-4000-8000-000000000009",
+        "timestamp": "2026-10-27T12:00:00.000Z",
+        "tableName": "Auth-UserProfiles",
+        "action": "PERMISSION_CHANGE",
+        "entityId": "USER#00000000-0000-4000-8000-000000000007",
+        "entityName": "newuser@example.test",
+        "actor": "admin-portal:00000000-0000-4000-8000-000000000001",
+        "oldImage": {
+          "roles": [
+            "Admin"
+          ]
+        },
+        "newImage": {
+          "eventType": "support-user-access.v1",
+          "affectedUserEmail": "newuser@example.test",
+          "roles": [
+            "Basic"
+          ],
+          "supportAuthorization": {
+            "authorizationReason": "CLIENT_ADMIN_REQUEST",
+            "authorizedBy": "Jane, Client Administrator"
+          }
+        },
+        "clientId": "client-a",
+        "source": "admin-event"
+      }
+    },
+    {
+      "name": "support-audit-user-delete",
+      "source": "membershipAudit",
+      "allowedChanges": [],
+      "item": {
+        "pk": "MONTH#2026-10",
+        "sk": "2026-10-27T12:00:00.000Z#00000000-0000-4000-8000-000000000009",
+        "timestamp": "2026-10-27T12:00:00.000Z",
+        "tableName": "Auth-UserProfiles",
+        "action": "USER_DELETE",
+        "entityId": "USER#00000000-0000-4000-8000-000000000007",
+        "entityName": "newuser@example.test",
+        "actor": "admin-portal:00000000-0000-4000-8000-000000000001",
+        "oldImage": null,
+        "newImage": {
+          "eventType": "support-user-access.v1",
+          "affectedUserEmail": "newuser@example.test",
+          "supportAuthorization": {
+            "authorizationReason": "CLIENT_ADMIN_REQUEST",
+            "authorizedBy": "Jane, Client Administrator"
+          }
+        },
+        "clientId": "client-a",
+        "source": "admin-event"
+      }
+    },
+    {
+      "name": "client-audit-user-delete",
+      "source": "membershipAudit",
+      "allowedChanges": [],
+      "item": {
+        "pk": "MONTH#2026-10",
+        "sk": "2026-10-27T12:00:00.000Z#00000000-0000-4000-8000-000000000009",
+        "timestamp": "2026-10-27T12:00:00.000Z",
+        "tableName": "Auth-UserProfiles",
+        "action": "USER_DELETE",
+        "entityId": "USER#00000000-0000-4000-8000-000000000007",
+        "entityName": "newuser@example.test",
+        "actor": "jane@example.test",
+        "oldImage": null,
+        "newImage": {
+          "eventType": "client-user-access.v1",
+          "affectedUserEmail": "newuser@example.test"
+        },
+        "clientId": "client-a",
+        "source": "client-event"
+      }
+    }
+  ]
+}

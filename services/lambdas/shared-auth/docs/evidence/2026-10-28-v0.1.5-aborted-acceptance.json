@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "release": "authentication-v0.1.5",
+  "passed": false,
+  "deploymentReady": false,
+  "accountId": "486553676298",
+  "profile": "darice",
+  "region": "us-east-2",
+  "poolId": "us-east-2_I25oubrYa",
+  "sourceSha256": "e8068ae832fa60e5d29532e8264c16dbf82ba3cac40c7310bc2dac52bf50c163",
+  "testedSourceCommit": "22282c064fbfab6c06db3295fbcf78ff70601763",
+  "localTests": {
+    "rustAws": 57,
+    "rustDefault": 52,
+    "python": 30,
+    "ui": 9,
+    "setup": 4,
+    "totalFullConfiguration": 100
+  },
+  "regressions": [
+    {
+      "fix": "brand-config",
+      "regressionFailsWithoutFix": true
+    },
+    {
+      "fix": "passkey-origin",
+      "regressionFailsWithoutFix": true
+    },
+    {
+      "fix": "selection-generation",
+      "regressionFailsWithoutFix": true
+    },
+    {
+      "fix": "consumer-live-guard",
+      "regressionFailsWithoutFix": true
+    }
+  ],
+  "brandConfiguration": {
+    "passed": true,
+    "sourceSha256": "e8068ae832fa60e5d29532e8264c16dbf82ba3cac40c7310bc2dac52bf50c163",
+    "checks": [
+      {
+        "sharedField": "vendor",
+        "refused": true,
+        "exitCode": 1
+      },
+      {
+        "sharedField": "rpId",
+        "refused": true,
+        "exitCode": 1
+      },
+      {
+        "sharedField": "senderIdentity",
+        "refused": true,
+        "exitCode": 1
+      }
+    ],
+    "awsMutations": false,
+    "method": "Consumer deploy.py validate CLI"
+  },
+  "consumerDeployment": {
+    "apply": true,
+    "verify": true,
+    "readback": {
+      "resourceReadback": true,
+      "liveFlowAcceptance": false,
+      "poolId": "us-east-2_I25oubrYa"
+    }
+  },
+  "publicBoundaries": {
+    "passed": true,
+    "poolId": "us-east-2_I25oubrYa",
+    "checks": [
+      {
+        "origin": "https://one.test.auxilar.com",
+        "path": "/auth/validate-selection",
+        "status": 401
+      },
+      {
+        "origin": "https://unlisted.one.test.auxilar.com",
+        "path": "/auth/brand",
+        "status": 200
+      },
+      {
+        "origin": "https://one.test.auxilar.com.evil.invalid",
+        "path": "/auth/brand",
+        "status": 403
+      }
+    ]
+  },
+  "portal": {
+    "passed": true,
+    "sourceSha256": "e8068ae832fa60e5d29532e8264c16dbf82ba3cac40c7310bc2dac52bf50c163",
+    "portalOrigins": [
+      "https://one.test.auxilar.com",
+      "https://one.test.auxilar.com",
+      "https://two.test.auxilar.com"
+    ],
+    "publicApiOrigin": "https://auth.test.auxilar.com"
+  },
+  "completedPhases": [
+    "bootstrap",
+    "login-start"
+  ],
+  "unverified": [
+    "Authenticated unlisted-subdomain passkey registration/sign-in",
+    "A\u2192B\u2192A first-token refusal on the deployed API",
+    "Consumer check with an earlier-selection token",
+    "Full v0.1.4 live acceptance cohort"
+  ],
+  "blocker": "Fresh human-supplied login and email-change codes were unavailable; no authentication-code retrieval bypass was used.",
+  "cleanup": {
+    "poolDeleted": true,
+    "moduleResourcesDeleted": 17,
+    "consumerResourcesDeleted": 15,
+    "absenceVerified": true,
+    "abandoned": true
+  },
+  "tagCreated": false
+}

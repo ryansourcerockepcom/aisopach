@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "verifiedAt": "2026-10-28T00:42:15.160319+00:00",
+  "accountId": "486553676298",
+  "profile": "darice",
+  "region": "us-east-2",
+  "poolName": "shared-tools-temp",
+  "poolId": "us-east-2_Mx38HulKT",
+  "authTable": "shared-tools-temp-Auth-UserProfiles",
+  "exchangeCodeTable": "shared-tools-temp-Auth-ExchangeCodes",
+  "sourceSha256": "37cdae74393e559fab0d79d0b978ed00044dd6d8870fffc3d984e7f49756ab79",
+  "artifactSha256": {
+    "auth-api": "22GycK/TVURYFP6g9hVbicFkVQwdBmYeDZyLmfn8Sl8=",
+    "auth-triggers": "UYeBdbNmavUE80EeADkCRHLzipGFWkj+xhxcxlG5fs4=",
+    "origin-authorizer": "tKcwTBoQGZUz1RVuZ9+SyZ/UHHHkAXWp24ekNO6fAnc="
+  },
+  "nativeBinarySha256": {
+    "auth-api": "7e1b04b505c908ca4fe150ef7ddfd9accc66f55840decaaa0446872356a1593e",
+    "auth-triggers": "fcfdba4e0b5d4bb71bcd0346e476e4364e0f0d1ca009be1a099b55fd71df1119",
+    "origin-authorizer": "0e94a9aa0303e904fdbc6835444da4d30a9426ce5b1ce66e90a1cacfecb108bb"
+  },
+  "flows": {
+    "otpLogin": "passed",
+    "passkeyRegistration": "passed",
+    "passkeySignIn": "passed",
+    "clientSelection": "passed",
+    "emailChange": "passed"
+  },
+  "recordDiff": {
+    "passed": true,
+    "sourceFixtureCases": 28,
+    "liveRecordComparisons": 36,
+    "approvedShapeChanges": [
+      "PASSKEY sort-key hash",
+      "configured APP roles"
+    ],
+    "failureCount": 0,
+    "reportSha256": "620d97f8e2e26125749ed7de228ed45f744c0d28b45fff881d73572b84b9d7c0"
+  },
+  "method": {
+    "invocation": "IAM Lambda Invoke against the actual deployed provided.al2023 ARM64 handlers",
+    "authenticator": "Software ES256 WebAuthn authenticator with real signed registration/assertion data",
+    "emailProvider": "Mailgun",
+    "senderIdentity": "verification@auxilar.com",
+    "emailDelivery": "Human-supplied codes from the delivered login, current-address and new-address messages",
+    "cognitoBoundary": "Native user readback contains sub only; direct token-authorized email attribute mutation rejected",
+    "deploymentReadback": "Pool, four isolated tables, client/store and native artifact readback passed"
+  },
+  "limitations": [
+    "Virtual edge request/RP fixtures; public API Gateway/CDN/DNS was not deployed in this acceptance stack",
+    "Physical browser authenticator ceremony was not part of the live test",
+    "SES implementation has local SDK-input coverage; this stack selected Mailgun"
+  ],
+  "cleanup": "completed",
+  "portalSelection": {
+    "passed": true,
+    "poolId": "us-east-2_Mx38HulKT",
+    "sourceSha256": "37cdae74393e559fab0d79d0b978ed00044dd6d8870fffc3d984e7f49756ab79",
+    "requests": 9,
+    "sameAccessToken": true,
+    "selectionUnchanged": true,
+    "rolesRestored": true,
+    "scenarios": [
+      {
+        "appRole": "Admin",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          200,
+          200,
+          200
+        ]
+      },
+      {
+        "appRole": "Admin",
+        "clientRole": "Basic",
+        "appClientAppStatuses": [
+          200,
+          403,
+          200
+        ]
+      },
+      {
+        "appRole": "Basic",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          403,
+          200,
+          403
+        ]
+      }
+    ],
+    "method": "IAM Invoke of deployed tagged Rust API with real Cognito token and AVP"
+  },
+  "testedRuntimeCommit": "8040b9dba4df6f12e0794bf92a15aba922c991db",
+  "testedRuntimeTag": "authentication-v0.1.0",
+  "cleanupSummary": {
+    "poolDeleted": true,
+    "managedResourcesRemoved": 15,
+    "reusedMailgunSecretDeleted": false,
+    "publicHostingChanged": false
+  }
+}

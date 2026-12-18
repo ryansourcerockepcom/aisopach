@@ -1,0 +1,52 @@
+{
+  "release": "authentication-v0.1.5",
+  "testedSourceCommit": "8daf799104b1ddc1c5e4baae3a0b2c8f9abf6e52",
+  "sourceSha256": "cbca0ed8da58f0be665e53dfb180c9c47cb4ac0bd1d5a35a77a39aaa7923d6ac",
+  "localTests": {
+    "rustAws": 59,
+    "rustDefault": 52,
+    "python": 31,
+    "ui": 9,
+    "setup": 4,
+    "totalFullConfiguration": 103
+  },
+  "regressions": [
+    {
+      "fix": "brand-config",
+      "regressionFailsWithoutFix": true
+    },
+    {
+      "fix": "passkey-origin",
+      "regressionFailsWithoutFix": true
+    },
+    {
+      "fix": "selection-generation",
+      "regressionFailsWithoutFix": true
+    },
+    {
+      "fix": "consumer-live-guard",
+      "regressionFailsWithoutFix": true
+    },
+    {
+      "fix": "non-overlapping-brand-apexes",
+      "pythonRegressionFailsWithoutFix": true,
+      "rustRegressionFailsWithoutFix": true
+    },
+    {
+      "fix": "consumer-header-scope",
+      "regressionFailsWithoutFix": true
+    }
+  ],
+  "nativeBuild": {
+    "sourceSha256": "cbca0ed8da58f0be665e53dfb180c9c47cb4ac0bd1d5a35a77a39aaa7923d6ac",
+    "binaries": {
+      "auth-api": "4d2ccb096a640588d43ab7afee88020e291708387c97bf39d9bec9969714977d",
+      "auth-triggers": "71700a245f406613c369abff54f486f4b982d52435ac04e8785c6eada4c29e82",
+      "origin-authorizer": "5023fa72f76345219d9af4e6eac4587a0c1731af81392cee835bf124ba5a6567"
+    },
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "target": "aarch64-unknown-linux-gnu"
+  },
+  "liveAcceptance": "passed; reviewed live and authorized teardown verified",
+  "deploymentReady": true
+}

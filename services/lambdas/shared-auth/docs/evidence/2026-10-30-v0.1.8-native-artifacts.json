@@ -1,0 +1,22 @@
+{
+  "releaseTag": "authentication-v0.1.8",
+  "sourceSha256": "e5c04d41267b1f58249d45515a3c906c688a46ade0554e41d6b176bff75d9a56",
+  "target": "aarch64-unknown-linux-gnu",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "binaries": {
+    "auth-api": "17285fd664d9668a39cc18064fabf28a8c77c1e41fee8543263a98527e1f2ab0",
+    "auth-triggers": "343e2e134a094c7b17f33342e81d7ec962f2bb3b18a69a6ecadd124ab37c5e75",
+    "origin-authorizer": "5d095c622c05f1bee34c05d6287ddd956daddb46953aad24a5ee6be33dea2e35"
+  },
+  "bundleSha256": "eabff586c30a573eefc2949bf50740dfa9bcdfa671ea405553abc20120045420",
+  "localBundlePath": "Authentication/.deployment/releases/authentication-v0.1.8-native-arm64.tar.gz",
+  "contents": [
+    "Authentication/.deployment/build.json",
+    "Authentication/runtime/target/lambda/auth-api/bootstrap",
+    "Authentication/runtime/target/lambda/auth-triggers/bootstrap",
+    "Authentication/runtime/target/lambda/origin-authorizer/bootstrap"
+  ],
+  "configurationIncluded": false,
+  "recipientInputsIncluded": false,
+  "consumption": "Extract only these four private/artifact files into the exact released source checkout; deployment.artifacts.verify_build checks source/native hashes. Normal apply packages consumer configuration. No npm install or rebuild is required to consume these accepted artifacts."
+}

@@ -1,0 +1,232 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "verifiedAt": "2026-10-28T02:12:49.933622+00:00",
+  "profile": "darice",
+  "accountId": "486553676298",
+  "region": "us-east-2",
+  "poolName": "shared-tools-temp",
+  "poolId": "us-east-2_3SkTj0tWU",
+  "authTable": "shared-tools-temp-Auth-UserProfiles",
+  "exchangeCodeTable": "shared-tools-temp-Auth-ExchangeCodes",
+  "sourceSha256": "53a3a258c1f890f6e710eaeb45c00f3d2db97a4e9950ace3873d67da1527c050",
+  "testedSourceCommit": "cc1fc4b79c1661e5d10ec3b508dabede4455ef30",
+  "artifactSha256": {
+    "auth-api": "nnnsPCdb4BgzN9hXBvSsKmREv7XU0g5WkoMISq7mmoA=",
+    "auth-triggers": "UJbPnb6H87hqc6QuQvGnHZ1ghbeFrSRlhHB8t8iQC2E=",
+    "origin-authorizer": "sLgr61cL1v77SbiogpDp7PoJxo3HxL7ybP+Kp5HM1aA="
+  },
+  "nativeBinarySha256": {
+    "auth-api": "021f5ae2323b072f8b1ee5a209e6af13f5a1ca6763fd8a6a880ab5bfe40115aa",
+    "auth-triggers": "9a13aeaa5b78c56629318cf590d8e47a3f70681e62aaed20e374b75c63822893",
+    "origin-authorizer": "6f008839e1db0e78c6d8ea1b8988a4d11249e8761749ddc84c44cd586e7d5519"
+  },
+  "flows": {
+    "otpLogin": "passed",
+    "passkeyRegistration": "passed",
+    "passkeySignIn": "passed",
+    "clientSelection": "passed",
+    "emailChange": "passed"
+  },
+  "recordDiff": {
+    "passed": true,
+    "sourceFixtureCases": 33,
+    "liveRecordComparisons": 36,
+    "approvedShapeChanges": [
+      "PASSKEY sort-key hash",
+      "configured APP roles"
+    ],
+    "failureCount": 0,
+    "reportSha256": "0c4af32e2c77e5d6501a70adbd7fb10a057a9c715c81de0e9011f37d00f39b6f"
+  },
+  "portalSelection": {
+    "passed": true,
+    "poolId": "us-east-2_3SkTj0tWU",
+    "sourceSha256": "53a3a258c1f890f6e710eaeb45c00f3d2db97a4e9950ace3873d67da1527c050",
+    "requests": 10,
+    "appRoleUpdatePreservedGrant": true,
+    "sameAccessToken": true,
+    "selectionUnchanged": true,
+    "rolesRestored": true,
+    "scenarios": [
+      {
+        "appRole": "Admin",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          200,
+          200,
+          200
+        ]
+      },
+      {
+        "appRole": "Admin",
+        "clientRole": "Basic",
+        "appClientAppStatuses": [
+          200,
+          403,
+          200
+        ]
+      },
+      {
+        "appRole": "Basic",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          403,
+          200,
+          403
+        ]
+      }
+    ],
+    "method": "IAM Invoke of deployed Rust API with real Cognito token and AVP"
+  },
+  "v013": {
+    "adminCreationManifest": true,
+    "ambiguousNativeLoginRejected": true,
+    "auditFixtureComparisons": 10,
+    "clientAddsAndRoleChangesUseStream": true,
+    "clientDeleteAudit": true,
+    "contactCopiesUnchangedOnConflict": true,
+    "duplicateChangeRejected": true,
+    "duplicateCreateRejected": true,
+    "originalOwnerRetainedAlias": true,
+    "passed": true,
+    "pendingClaimReverted": true,
+    "poolId": "us-east-2_3SkTj0tWU",
+    "raceFixtureRestored": true,
+    "supportAuditActions": [
+      "USER_CREATE",
+      "PERMISSION_CHANGE",
+      "USER_DELETE"
+    ],
+    "supportReasonRequired": true
+  },
+  "stream": {
+    "passed": true,
+    "poolId": "us-east-2_3SkTj0tWU",
+    "sourceSha256": "53a3a258c1f890f6e710eaeb45c00f3d2db97a4e9950ace3873d67da1527c050",
+    "streamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T02:03:43.064",
+    "streamViewType": "NEW_AND_OLD_IMAGES",
+    "membershipEvents": 6,
+    "events": [
+      {
+        "eventName": "INSERT",
+        "oldRoles": null,
+        "newRoles": [
+          "Admin"
+        ]
+      },
+      {
+        "eventName": "MODIFY",
+        "oldRoles": [
+          "Admin"
+        ],
+        "newRoles": [
+          "Basic"
+        ]
+      },
+      {
+        "eventName": "REMOVE",
+        "oldRoles": [
+          "Basic"
+        ],
+        "newRoles": null
+      },
+      {
+        "eventName": "INSERT",
+        "oldRoles": null,
+        "newRoles": [
+          "Admin"
+        ]
+      },
+      {
+        "eventName": "MODIFY",
+        "oldRoles": [
+          "Admin"
+        ],
+        "newRoles": [
+          "Basic"
+        ]
+      },
+      {
+        "eventName": "REMOVE",
+        "oldRoles": [
+          "Basic"
+        ],
+        "newRoles": null
+      }
+    ],
+    "auditProcessorAttached": false,
+    "processorOwner": "consuming project",
+    "auditProcessor": {
+      "idField": "pk",
+      "nameFields": [
+        "email"
+      ],
+      "clientIdField": "clientId",
+      "skipSkPrefixes": [
+        "SELECTION#"
+      ]
+    }
+  },
+  "deploymentReadback": {
+    "passed": true,
+    "poolId": "us-east-2_3SkTj0tWU",
+    "nativeArtifacts": 3,
+    "tables": 4,
+    "accountId": "486553676298",
+    "region": "us-east-2",
+    "authStreamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T02:03:43.064",
+    "auditProcessor": {
+      "idField": "pk",
+      "nameFields": [
+        "email"
+      ],
+      "clientIdField": "clientId",
+      "skipSkPrefixes": [
+        "SELECTION#"
+      ]
+    }
+  },
+  "verificationEmail": {
+    "sourcePath": "services/infrastructure/ses-templates/otp-code.json",
+    "sourceCommit": "d19a2cbb51488750f871f0f7184a2f4016975fee",
+    "sourceSha256": "7b9c3ca8cbe8e65b22dd1885c80f265c89547dd5ef55f5ce3ec23e61dd3b6bfe"
+  },
+  "method": {
+    "invocation": "IAM Lambda Invoke of real provided.al2023 ARM64 handlers",
+    "authenticator": "Software ES256 WebAuthn authenticator with signed registration/assertions",
+    "emailProvider": "mailgun",
+    "senderIdentity": "verification@auxilar.com",
+    "emailDelivery": "Human-supplied codes from login, current-address and new-address emails",
+    "cognitoBoundary": "Opaque UUID with verified mutable email; native duplicate create rejected, owned change refused with alias retained, ambiguous login conflict and direct token mutation rejection"
+  },
+  "limitations": [
+    "IAM-invoked virtual edge/RP fixtures; public API/CDN/DNS hosting is live-unverified",
+    "Physical browser authenticator ceremony is unverified",
+    "SES has local SDK-input coverage; live delivery used Mailgun"
+  ],
+  "cleanup": "completed",
+  "cleanupSummary": {
+    "poolDeleted": true,
+    "managedResourcesRemoved": 15,
+    "absenceVerified": true,
+    "abandoned": false,
+    "reusedMailgunSecretDeleted": false,
+    "publicHostingChanged": false
+  },
+  "testCounts": {
+    "rustAws": 48,
+    "rustDefault": 45,
+    "python": 25,
+    "ui": 7,
+    "setup": 4,
+    "fullConfigurationTotal": 84
+  },
+  "recordComparisonTotal": 46,
+  "acceptedRace": "No lock rows. Simultaneous email changes remain possible; ambiguous native/PROFILE ownership returns login conflict. The native duplicate-email fixture returned HTTP 409 and both identities were restored.",
+  "priorTrial": {
+    "failedAcceptance": "2026-10-27-v0.1.3-failed-acceptance.json",
+    "teardown": "2026-10-27-v0.1.3-first-teardown.json",
+    "resolution": "Christian authorized Cognito and PROFILE ownership checks with pending rollback; no locks."
+  }
+}

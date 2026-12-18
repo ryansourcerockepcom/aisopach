@@ -1,0 +1,372 @@
+{
+  "schemaVersion": 1,
+  "candidate": "authentication-v0.1.8",
+  "testedSourceCommit": "c91ced157e68295d54fa4936dbab99b2733dfaa0",
+  "moduleSourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+  "poolId": "us-east-2_nfG0vrHnh",
+  "accountId": "600333647428",
+  "region": "us-east-2",
+  "observedAt": "2026-10-30T03:16:21.315292+00:00",
+  "executionOwnerThread": "01a183d6-7faf-7622-86d1-4eed8a6a31a0",
+  "consumerSourceCommit": "e2486f4da4f63dfe112cc89677668eb2d0664474",
+  "consumerScript": "scripts/verify-auth-candidate.py",
+  "consumerSavedEvidence": "target/shared-tools-authentication-candidate/acceptance.json",
+  "status": "scoped-membership-acceptance-passed",
+  "scopedApiAcceptance": {
+    "passed": true,
+    "caseCount": 41,
+    "cases": [
+      {
+        "name": "Exact account guard",
+        "passed": true
+      },
+      {
+        "name": "Applied approved candidate",
+        "passed": true
+      },
+      {
+        "name": "Cognito challenge session is ten minutes: 3ehvi0shm6kb5b1m1ntpli31hq",
+        "passed": true
+      },
+      {
+        "name": "Cognito challenge session is ten minutes: 40hj3jp0i8m45gdqndj88sbjgc",
+        "passed": true
+      },
+      {
+        "name": "Cognito challenge session is ten minutes: 5c0rh6oi93fu1aeu2phs3tct99",
+        "passed": true
+      },
+      {
+        "name": "Actor starts selected in Admin",
+        "passed": true
+      },
+      {
+        "name": "Validate actual Admin actor",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Existing authenticated contract: /auth/profile",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Existing authenticated contract: /auth/destinations",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Existing authenticated contract: /auth/passkey/list",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Business backend still accepts native Admin selection",
+        "passed": true,
+        "status": 200
+      },
+      {
+        "name": "Business backend refuses forged customer application",
+        "passed": true,
+        "status": 403
+      },
+      {
+        "name": "Auth stream retains old/new images",
+        "passed": true
+      },
+      {
+        "name": "Retained incident fixture is exact",
+        "passed": true
+      },
+      {
+        "name": "Role-only cannot create missing target admission",
+        "passed": true,
+        "status": 404,
+        "error": "Not found"
+      },
+      {
+        "name": "Rejected role-only operation changes no rows",
+        "passed": true
+      },
+      {
+        "name": "Explicit repair creates missing target admission",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Repair preserves every prior row",
+        "passed": true
+      },
+      {
+        "name": "Explicit target roster",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Missing target refused",
+        "passed": true,
+        "status": 400,
+        "error": "Invalid request"
+      },
+      {
+        "name": "Unmanaged Rep target refused",
+        "passed": true,
+        "status": 403,
+        "error": "Forbidden"
+      },
+      {
+        "name": "Cross-brand target refused",
+        "passed": true,
+        "status": 403,
+        "error": "Forbidden"
+      },
+      {
+        "name": "Unknown business organization refused",
+        "passed": true,
+        "status": 403,
+        "error": "Forbidden"
+      },
+      {
+        "name": "Target role catalog rejects staff role",
+        "passed": true,
+        "status": 400,
+        "error": "Invalid request"
+      },
+      {
+        "name": "Support reason required",
+        "passed": true,
+        "status": 400,
+        "error": "Invalid request"
+      },
+      {
+        "name": "Refusal cohort preserves repaired fixture",
+        "passed": true
+      },
+      {
+        "name": "Staff actor admits customer member",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Admission writes target APP and CLIENT only",
+        "passed": true
+      },
+      {
+        "name": "Staff changes target roles",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Role write preserves target admission and profile",
+        "passed": true
+      },
+      {
+        "name": "Staff updates target member name with support reason",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Name write preserves grants",
+        "passed": true
+      },
+      {
+        "name": "Restore synthetic name",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Scoped customer removal",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Removal preserves identity profile and APP admission",
+        "passed": true
+      },
+      {
+        "name": "Removal preserves Cognito identity",
+        "passed": true
+      },
+      {
+        "name": "Actor remains in Admin after all support operations",
+        "passed": true,
+        "status": 200,
+        "error": null
+      },
+      {
+        "name": "Actor selection and access unchanged",
+        "passed": true
+      },
+      {
+        "name": "Retained repaired fixture unchanged by other member operations",
+        "passed": true
+      },
+      {
+        "name": "Support audit records actor and target",
+        "passed": true
+      },
+      {
+        "name": "Native Auth stream captures controlled changes",
+        "passed": true,
+        "recordCount": 8
+      }
+    ]
+  },
+  "nativeStream": {
+    "recordCount": 8,
+    "records": [
+      {
+        "eventName": "INSERT",
+        "rowKind": "PROFILE",
+        "oldImagePresent": false,
+        "newImagePresent": true
+      },
+      {
+        "eventName": "INSERT",
+        "rowKind": "CLIENT",
+        "oldImagePresent": false,
+        "newImagePresent": true
+      },
+      {
+        "eventName": "INSERT",
+        "rowKind": "APP",
+        "oldImagePresent": false,
+        "newImagePresent": true
+      },
+      {
+        "eventName": "MODIFY",
+        "rowKind": "CLIENT",
+        "oldImagePresent": true,
+        "newImagePresent": true
+      },
+      {
+        "eventName": "MODIFY",
+        "rowKind": "PROFILE",
+        "oldImagePresent": true,
+        "newImagePresent": true
+      },
+      {
+        "eventName": "MODIFY",
+        "rowKind": "PROFILE",
+        "oldImagePresent": true,
+        "newImagePresent": true
+      },
+      {
+        "eventName": "REMOVE",
+        "rowKind": "CLIENT",
+        "oldImagePresent": true,
+        "newImagePresent": false
+      },
+      {
+        "eventName": "INSERT",
+        "rowKind": "APP",
+        "oldImagePresent": false,
+        "newImagePresent": true
+      }
+    ],
+    "scope": "Native DynamoDB Auth change-feed readback; not a claim of Shared Audit processor deployment"
+  },
+  "supportAudits": {
+    "count": 6,
+    "records": [
+      {
+        "action": "USER_DELETE",
+        "source": "admin-event",
+        "actorUsesStableSubject": true,
+        "actorApplicationId": "admin-portal",
+        "targetApplicationId": "customer-portal",
+        "repair": false
+      },
+      {
+        "action": "PROFILE_UPDATE",
+        "source": "admin-event",
+        "actorUsesStableSubject": true,
+        "actorApplicationId": "admin-portal",
+        "targetApplicationId": "customer-portal",
+        "repair": false
+      },
+      {
+        "action": "PROFILE_UPDATE",
+        "source": "admin-event",
+        "actorUsesStableSubject": true,
+        "actorApplicationId": "admin-portal",
+        "targetApplicationId": "customer-portal",
+        "repair": false
+      },
+      {
+        "action": "PERMISSION_CHANGE",
+        "source": "admin-event",
+        "actorUsesStableSubject": true,
+        "actorApplicationId": "admin-portal",
+        "targetApplicationId": "customer-portal",
+        "repair": false
+      },
+      {
+        "action": "USER_CREATE",
+        "source": "admin-event",
+        "actorUsesStableSubject": true,
+        "actorApplicationId": "admin-portal",
+        "targetApplicationId": "customer-portal",
+        "repair": false
+      },
+      {
+        "action": "USER_CREATE",
+        "source": "admin-event",
+        "actorUsesStableSubject": true,
+        "actorApplicationId": "admin-portal",
+        "targetApplicationId": "customer-portal",
+        "repair": true
+      }
+    ]
+  },
+  "build": {
+    "sourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "target": "aarch64-unknown-linux-gnu",
+    "binaryCount": 3
+  },
+  "candidateApproved": true,
+  "configurationSha256": "6c46fe7ea6432dbc55b2be29ec2c98360a25ac1d9628c0b8c5c904423edf539f",
+  "deploymentReady": false,
+  "liveAcceptance": false,
+  "pending": [
+    "Fresh/delayed/expired SES OTP browser acceptance",
+    "Candidate staff UI browser acceptance after publication",
+    "Review and versioned release decision"
+  ],
+  "browserBlocker": "Local browser use is disabled in Work settings; consumer already requested enablement",
+  "retainedState": {
+    "incidentFixture": "Missing customer admission repaired; original profile/client/wrong empty-role admin grant preserved",
+    "syntheticIdentity": "Retained without client membership after scoped removal"
+  },
+  "cloudOperationsBySharedTools": false,
+  "ssmOrRepTrustMigrated": false,
+  "consumerPublishedEvidence": {
+    "commit": "cbc281812f639c27337647346ffe3492c0e71c41",
+    "path": "docs/verification/authentication-candidate-live.json"
+  },
+  "portal": {
+    "typescriptAndProductionBuildPassed": true,
+    "staticReadbackPassed": true,
+    "hosts": [
+      "portal.connectedmind.me",
+      "portal.mhclear.com",
+      "portal.clearoncology.com"
+    ],
+    "fileCount": 233,
+    "browserUserManagementVerified": false
+  },
+  "candidateNativeBinaryHashesMatchSharedBuild": true,
+  "laterScopedBrowserEvidence": "2026-10-30-v0.1.8-cmp-browser.json"
+}

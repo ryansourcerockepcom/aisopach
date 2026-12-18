@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "decisions": {
+    "applicationAdmin": "ALLOW",
+    "clientBasic": "DENY",
+    "clientAdmin": "ALLOW"
+  },
+  "temporaryStoreRemoved": true,
+  "selectionPersistence": "Rust and TypeScript regression checks; same login/client selection is retained"
+}

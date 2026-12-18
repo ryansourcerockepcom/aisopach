@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "scope": "Reported CMP authentication defects and host-session regression; not full shared-module release acceptance",
+  "candidateCommit": "c91ced157e68295d54fa4936dbab99b2733dfaa0",
+  "moduleSourceSha256": "d0f38dbb25793951c543d5d734dce75f6963becbad98e51d9980d952b1fea9a6",
+  "poolId": "us-east-2_nfG0vrHnh",
+  "accountId": "600333647428",
+  "region": "us-east-2",
+  "consumerEvidenceCommit": "45f390184b17839188b770d8d4929db46fcda075",
+  "consumerEvidencePath": "docs/verification/authentication-candidate-live.json",
+  "executionOwnerThread": "01a183d6-7faf-7622-86d1-4eed8a6a31a0",
+  "recordedAt": "2026-10-30T14:50:20.397956+00:00",
+  "scopedCandidateFixAcceptance": true,
+  "apiCasesPassed": 41,
+  "browserAcceptance": {
+    "completed": true,
+    "connection": "Chrome extension connected on October 30; previous browser-control failure cleared",
+    "freshSesLogin": {
+      "passed": true,
+      "elapsedSeconds": 40,
+      "codeSource": "Gmail UI",
+      "destinationSelectionReached": true
+    },
+    "staffUserManagement": {
+      "rosterPassed": true,
+      "profileReasonRequired": true,
+      "profileSaveAndRestorePassed": true,
+      "syntheticAdmissionPassed": true,
+      "syntheticRoleUpdatePassed": true,
+      "scopedRemovalPassed": true,
+      "originalTwoMemberRosterRestored": true,
+      "actorStayedInAdmin": true
+    },
+    "pending": [],
+    "expiredChallenge": {
+      "passed": true,
+      "elapsedSeconds": 638,
+      "answerSource": "Actual delivered code retrieved through Gmail UI",
+      "visibleError": "The sign-in challenge is invalid or expired. Request a new code or start sign-in again.",
+      "httpStatusCaptured": false,
+      "note": "Response event buffer did not retain the HTTP response; the observed UI recovery message is the live evidence."
+    },
+    "resendAfterExpiry": {
+      "newChallengeShown": true,
+      "maskedHintRetained": true,
+      "cooldownShown": true
+    },
+    "delayedInitialAttempt": {
+      "backendAccepted": true,
+      "elapsedSeconds": 196,
+      "nativeLoginAuditTimestamp": "2026-10-30T14:05:26.369Z",
+      "portalStayedAuthenticated": false,
+      "cause": "Platform session wrapper retained previous login idle deadline",
+      "regressionFailedBeforeFix": true,
+      "focusedTestsPassedAfterFix": 5,
+      "sharedEngineChanged": false
+    },
+    "hostIdleFix": {
+      "commit": "5ff568a6",
+      "productionBuildPassed": true,
+      "threeBrandStaticReadbackPassed": true,
+      "regressionFailedBeforeFix": true,
+      "focusedChecksPassedAfterFix": 5,
+      "refreshDoesNotExtendIdleDeadline": true,
+      "sharedEngineChanged": false
+    },
+    "fixedHostRepeat": {
+      "freshLoginSeconds": 28,
+      "expiredCodeRejectedSeconds": 647,
+      "expiredChallengeRecoveryMessageVerified": true,
+      "resendRetainedMaskedHintAndCooldown": true,
+      "replacementAcceptedSeconds": 433,
+      "secondsAfterPriorLogout": 1093,
+      "priorIdleDeadlineSeconds": 900,
+      "destinationSelectionReached": true,
+      "remainedAuthenticatedAfterSessionCheck": true,
+      "codesRetrievedFrom": "Gmail UI",
+      "credentialsPersistedInEvidence": false
+    },
+    "scope": "OTP expiry/resend, staff member management, and Platform session lifecycle",
+    "recoveredSessionScopeSwitching": {
+      "clientBasicReadOnlyViewPassed": true,
+      "returnedToAdminPassed": true
+    }
+  },
+  "portal": {
+    "typescriptAndProductionBuildPassed": true,
+    "staticReadbackPassed": true,
+    "hosts": [
+      "portal.connectedmind.me",
+      "portal.mhclear.com",
+      "portal.clearoncology.com"
+    ],
+    "fileCount": 233,
+    "browserUserManagementVerified": true,
+    "publicBrandViewsVerified": [
+      "Connected Mind",
+      "MHClear",
+      "Clear Oncology"
+    ]
+  },
+  "otpAcceptance": "Verified through Chrome and Gmail: fresh login 28 seconds; delivered code rejected with challenge-recovery text at 647 seconds; replacement accepted at 433 seconds, 1093 seconds after prior logout, with stable portal session. HTTP status for the expired browser request was not captured.",
+  "hostDefect": {
+    "owner": "ConnectedMindPlatform",
+    "path": "apps/portal/src/shared-auth-session.ts",
+    "fixCommit": "5ff568a6f94c9fa2c02776b84c5ddbe8dd039cd0",
+    "sharedSdkAffected": false,
+    "fix": "Reset idle/token deadlines at login-end and new-attempt boundaries; keep current-login inactivity on refresh",
+    "regressionFailedBeforeFix": true,
+    "focusedChecksPassedAfterFix": 5
+  },
+  "manualOrExcludedVerification": [
+    "Physical passkey enrollment/sign-in not exercised in this Platform",
+    "Email-change two-inbox verification not exercised",
+    "Rep/Trust staff delegation disabled pending checked business-directory bindings and positive fixtures"
+  ],
+  "deploymentReady": false,
+  "fullFlowAcceptance": false,
+  "released": false,
+  "noAdditionalBackendSourceOrConfigurationChange": true,
+  "cloudOperationsBySharedTools": false,
+  "awsResourceDeletions": [],
+  "oldWorkspaceChanged": false
+}

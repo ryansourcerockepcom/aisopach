@@ -1,0 +1,201 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Delegated client membership configuration and transport",
+  "definitions": {
+    "ApplicationId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,39}$"
+    },
+    "DirectoryCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "equals"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)*$"
+        },
+        "equals": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    "ApplicationManagement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "managedClientApplications",
+        "clientDirectoryConditions"
+      ],
+      "properties": {
+        "managedClientApplications": {
+          "type": "array",
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/ApplicationId"
+          }
+        },
+        "clientDirectoryConditions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/DirectoryCondition"
+          }
+        }
+      }
+    },
+    "TargetRequest": {
+      "type": "object",
+      "required": [
+        "targetApplicationId"
+      ],
+      "properties": {
+        "targetApplicationId": {
+          "$ref": "#/definitions/ApplicationId"
+        }
+      }
+    },
+    "SupportAuthorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authorizationReason"
+      ],
+      "properties": {
+        "authorizationReason": {
+          "enum": [
+            "CLIENT_ADMIN_REQUEST",
+            "INITIAL_ACCOUNT_SETUP",
+            "ACCOUNT_RECOVERY",
+            "SECURITY_RESPONSE"
+          ]
+        },
+        "authorizedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      }
+    },
+    "GrantUser": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "email",
+        "firstName",
+        "lastName",
+        "roles",
+        "targetApplicationId",
+        "supportAuthorization"
+      ],
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "firstName": {
+          "type": "string"
+        },
+        "lastName": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "repairMissingAdmission": {
+          "type": "boolean"
+        },
+        "targetApplicationId": {
+          "$ref": "#/definitions/ApplicationId"
+        },
+        "supportAuthorization": {
+          "$ref": "#/definitions/SupportAuthorization"
+        }
+      }
+    },
+    "SetRoles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "roles",
+        "targetApplicationId",
+        "supportAuthorization"
+      ],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "maxItems": 50,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "targetApplicationId": {
+          "$ref": "#/definitions/ApplicationId"
+        },
+        "supportAuthorization": {
+          "$ref": "#/definitions/SupportAuthorization"
+        }
+      }
+    },
+    "RemoveMembership": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "targetApplicationId",
+        "supportAuthorization"
+      ],
+      "properties": {
+        "targetApplicationId": {
+          "$ref": "#/definitions/ApplicationId"
+        },
+        "supportAuthorization": {
+          "$ref": "#/definitions/SupportAuthorization"
+        }
+      }
+    },
+    "TargetNames": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "firstName",
+        "lastName",
+        "targetApplicationId",
+        "supportAuthorization"
+      ],
+      "properties": {
+        "firstName": {
+          "type": "string"
+        },
+        "lastName": {
+          "type": "string"
+        },
+        "targetApplicationId": {
+          "$ref": "#/definitions/ApplicationId"
+        },
+        "supportAuthorization": {
+          "$ref": "#/definitions/SupportAuthorization"
+        }
+      }
+    }
+  },
+  "description": "Support list query and every support mutation require an explicit targetApplicationId. Mutations retain supportAuthorization. Authorization uses the actor application; target catalog and strongly read consumer directory conditions constrain the destination. A CLIENT# ID has one shared role set; delegated targets must have mutually exclusive directory conditions. Ordinary client endpoints remain same-application and refuse targetApplicationId."
+}

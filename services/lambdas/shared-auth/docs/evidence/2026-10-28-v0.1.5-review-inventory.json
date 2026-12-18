@@ -1,0 +1,63 @@
+{
+  "release": "authentication-v0.1.5",
+  "reviewerGoRequired": true,
+  "teardownAuthorized": true,
+  "tagAuthorized": true,
+  "sourceCommit": "8daf799104b1ddc1c5e4baae3a0b2c8f9abf6e52",
+  "sourceSha256": "cbca0ed8da58f0be665e53dfb180c9c47cb4ac0bd1d5a35a77a39aaa7923d6ac",
+  "aws": {
+    "profile": "darice",
+    "accountId": "486553676298",
+    "region": "us-east-2"
+  },
+  "poolId": "us-east-2_dNoSGgXwA",
+  "tables": {
+    "directory": "shared-tools-temp-ClientDetail",
+    "audit": "shared-tools-temp-AuditLogs",
+    "auth": "shared-tools-temp-Auth-UserProfiles",
+    "exchangeCodes": "shared-tools-temp-Auth-ExchangeCodes"
+  },
+  "lambdas": {
+    "auth-api": "shared-tools-temp-auth-api",
+    "auth-triggers": "shared-tools-temp-auth-triggers",
+    "origin-authorizer": "shared-tools-temp-auth-origin"
+  },
+  "policyStores": {
+    "portal": "8VPcuhsK6TNpo7Z1sk7Cqj",
+    "client-app": "Y1yiSESincmzShJE8LpaED",
+    "portal-two": "LRMXgxFhWA1tV9sMaZe4v8"
+  },
+  "portalUrls": [
+    "https://one.test.auxilar.com",
+    "https://two.test.auxilar.com"
+  ],
+  "apiUrl": "https://auth.test.auxilar.com",
+  "consumerApply": true,
+  "consumerVerify": true,
+  "authenticatedAcceptance": "passed",
+  "reviewStatus": "approved-and-torn-down",
+  "stackRetained": false,
+  "authStreamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T13:51:41.654",
+  "evidence": "docs/evidence/2026-10-28-v0.1.5-acceptance.json",
+  "reviewerApproval": {
+    "approvedBy": "Christian relaying reviewer go",
+    "reviewCommit": "9186c52c2299b26ebcaa74c7d433ea7383dd8c93",
+    "reviewSection": "Review of authentication-v0.1.5 on the retained stack",
+    "recordedAt": "2026-10-28T14:45:25.507344+00:00",
+    "poolId": "us-east-2_dNoSGgXwA",
+    "sourceSha256": "cbca0ed8da58f0be665e53dfb180c9c47cb4ac0bd1d5a35a77a39aaa7923d6ac"
+  },
+  "preTeardownResourceReadback": {
+    "resourceReadback": true,
+    "liveFlowAcceptance": false,
+    "poolId": "us-east-2_dNoSGgXwA"
+  },
+  "resourceState": "absent-verified",
+  "cleanup": {
+    "poolDeleted": true,
+    "absenceVerified": true,
+    "abandoned": false,
+    "supportingResourcesDeleted": 32,
+    "evidence": "docs/evidence/2026-10-28-v0.1.5-teardown.json"
+  }
+}

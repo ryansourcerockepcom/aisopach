@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "verifiedAt": "2026-10-28T00:51:07.452552+00:00",
+  "profile": "darice",
+  "accountId": "486553676298",
+  "region": "us-east-2",
+  "poolName": "shared-tools-temp",
+  "poolId": "us-east-2_pGL6nHF42",
+  "authTable": "shared-tools-temp-Auth-UserProfiles",
+  "exchangeCodeTable": "shared-tools-temp-Auth-ExchangeCodes",
+  "sourceSha256": "461b974abd08d2c37b0de302620be0d7240acd801007d74e74c63017fdf0b552",
+  "testedSourceCommit": "e043f655da542507a1080155b229a68b159a0dc4",
+  "artifactSha256": {
+    "auth-api": "RqtpsTyRrsui4f3LVX3JkPywDTKy7apwFNu7TqF1S1k=",
+    "auth-triggers": "hiHRa4f8ZZuxROL7EKz5bexPki1jnv1A0G8an4GnPYs=",
+    "origin-authorizer": "GKrhSl8Mo2nW/uVtUWcbm1hGv6Shkw1GwCmELrlV56s="
+  },
+  "nativeBinarySha256": {
+    "auth-api": "dee092ec013cb1bc30ab7afe9054d6e2d94195f0e0fd24ffb0953a3e77e4a331",
+    "auth-triggers": "8e089af2dda1751e95409d0ef581841d1f13b12f18f6bbb061383ae2edd89841",
+    "origin-authorizer": "0e94a9aa0303e904fdbc6835444da4d30a9426ce5b1ce66e90a1cacfecb108bb"
+  },
+  "flows": {
+    "otpLogin": "passed",
+    "passkeyRegistration": "passed",
+    "passkeySignIn": "passed",
+    "clientSelection": "passed",
+    "emailChange": "passed"
+  },
+  "recordDiff": {
+    "passed": true,
+    "sourceFixtureCases": 28,
+    "liveRecordComparisons": 36,
+    "approvedShapeChanges": [
+      "PASSKEY sort-key hash",
+      "configured APP roles"
+    ],
+    "failureCount": 0,
+    "reportSha256": "0ebeeee604949eb723d08551f2a41f46b57f2f10f096acbe81ba41ea9ac987dc"
+  },
+  "portalSelection": {
+    "passed": true,
+    "poolId": "us-east-2_pGL6nHF42",
+    "sourceSha256": "461b974abd08d2c37b0de302620be0d7240acd801007d74e74c63017fdf0b552",
+    "requests": 9,
+    "sameAccessToken": true,
+    "selectionUnchanged": true,
+    "rolesRestored": true,
+    "scenarios": [
+      {
+        "appRole": "Admin",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          200,
+          200,
+          200
+        ]
+      },
+      {
+        "appRole": "Admin",
+        "clientRole": "Basic",
+        "appClientAppStatuses": [
+          200,
+          403,
+          200
+        ]
+      },
+      {
+        "appRole": "Basic",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          403,
+          200,
+          403
+        ]
+      }
+    ],
+    "method": "IAM Invoke of deployed Rust API with real Cognito token and AVP"
+  },
+  "deploymentReadback": {
+    "passed": true,
+    "poolId": "us-east-2_pGL6nHF42",
+    "nativeArtifacts": 3,
+    "tables": 4,
+    "accountId": "486553676298",
+    "region": "us-east-2"
+  },
+  "verificationEmail": {
+    "sourcePath": "services/infrastructure/ses-templates/otp-code.json",
+    "sourceCommit": "d19a2cbb51488750f871f0f7184a2f4016975fee",
+    "sourceSha256": "7b9c3ca8cbe8e65b22dd1885c80f265c89547dd5ef55f5ce3ec23e61dd3b6bfe",
+    "humanAppearanceReview": "Christian confirmed the delivered email looks great"
+  },
+  "method": {
+    "invocation": "IAM Lambda Invoke of real provided.al2023 ARM64 handlers",
+    "authenticator": "Software ES256 WebAuthn authenticator with signed registration/assertions",
+    "emailProvider": "mailgun",
+    "senderIdentity": "verification@auxilar.com",
+    "emailDelivery": "Human-supplied codes from login, current-address and new-address emails",
+    "cognitoBoundary": "Native user contains sub only; token-authorized email attribute mutation rejected"
+  },
+  "limitations": [
+    "IAM-invoked virtual edge/RP fixtures; public API/CDN/DNS hosting is live-unverified",
+    "Physical browser authenticator ceremony is unverified",
+    "SES has local SDK-input coverage; live delivery used Mailgun"
+  ],
+  "cleanup": "completed",
+  "cleanupSummary": {
+    "poolDeleted": true,
+    "managedResourcesRemoved": 15,
+    "reusedMailgunSecretDeleted": false,
+    "publicHostingChanged": false
+  }
+}

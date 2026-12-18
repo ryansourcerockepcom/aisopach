@@ -1,0 +1,72 @@
+{
+  "poolDeleted": true,
+  "poolId": "us-east-2_wDvMFKH4V",
+  "deleted": [
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "function",
+      "resource": "arn:aws:lambda:us-east-2:486553676298:function:shared-tools-temp-auth-origin"
+    },
+    {
+      "kind": "role",
+      "resource": "shared-tools-temp-origin-authorizer"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-UserProfiles"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-Auth-ExchangeCodes"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-ClientDetail"
+    },
+    {
+      "kind": "table",
+      "resource": "shared-tools-temp-AuditLogs"
+    },
+    {
+      "kind": "store",
+      "resource": "XRFqD7eb3fZS2LAVrrfFs6"
+    },
+    {
+      "kind": "secret",
+      "resource": "arn:aws:secretsmanager:us-east-2:486553676298:secret:shared-tools-temp-auth-origin-BZNiYB"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-api"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-triggers"
+    },
+    {
+      "kind": "log",
+      "resource": "/aws/lambda/shared-tools-temp-auth-origin"
+    }
+  ],
+  "abandoned": false,
+  "reusedMailgunSecretDeleted": false,
+  "recovery": "Disposable Cognito users and test records are intentionally removed; no restoration is claimed.",
+  "absenceVerified": true,
+  "verifiedAt": "2026-10-28T01:16:42.208571+00:00",
+  "verificationMethod": "Scoped cleanup completed Cognito/function/role/store/secret/log absence reads and DynamoDB table-not-exists waiters"
+}

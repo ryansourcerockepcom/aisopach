@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# 6. The HTTP API in front of ais-api: CORS for the app's origin only, a JWT authorizer on the shared sign-in's pool,
+# the signed-in routes behind it and the Stripe webhook open (checked by its signature in the function).
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+init "$@"
+
+step "API $API_NAME"
+api_id=$(aws apigatewayv2 get-apis --region "$REGION" --query "Items[?Name=='$API_NAME'].ApiId | [0]" --output text)
+if [[ $api_id == None || -z $api_id ]]; then
+  change "create $API_NAME (HTTP, CORS https://$APP_DOMAIN)" aws apigatewayv2 create-api --region "$REGION" \
+    --name "$API_NAME" --protocol-type HTTP --disable-execute-api-endpoint false \
+    --cors-configuration "AllowOrigins=https://$APP_DOMAIN,AllowMethods=GET,POST,AllowHeaders=authorization,content-type,MaxAge=3000" \
+    --tags "$TAG_KEY=$TAG_VALUE"
+  (( PLAN )) && { echo "   (the rest needs the API's id; run again after --apply)"; exit 0; }
+  api_id=$(aws apigatewayv2 get-apis --region "$REGION" --query "Items[?Name=='$API_NAME'].ApiId | [0]" --output text)
+else
+  ok "id $api_id"
+fi
+
+fn_arn="arn:aws:lambda:$REGION:$ACCOUNT_ID:function:$FUNCTION_API"
+step "integration"
+integ=$(aws apigatewayv2 get-integrations --region "$REGION" --api-id "$api_id" \
+  --query "Items[?IntegrationUri=='$fn_arn'].IntegrationId | [0]" --output text)
+if [[ $integ == None || -z $integ ]]; then
+  change "integrate $FUNCTION_API (payload 2.0)" aws apigatewayv2 create-integration --region "$REGION" \
+    --api-id "$api_id" --integration-type AWS_PROXY --integration-uri "$fn_arn" --payload-format-version 2.0
+  integ=$(aws apigatewayv2 get-integrations --region "$REGION" --api-id "$api_id" \
+    --query "Items[?IntegrationUri=='$fn_arn'].IntegrationId | [0]" --output text 2>/dev/null || true)
+else ok "$integ"; fi
+
+step "permission for API Gateway to call $FUNCTION_API"
+lambda_policy=$(aws lambda get-policy --region "$REGION" --function-name "$FUNCTION_API" --query Policy --output text 2>/dev/null || true)
+if [[ $lambda_policy == *ais-api-invoke* ]]; then ok "present"; else
+  change "allow $api_id to invoke" aws lambda add-permission --region "$REGION" --function-name "$FUNCTION_API" \
+    --statement-id ais-api-invoke --action lambda:InvokeFunction --principal apigateway.amazonaws.com \
+    --source-arn "arn:aws:execute-api:$REGION:$ACCOUNT_ID:$api_id/*/*"
+fi
+
+ensure_route() {
+  local key=$1 auth=${2:-}
+  local have
+  have=$(aws apigatewayv2 get-routes --region "$REGION" --api-id "$api_id" \
+    --query "Items[?RouteKey=='$key'].RouteId | [0]" --output text)
+  if [[ $have != None && -n $have ]]; then ok "route $key"; return; fi
+  if [[ -n $auth ]]; then
+    change "route $key (JWT)" aws apigatewayv2 create-route --region "$REGION" --api-id "$api_id" \
+      --route-key "$key" --target "integrations/$integ" --authorization-type JWT --authorizer-id "$auth"
+  else
+    change "route $key (open: Stripe signs it)" aws apigatewayv2 create-route --region "$REGION" --api-id "$api_id" \
+      --route-key "$key" --target "integrations/$integ"
+  fi
+}
+
+ensure_route "POST /v1/billing/webhook"
+
+step "JWT authorizer on the shared sign-in"
+# Unless names.env pins them, the issuer and audience are the sign-in pool and client 07-auth-stack.sh made.
+if [[ -z $AUTH_ISSUER ]]; then
+  pool=$(read_or_empty aws cognito-idp list-user-pools --region "$REGION" --max-results 60 \
+    --query "UserPools[?Name=='$AUTH_POOL'].Id" --output text)
+  [[ -n $pool ]] && AUTH_ISSUER="https://cognito-idp.$REGION.amazonaws.com/$pool"
+fi
+if [[ -z $AUTH_AUDIENCE && -n ${pool:-} ]]; then
+  AUTH_AUDIENCE=$(read_or_empty aws cognito-idp list-user-pool-clients --region "$REGION" --user-pool-id "$pool" \
+    --max-results 60 --query "UserPoolClients[?ClientName=='$AUTH_CLIENT'].ClientId" --output text)
+fi
+if [[ -z $AUTH_ISSUER || -z $AUTH_AUDIENCE ]]; then
+  echo "   stop: no $AUTH_POOL or $AUTH_CLIENT yet. Run 07-auth-stack.sh first."
+  exit 0
+fi
+auth=$(aws apigatewayv2 get-authorizers --region "$REGION" --api-id "$api_id" \
+  --query "Items[?Name=='ais-jwt'].AuthorizerId | [0]" --output text)
+if [[ $auth == None || -z $auth ]]; then
+  change "create authorizer ais-jwt ($AUTH_ISSUER)" aws apigatewayv2 create-authorizer --region "$REGION" \
+    --api-id "$api_id" --name ais-jwt --authorizer-type JWT --identity-source "\$request.header.Authorization" \
+    --jwt-configuration "Audience=$AUTH_AUDIENCE,Issuer=$AUTH_ISSUER"
+  auth=$(aws apigatewayv2 get-authorizers --region "$REGION" --api-id "$api_id" \
+    --query "Items[?Name=='ais-jwt'].AuthorizerId | [0]" --output text 2>/dev/null || true)
+else ok "ais-jwt $auth"; fi
+
+for key in "GET /v1/me" "POST /v1/uploads" "POST /v1/intake" "POST /v1/billing/checkout" \
+    "POST /v1/assist/map" "POST /v1/assist/extract" "GET /v1/assist/jobs/{id}"; do
+  ensure_route "$key" "$auth"
+done
+
+step "stage \$default"
+if [[ $(aws apigatewayv2 get-stages --region "$REGION" --api-id "$api_id" \
+        --query "length(Items[?StageName=='\$default'])" --output text) == 1 ]]; then ok "present"; else
+  change "create \$default, auto-deploy, throttled" aws apigatewayv2 create-stage --region "$REGION" \
+    --api-id "$api_id" --stage-name "\$default" --auto-deploy \
+    --default-route-settings ThrottlingBurstLimit=50,ThrottlingRateLimit=20
+fi

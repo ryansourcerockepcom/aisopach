@@ -1,0 +1,53 @@
+version: 0.2
+
+# ais-build-Lambdas (AWS CodeBuild, arm64 Amazon Linux 2023), as Fifth Meridian builds: natively on the Lambda's own
+# OS and architecture, no cross-compiler. Every check must pass or nothing is packaged. Output: out/<function>/bootstrap.zip.
+# Not created yet: the CodeBuild project is named with the rest in deploy/names.env.
+
+env:
+  variables:
+    CARGO_TERM_COLOR: "never"
+    CARGO_INCREMENTAL: "0"
+    CARGO_PROFILE_DEV_DEBUG: "0"
+
+phases:
+  install:
+    commands:
+      - command -v zip || dnf install -y zip
+      # The shared Authentication module vendors OpenSSL; its Configure needs these.
+      - dnf install -y --setopt=strict=0 perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-lib make gcc
+      - CHANNEL=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' services/lambdas/rust-toolchain.toml)
+      - test -n "$CHANNEL"
+      - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+      - export PATH="$HOME/.cargo/bin:$PATH"
+      - rustup toolchain install "$CHANNEL" --profile minimal --component rustfmt,clippy
+
+  build:
+    commands:
+      - export PATH="$HOME/.cargo/bin:$PATH"
+      - cd "$CODEBUILD_SRC_DIR/services/lambdas"
+      - cargo fmt --all --check
+      - cargo clippy --workspace --exclude authentication-core --all-targets --locked -- -D warnings
+      - cargo test --workspace --exclude authentication-core --locked
+      - cargo clippy -p authentication-core --all-targets --all-features --locked -- -D warnings
+      - cargo test -p authentication-core --all-features --locked
+      - cargo build --release --locked -p api --bin ais-api --bin ais-assist
+      - cargo build --release --locked -p authentication-core --features lambda --bins
+      - |
+        set -e
+        pack() { mkdir -p "$CODEBUILD_SRC_DIR/out/$2"; cp "target/release/$1" bootstrap; zip -q -j "$CODEBUILD_SRC_DIR/out/$2/bootstrap.zip" bootstrap; rm bootstrap; }
+        pack ais-api ais-api
+        pack ais-assist ais-assist
+        pack auth-api ais-auth-Api
+        pack auth-triggers ais-auth-Triggers
+        pack origin-authorizer ais-auth-OriginAuthorizer
+
+artifacts:
+  base-directory: out
+  files:
+    - "**/*"
+
+cache:
+  paths:
+    - "/root/.cargo/registry/**/*"
+    - "services/lambdas/target/**/*"

@@ -1,0 +1,518 @@
+{
+  "schemaVersion": 1,
+  "passed": true,
+  "verifiedAt": "2026-10-28T21:32:06.854843+00:00",
+  "profile": "darice",
+  "accountId": "486553676298",
+  "region": "us-east-2",
+  "poolName": "shared-tools-temp",
+  "poolId": "us-east-2_qrwg6eY8t",
+  "authTable": "shared-tools-temp-Auth-UserProfiles",
+  "exchangeCodeTable": "shared-tools-temp-Auth-ExchangeCodes",
+  "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+  "testedSourceCommit": "d6cc1f7c08d1a19072aa3635970e7a836884762f",
+  "artifactSha256": {
+    "auth-api": "2zufxTQvc45FJOy6EamYEc8pCO5vEQUtAdItPcdhxTY=",
+    "auth-triggers": "SP3QEnJZm8UStkeHB4m4zfoYtdsqmWBncNQZMs5jFqQ=",
+    "origin-authorizer": "yyOpwSYQlWKhzOnINN0YI6/TP6S+Rw2ZR8xFhmQRxB0="
+  },
+  "nativeBinarySha256": {
+    "auth-api": "11118ccdd75211726cff76a832abe0f2129cf1e3d3d42db36e8e5a7eba12ce7d",
+    "auth-triggers": "2c80711990f3a5fd816fb6d4abe2fc32c79f1d28a7f6b101bb253b0762ce8404",
+    "origin-authorizer": "b124238125aaf81b80df2d79e25636830f97fe2188b5e7e089f950c2d4f9e344"
+  },
+  "flows": {
+    "otpLogin": "passed",
+    "passkeyRegistration": "passed",
+    "passkeySignIn": "passed",
+    "clientSelection": "passed",
+    "emailChange": "passed"
+  },
+  "recordDiff": {
+    "passed": true,
+    "sourceFixtureCases": 33,
+    "liveRecordComparisons": 52,
+    "approvedShapeChanges": [
+      "PASSKEY sort-key hash",
+      "configured APP roles",
+      "selected application and fresh switch ID on SELECTION row"
+    ],
+    "failureCount": 0,
+    "reportSha256": "46ed4e7eca3ccadd0de2d7f4ef93ec713dad69962622da32dd15b1174c1cee7c"
+  },
+  "portalSelection": {
+    "passed": true,
+    "poolId": "us-east-2_qrwg6eY8t",
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "requests": 10,
+    "appRoleUpdatePreservedGrant": true,
+    "sameAccessToken": true,
+    "selectionUnchanged": true,
+    "rolesRestored": true,
+    "scenarios": [
+      {
+        "appRole": "Admin",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          200,
+          200,
+          200
+        ]
+      },
+      {
+        "appRole": "Admin",
+        "clientRole": "Basic",
+        "appClientAppStatuses": [
+          200,
+          403,
+          200
+        ]
+      },
+      {
+        "appRole": "Basic",
+        "clientRole": "Admin",
+        "appClientAppStatuses": [
+          403,
+          200,
+          403
+        ]
+      }
+    ],
+    "method": "Public CloudFront/API Gateway with real Cognito token and AVP"
+  },
+  "v013": {
+    "adminCreationManifest": true,
+    "ambiguousNativeLoginRejected": true,
+    "auditFixtureComparisons": 10,
+    "clientAddsAndRoleChangesUseStream": true,
+    "clientDeleteAudit": true,
+    "contactCopiesUnchangedOnConflict": true,
+    "duplicateChangeRejected": true,
+    "duplicateCreateRejected": true,
+    "observedAppGrantConditionExercised": true,
+    "originalOwnerRetainedAlias": true,
+    "passed": true,
+    "pendingClaimReverted": true,
+    "poolId": "us-east-2_qrwg6eY8t",
+    "raceFixtureRestored": true,
+    "supportAuditActions": [
+      "USER_CREATE",
+      "PERMISSION_CHANGE",
+      "USER_DELETE"
+    ],
+    "supportReasonRequired": true
+  },
+  "v014": {
+    "passed": true,
+    "consumerApply": true,
+    "consumerVerify": true,
+    "switches": {
+      "applicationSwitch": true,
+      "companySwitch": true,
+      "crossVendorSelectionRefused": true,
+      "differentApplicationPolicyStores": true,
+      "earlierApplicationTokenRefused": true,
+      "earlierCompanyTokenRefused": true,
+      "independentApplicationRoles": true,
+      "method": "Public CloudFront/API Gateway with real Cognito and AVP",
+      "passed": true,
+      "poolId": "us-east-2_qrwg6eY8t",
+      "selectionRestored": true,
+      "sharedCognitoClient": true
+    },
+    "brands": {
+      "brands": 2,
+      "crossBrandCompanyRefused": true,
+      "crossBrandPasskeyRefused": true,
+      "crossBrandTokenRefused": true,
+      "firstSender": "verification@auxilar.com",
+      "freshBrandSignIn": true,
+      "passed": true,
+      "poolId": "us-east-2_qrwg6eY8t",
+      "secondSender": "verification+shared-tools-temp@auxilar.com",
+      "unknownOriginRefused": true,
+      "vendorClaimsVerified": true
+    },
+    "senders": {
+      "passed": true,
+      "poolId": "us-east-2_qrwg6eY8t",
+      "method": "Mailgun delivered-event From headers correlated to the current login phase timestamps; bodies and codes omitted",
+      "emails": [
+        {
+          "brand": "Temporary Brand One",
+          "from": "verification@auxilar.com",
+          "event": "delivered",
+          "timestamp": 1793222529.318052,
+          "messageId": "20261028212208.875855eff3244518@auxilar.com",
+          "phase": "login-start"
+        },
+        {
+          "brand": "Temporary Brand Two",
+          "from": "verification+shared-tools-temp@auxilar.com",
+          "event": "delivered",
+          "timestamp": 1793222946.0315442,
+          "messageId": "20261028212905.30110a28939ec42f@auxilar.com",
+          "phase": "brand-two-start"
+        }
+      ]
+    }
+  },
+  "v015": {
+    "passed": true,
+    "brandConfiguration": {
+      "passed": true,
+      "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+      "checks": [
+        {
+          "sharedField": "vendor",
+          "refused": true,
+          "exitCode": 1
+        },
+        {
+          "sharedField": "rpId",
+          "refused": true,
+          "exitCode": 1
+        },
+        {
+          "sharedField": "senderIdentity",
+          "refused": true,
+          "exitCode": 1
+        },
+        {
+          "overlappingApexes": true,
+          "reversedOrder": false,
+          "refused": true,
+          "exitCode": 1
+        },
+        {
+          "overlappingApexes": true,
+          "reversedOrder": true,
+          "refused": true,
+          "exitCode": 1
+        }
+      ],
+      "awsMutations": false,
+      "method": "Consumer deploy.py validate CLI"
+    },
+    "subdomainPasskey": {
+      "cognitoSignIn": true,
+      "method": "Signed software WebAuthn through public HTTPS with the unlisted Origin",
+      "origin": "https://unlisted.one.test.auxilar.com",
+      "originNotConfigured": true,
+      "outsideApexRefused": true,
+      "passed": true,
+      "poolId": "us-east-2_qrwg6eY8t",
+      "registration": true,
+      "rpId": "one.test.auxilar.com"
+    },
+    "selection": {
+      "consumerCurrentTokenAccepted": true,
+      "consumerEarlierTokenRefused": true,
+      "consumerMissingHeaderRefused": true,
+      "consumerWrongApplicationRefused": true,
+      "freshSwitchIds": true,
+      "method": "Authenticated POST /auth/validate-selection through public HTTPS",
+      "originalATokenRefusedAfterReturn": true,
+      "passed": true,
+      "poolId": "us-east-2_qrwg6eY8t",
+      "roundTrip": "A\u2192B\u2192A"
+    }
+  },
+  "clientDirectory": {
+    "passed": true,
+    "poolId": "us-east-2_qrwg6eY8t",
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "tableName": "shared-tools-temp-Platform-Client",
+    "mapping": {
+      "partitionKeyAttribute": "pk",
+      "partitionKeyValueTemplate": "CLIENT#{id}",
+      "sortKeyAttribute": "sk",
+      "sortKeyValue": "ACCOUNT#PROFILE",
+      "displayNamePath": "data.displayName",
+      "tableName": "shared-tools-temp-Platform-Client"
+    },
+    "physicalKeySchema": [
+      {
+        "AttributeName": "pk",
+        "KeyType": "HASH"
+      },
+      {
+        "AttributeName": "sk",
+        "KeyType": "RANGE"
+      }
+    ],
+    "endpoint": "/auth/destinations",
+    "clients": [
+      {
+        "clientId": "acceptance-client",
+        "clientName": "Shared Tools acceptance fixture"
+      }
+    ],
+    "getItemOnly": true,
+    "consumerOwned": true,
+    "method": "Public destination endpoint plus physical DynamoDB profile and IAM role readback"
+  },
+  "stream": {
+    "selectionEvents": [
+      {
+        "eventName": "INSERT",
+        "previousSwitchId": null,
+        "nextSwitchId": "c62bdd99-ee06-44f5-9841-25823f62db50",
+        "previousApplication": null,
+        "nextApplication": "portal",
+        "previousCompany": null,
+        "nextCompany": "acceptance-client"
+      },
+      {
+        "eventName": "MODIFY",
+        "previousSwitchId": "c62bdd99-ee06-44f5-9841-25823f62db50",
+        "nextSwitchId": "19c325ac-4b8f-4868-ba35-dac401eff229",
+        "previousApplication": "portal",
+        "nextApplication": "client-app",
+        "previousCompany": "acceptance-client",
+        "nextCompany": "acceptance-client"
+      },
+      {
+        "eventName": "MODIFY",
+        "previousSwitchId": "19c325ac-4b8f-4868-ba35-dac401eff229",
+        "nextSwitchId": "fd6c432a-0077-4ef1-87b5-d4421d15943b",
+        "previousApplication": "client-app",
+        "nextApplication": "client-app",
+        "previousCompany": "acceptance-client",
+        "nextCompany": "acceptance-other"
+      },
+      {
+        "eventName": "MODIFY",
+        "previousSwitchId": "fd6c432a-0077-4ef1-87b5-d4421d15943b",
+        "nextSwitchId": "c1ddd736-26f8-4ef5-8db3-b0bf656ecebd",
+        "previousApplication": "client-app",
+        "nextApplication": "portal",
+        "previousCompany": "acceptance-other",
+        "nextCompany": "acceptance-client"
+      }
+    ],
+    "selectionSwitches": 3,
+    "applicationSwitchStreamCaptured": true,
+    "companySwitchStreamCaptured": true,
+    "passed": true,
+    "poolId": "us-east-2_qrwg6eY8t",
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "streamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T21:16:17.695",
+    "streamViewType": "NEW_AND_OLD_IMAGES",
+    "membershipEvents": 6,
+    "events": [
+      {
+        "eventName": "INSERT",
+        "oldRoles": null,
+        "newRoles": [
+          "Admin"
+        ]
+      },
+      {
+        "eventName": "MODIFY",
+        "oldRoles": [
+          "Admin"
+        ],
+        "newRoles": [
+          "Basic"
+        ]
+      },
+      {
+        "eventName": "REMOVE",
+        "oldRoles": [
+          "Basic"
+        ],
+        "newRoles": null
+      },
+      {
+        "eventName": "INSERT",
+        "oldRoles": null,
+        "newRoles": [
+          "Admin"
+        ]
+      },
+      {
+        "eventName": "MODIFY",
+        "oldRoles": [
+          "Admin"
+        ],
+        "newRoles": [
+          "Basic"
+        ]
+      },
+      {
+        "eventName": "REMOVE",
+        "oldRoles": [
+          "Basic"
+        ],
+        "newRoles": null
+      }
+    ],
+    "auditProcessorAttached": false,
+    "processorOwner": "consuming project",
+    "auditProcessor": {
+      "idField": "pk",
+      "nameFields": [
+        "email"
+      ],
+      "clientIdField": "clientId",
+      "skipSkPrefixes": [
+        "SELECTION#"
+      ]
+    }
+  },
+  "deploymentReadback": {
+    "passed": true,
+    "poolId": "us-east-2_qrwg6eY8t",
+    "nativeArtifacts": 3,
+    "tables": 4,
+    "accountId": "486553676298",
+    "region": "us-east-2",
+    "authStreamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T21:16:17.695",
+    "consumerApply": true,
+    "consumerVerify": true
+  },
+  "verificationEmail": {
+    "sourcePath": "services/infrastructure/ses-templates/otp-code.json",
+    "sourceCommit": "d19a2cbb51488750f871f0f7184a2f4016975fee",
+    "sourceSha256": "7b9c3ca8cbe8e65b22dd1885c80f265c89547dd5ef55f5ce3ec23e61dd3b6bfe"
+  },
+  "method": {
+    "invocation": "Public HTTPS through the consumer CloudFront distribution and API Gateway into provided.al2023 ARM64 handlers",
+    "authenticator": "Software ES256 WebAuthn authenticator with signed registration/assertions",
+    "emailProvider": "mailgun",
+    "senderIdentities": [
+      "verification+shared-tools-temp@auxilar.com",
+      "verification@auxilar.com"
+    ],
+    "emailDelivery": "Human-supplied codes from login, current-address and new-address emails",
+    "cognitoBoundary": "Opaque UUID with verified mutable email; native duplicate create rejected, owned change refused with alias retained, ambiguous login conflict and direct token mutation rejection"
+  },
+  "limitations": [
+    "Physical browser authenticator ceremony is unverified",
+    "SES has local SDK-input coverage; live delivery used Mailgun"
+  ],
+  "cleanup": {
+    "poolDeleted": true,
+    "directoryTableDeleted": "shared-tools-temp-Platform-Client",
+    "absenceVerified": true,
+    "abandoned": false,
+    "supportingResourcesDeleted": 32,
+    "evidence": "docs/evidence/2026-10-28-v0.1.7-teardown.json"
+  },
+  "release": "authentication-v0.1.7",
+  "localTests": {
+    "rustAws": 62,
+    "rustDefault": 55,
+    "python": 34,
+    "ui": 9,
+    "setup": 6,
+    "totalFullConfiguration": 111
+  },
+  "recordComparisonTotal": 62,
+  "trackedPublicHttpsRequests": 64,
+  "consumerPortal": {
+    "passed": true,
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "portalOrigins": [
+      "https://one.test.auxilar.com",
+      "https://one.test.auxilar.com",
+      "https://two.test.auxilar.com"
+    ],
+    "publicApiOrigin": "https://auth.test.auxilar.com"
+  },
+  "reviewInventory": {
+    "release": "authentication-v0.1.7",
+    "reviewerGoRequired": true,
+    "teardownAuthorized": true,
+    "tagAuthorized": true,
+    "pushAuthorized": true,
+    "sourceCommit": "d6cc1f7c08d1a19072aa3635970e7a836884762f",
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "aws": {
+      "profile": "darice",
+      "accountId": "486553676298",
+      "region": "us-east-2"
+    },
+    "poolId": "us-east-2_qrwg6eY8t",
+    "tables": {
+      "directory": "shared-tools-temp-Platform-Client",
+      "audit": "shared-tools-temp-AuditLogs",
+      "auth": "shared-tools-temp-Auth-UserProfiles",
+      "exchangeCodes": "shared-tools-temp-Auth-ExchangeCodes"
+    },
+    "clientDirectory": {
+      "partitionKeyAttribute": "pk",
+      "partitionKeyValueTemplate": "CLIENT#{id}",
+      "sortKeyAttribute": "sk",
+      "sortKeyValue": "ACCOUNT#PROFILE",
+      "displayNamePath": "data.displayName",
+      "tableName": "shared-tools-temp-Platform-Client"
+    },
+    "lambdas": {
+      "auth-api": "shared-tools-temp-auth-api",
+      "auth-triggers": "shared-tools-temp-auth-triggers",
+      "origin-authorizer": "shared-tools-temp-auth-origin"
+    },
+    "policyStores": {
+      "portal": "DyfRgFjxVVesLE9G2u5nau",
+      "client-app": "HVcQHxjpJ7dFFjXtdYuAs4",
+      "portal-two": "VVDPTtnhaAoFL1CFhDMWoY"
+    },
+    "portalUrls": [
+      "https://one.test.auxilar.com",
+      "https://two.test.auxilar.com"
+    ],
+    "apiUrl": "https://auth.test.auxilar.com",
+    "consumerApply": true,
+    "consumerVerify": true,
+    "authenticatedAcceptance": "passed",
+    "reviewStatus": "approved-and-torn-down",
+    "stackRetained": false,
+    "authStreamArn": "arn:aws:dynamodb:us-east-2:486553676298:table/shared-tools-temp-Auth-UserProfiles/stream/2026-10-28T21:16:17.695",
+    "evidence": "docs/evidence/2026-10-28-v0.1.7-acceptance.json",
+    "reviewerApproval": {
+      "approvedBy": "Christian relaying reviewer go",
+      "reviewCommit": "39adabca2e1d8a45ecde9b9928f85b18f7344d38",
+      "reviewSection": "Review of authentication-v0.1.7 on the retained stack",
+      "recordedAt": "2026-10-28T21:41:47.887530+00:00",
+      "poolId": "us-east-2_qrwg6eY8t",
+      "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+      "observedPoolDeletionProtection": "ACTIVE"
+    },
+    "preTeardownResourceReadback": {
+      "resourceReadback": true,
+      "liveFlowAcceptance": false,
+      "poolId": "us-east-2_qrwg6eY8t"
+    },
+    "resourceState": "absent-verified",
+    "cleanup": {
+      "poolDeleted": true,
+      "directoryTableDeleted": "shared-tools-temp-Platform-Client",
+      "absenceVerified": true,
+      "abandoned": false,
+      "supportingResourcesDeleted": 32,
+      "evidence": "docs/evidence/2026-10-28-v0.1.7-teardown.json"
+    }
+  },
+  "reviewStatus": "approved-and-torn-down",
+  "stackRetained": false,
+  "deploymentReady": true,
+  "hostingConvergence": {
+    "initialBoundedWait": "timed out",
+    "sameDistributionRetry": true,
+    "distributionId": "E3CC21CX8OYDJM",
+    "completed": true,
+    "newStandUpOnRetry": false
+  },
+  "reviewerApproval": {
+    "approvedBy": "Christian relaying reviewer go",
+    "reviewCommit": "39adabca2e1d8a45ecde9b9928f85b18f7344d38",
+    "reviewSection": "Review of authentication-v0.1.7 on the retained stack",
+    "recordedAt": "2026-10-28T21:41:47.887530+00:00",
+    "poolId": "us-east-2_qrwg6eY8t",
+    "sourceSha256": "e0152918f7e2fbd9361b149f2368db402b90287ed512f81d25e33efa962456b8",
+    "observedPoolDeletionProtection": "ACTIVE"
+  },
+  "releaseTag": "authentication-v0.1.7"
+}

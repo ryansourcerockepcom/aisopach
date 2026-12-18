@@ -1,0 +1,181 @@
+{
+  "method": "Static transcription of record-producing source expressions with synthetic inputs; no Workspace code executed. Not production data or captured AWS traffic.",
+  "repository": "/Users/christianlehinger/Development/ConnectedMindWorkspace",
+  "commit": "d19a2cbb51488750f871f0f7184a2f4016975fee",
+  "sources": {
+    "profile": {
+      "path": "SharedPackages/shared-user-profiles/src/user-profiles-repository.ts",
+      "sha256": "f00067ac14e7af40ee55a10c0761f06d6e72f6e898f357632d742471386c598f",
+      "documentExpressions": [
+        "SET email = :email",
+        "SET email = :email, updatedAt = :updatedAt",
+        "SET preferences = if_not_exists(preferences, :emptyMap)",
+        "attribute_exists(pk)",
+        "attribute_exists(pk) AND attribute_exists(sk)"
+      ]
+    },
+    "grants": {
+      "path": "SharedPackages/shared-cognito/src/services.ts",
+      "sha256": "75ad5877c2b87b35df394ded7e476e19d390e746cfeadf1a00f8fe1b0b7d8edb",
+      "documentExpressions": [
+        "SET #roles = :roles",
+        "SET firstName = :fn, lastName = :ln, updatedAt = :ts",
+        "attribute_exists(pk)",
+        "attribute_exists(pk) AND attribute_exists(sk) AND #grantedAt = :grantedAt AND #grantedBy = :grantedBy",
+        "attribute_exists(sk)",
+        "attribute_not_exists(pk) AND attribute_not_exists(sk)"
+      ]
+    },
+    "passkey": {
+      "path": "SharedPackages/shared-passkey/src/credential-store.ts",
+      "sha256": "4e2c61f9efaf5f187bad5a4809aac1d3f6247e18f051da79b7b78a05ce585942",
+      "documentExpressions": [
+        "SET #c = :c, updatedAt = :now, lastUsedAt = :now",
+        "attribute_not_exists(pk) AND attribute_not_exists(sk)"
+      ]
+    },
+    "challenge": {
+      "path": "SharedPackages/shared-passkey/src/challenge-store.ts",
+      "sha256": "a0529c11a1aff22ddd57e10d0ff7e2a84ae63e575426ab52b14fd560caf68f70",
+      "documentExpressions": []
+    },
+    "selection": {
+      "path": "SharedPackages/shared-services/src/auth-selection.ts",
+      "sha256": "c18aba9dfdda3f806a638313b3840771fc8c446947bf285d86aaec500fa760c5",
+      "documentExpressions": [
+        "attribute_not_exists(pk) OR (#kind = :kind AND #company = :company AND #ttl > :now)"
+      ]
+    },
+    "rate": {
+      "path": "services/lambdas/auth/LambdaAuthPasskeyDiscoverResolve/src/rate-limit.mjs",
+      "sha256": "1ec26fcc37a6cfca090a51140062e2a1d0d1f71c104b2b0b5b9307b77cc2a51d",
+      "documentExpressions": [
+        "ADD #c :one SET #ttl = if_not_exists(#ttl, :ttl)"
+      ]
+    },
+    "email_start": {
+      "path": "services/lambdas/auth/LambdaAuthStartEmailChange/src/index.mjs",
+      "sha256": "b80196713b9c5a2372207f1a4a7d86ed354ba8ddbf4ad625ad93a8f0c44d2d61",
+      "documentExpressions": [
+        "attribute_not_exists(pk) OR (createdAt <= :cutoff AND (#step <> :claim OR #ttl <= :now) AND (attribute_not_exists(cognitoUpdated) OR cognitoUpdated = :notUpdated))"
+      ]
+    },
+    "email_verify": {
+      "path": "services/lambdas/auth/LambdaAuthVerifyEmailChange/src/runtime.mjs",
+      "sha256": "9a94c95eac3cc380d0dcfdf8d804b2856ba8e2bc1606e87e0471ef9c6bc652dc",
+      "documentExpressions": [
+        "SET #step = :claim, #ttl = :claimTtl, attempts = if_not_exists(attempts, :zero) + :one",
+        "SET #step = :previous, #ttl = :originalTtl",
+        "SET attempts = if_not_exists(attempts, :zero) + :one",
+        "SET cognitoUpdated = :t, #ttl = :recoveryTtl",
+        "SET newOtp = :n, #step = :s, #ttl = :nextTtl, attempts = :zero",
+        "changeId = :changeId AND newEmail = :newEmail AND #step = :claim",
+        "changeId = :changeId AND newEmail = :newEmail AND #step = :claim AND #ttl > :now",
+        "changeId = :changeId AND newEmail = :newEmail AND #step = :expected AND #otp = :otp AND #ttl > :now AND (attribute_not_exists(attempts) OR attempts < :limit) AND (attribute_not_exists(cognitoUpdated) OR cognitoUpdated = :notUpdated)"
+      ]
+    },
+    "exchange": {
+      "path": "services/lambdas/auth/LambdaAuthStoreExchangeCode/src/index.mjs",
+      "sha256": "7b9c03051f90e932b72edec8f8174c674249e6bc49aab8efade70d720a346322",
+      "documentExpressions": []
+    },
+    "exchange_redeem": {
+      "path": "SharedPackages/shared-services/src/auth-exchange-code.ts",
+      "sha256": "48f16df1c5be3db57f0258e97444dc0ba65644de02743e61d73c93f4c80adc75",
+      "documentExpressions": [
+        "attribute_exists(#code) AND #ttl > :now AND #version = :version AND #state = :state AND verifier = :verifier AND redirectUri = :redirectUri AND portalOrigin = :portalOrigin",
+        "attribute_exists(#code) AND #ttl > :now AND attribute_not_exists(#version)"
+      ]
+    },
+    "register": {
+      "path": "SharedPackages/shared-passkey/src/register.ts",
+      "sha256": "a8c0e158062466c15f96e241a21ecb93920864a5ed4f84ee5b1c44c9583a71f7",
+      "documentExpressions": []
+    },
+    "authenticate": {
+      "path": "SharedPackages/shared-passkey/src/authenticate.ts",
+      "sha256": "fbebaab7545c6226f905a9f93653a4103e5acf3d637112289aba167bce6bfd09",
+      "documentExpressions": []
+    },
+    "identity_audit": {
+      "path": "SharedPackages/shared-schemas/src/audit/identity-row.ts",
+      "sha256": "d1928b0d618c1b9c06ac87b60d9eda7713377dc4fba7ebcf5025c677f25c808a",
+      "documentExpressions": []
+    },
+    "login_client": {
+      "path": "SharedPackages/shared-dynamodb/src/login-client.ts",
+      "sha256": "47a181dba2ecb219f6f2492e857e5a216bb5e6417173c130434d447f31ad5fb3",
+      "documentExpressions": []
+    },
+    "discover_audit": {
+      "path": "services/lambdas/auth/LambdaAuthPasskeyDiscoverResolve/src/discover-audit.mjs",
+      "sha256": "8ef5aa7c938ff5d3ca12dea2f51c9bc5cefdd63e4d9efb87ea35b2170f700add",
+      "documentExpressions": []
+    },
+    "audit_login": {
+      "path": "services/lambdas/auth/LambdaAuthAudit/src/index.mjs",
+      "sha256": "9db1b233e834c9cacad9cb63b6043408ac604d5b601967a3364c25b1cfe39fe9",
+      "documentExpressions": []
+    },
+    "audit_failed": {
+      "path": "services/lambdas/auth/LambdaAuthVerifyChallenge/src/login-failed-audit.mjs",
+      "sha256": "2f334d06beddf8ef07913e384388322235aff463776382c0c1175d9973f9cf9a",
+      "documentExpressions": []
+    },
+    "create_trigger": {
+      "path": "services/lambdas/auth/LambdaAuthCreateChallenge/src/index.mjs",
+      "sha256": "e2600a9cd556d90d82f95440cecf91803198e168215f478a0994ade2ac137678",
+      "documentExpressions": []
+    },
+    "define_trigger": {
+      "path": "services/lambdas/auth/LambdaAuthDefineChallenge/src/index.mjs",
+      "sha256": "9f42d8f1117a91ee7e5bfa9bec3c823e09275cb1adee31fb83912a1c3b3523d5",
+      "documentExpressions": []
+    },
+    "verify_trigger": {
+      "path": "services/lambdas/auth/LambdaAuthVerifyChallenge/src/index.mjs",
+      "sha256": "907517d03537ef8c06f0650602185aab2c22fa01ab6bfc9773b781787a8a1882",
+      "documentExpressions": []
+    },
+    "audit_metrics": {
+      "path": "services/lambdas/auth/LambdaAuthAudit/src/metrics.mjs",
+      "sha256": "eee012b39095ea4c02c08987a03b529b459f93c35752e3f8c61762123dcb563e",
+      "documentExpressions": []
+    },
+    "membershipAudit": {
+      "path": "SharedPackages/shared-schemas/src/audit/client-logical-events.ts",
+      "sha256": "b253c208427d0e00c541b3658095a088edcb34f514d4f35ab25e5dd33637695d",
+      "documentExpressions": []
+    },
+    "supportAuthorization": {
+      "path": "SharedPackages/shared-schemas/src/primitives/support-authorization.ts",
+      "sha256": "92eca22e36c1187c355d28b6a51324ddb6099b4dec0c7a33318e71097d914e28",
+      "documentExpressions": []
+    },
+    "auditedTables": {
+      "path": "SharedPackages/shared-schemas/src/audit/audited-tables.ts",
+      "sha256": "0fb3e3b5bbf1059e63d29c494853b02bbc4a052db1735537a47231abfa7fe5af",
+      "documentExpressions": []
+    },
+    "emailAliasFlow": {
+      "path": "services/lambdas/auth/LambdaAuthVerifyEmailChange/src/runtime.mjs",
+      "sha256": "9a94c95eac3cc380d0dcfdf8d804b2856ba8e2bc1606e87e0471ef9c6bc652dc",
+      "documentExpressions": []
+    },
+    "brandRp": {
+      "path": "SharedPackages/shared-passkey/src/rp-resolver.ts",
+      "sha256": "42554ac69bbeddaf8c7b3aba54abaa1acbe351912e7802023c517ef6ace0afc6",
+      "documentExpressions": []
+    },
+    "clientVendor": {
+      "path": "SharedPackages/shared-schemas/src/constants/app-client-vendor-map.ts",
+      "sha256": "d2d7a6f7d94d176ffe7fe26bc48407283fc67a886580135e1a610f0e11d19b6a",
+      "documentExpressions": []
+    },
+    "loginBranding": {
+      "path": "Applications/auth-portal/src/config/vendors.ts",
+      "sha256": "e594b832ed7bb647ffcca0c63b4ef9adf53da6bc3f4280652043a87ef24e9658",
+      "documentExpressions": []
+    }
+  }
+}
