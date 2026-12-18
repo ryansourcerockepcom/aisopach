@@ -681,3 +681,11 @@ button:disabled {
 .legend .unit {
   color: var(--white);
 }
+.answer.small-answer {
+  font-size: 15px;
+  margin-top: 8px;
+}
+.kpis.compact + .grid,
+.grid + .field.inline {
+  margin-top: 16px;
+}

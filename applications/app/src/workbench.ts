@@ -38,6 +38,17 @@ export interface WellCase {
   country?: string;
   basin?: string;
   category: ResourceCategory;
+  /**
+   * What is owned: a working interest bears costs; a royalty (mineral or royalty owner) and an ORRI are cost-free
+   * and are paid on `nri`, the decimal interest. Missing means a working interest (books from before PR 5).
+   */
+  interest?: Interest;
+  /** For a cost-free interest: does the owner bear post-production costs (gathering, transport) or not. */
+  deductions?: "bears" | "free";
+  /** Net mineral or net royalty acres, for value per acre. */
+  netAcres?: number | null;
+  /** YYYY-MM the lease ends; an ORRI's revenue stops there. */
+  leaseEnd?: string | null;
   wi: number;
   nri: number;
   /** Monthly production, gross. */
@@ -57,6 +68,14 @@ export interface WellCase {
   /** The file it came from. */
   source: string;
 }
+
+export type Interest = "wi" | "royalty" | "orri";
+export const INTEREST_LABEL: Record<Interest, string> = {
+  wi: "Working interest",
+  royalty: "Mineral or royalty",
+  orri: "Overriding royalty (ORRI)",
+};
+export const isCostFree = (c: Pick<WellCase, "interest">) => (c.interest ?? "wi") !== "wi";
 
 export interface Settings {
   /** Effective date, YYYY-MM. */
@@ -157,16 +176,29 @@ export function forecastFor(c: WellCase, s: Settings): ForecastParams {
 
 /** The engine's input for one case under the book's settings (flat deck from the month after the as-of). */
 export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = forecastFor(c, s)): CaseEconInput {
+  const costFree = isCostFree(c);
+  // A cost-free owner never pays operating costs or capital: the engine charges neither when WI is zero.
+  const wi = costFree ? 0 : c.wi;
+  // A lease clause free of deductions: the owner is paid before gathering and transport are taken out.
+  const market = costFree && c.deductions === "free" ? { ...s.market, gathering_per_mcf: 0, transport_per_bbl: 0 } : s.market;
   return {
     id: c.id,
     name: c.name,
     category: c.category,
     product: "oil",
-    interestType: "op_wi",
-    wi: c.wi,
+    interestType: c.interest === "orri" ? "orri" : c.interest === "royalty" ? "royalty" : "op_wi",
+    wi,
     nri: c.nri,
+    ownership: c.leaseEnd
+      ? {
+          steps: [
+            { trigger: "start", wi, nri: c.nri },
+            { trigger: "lease_end", month: c.leaseEnd, wi, nri: c.nri },
+          ],
+        }
+      : null,
     forecast,
-    market: s.market,
+    market,
     deck: flatDeck(addMonths(s.asOf, 1), s.wti, s.hh),
     asOf: `${s.asOf}-01`,
     loeFixed: c.loeFixed,
@@ -470,6 +502,27 @@ export function demoBook(asOf = "2026-11"): Book {
     capex: [{ month: addMonths(asOf, start - 3), usd: 7_800_000 }],
     meta,
   });
+  const royalty = (
+    n: number,
+    name: string,
+    qi: number,
+    age: number,
+    decimal: number,
+    acres: number,
+    deductions: "bears" | "free",
+  ): WellCase => ({
+    ...pdp(n, name, qi, age),
+    operator: "Neighbour Resources",
+    county: "Martin",
+    interest: name.includes("ORRI") ? "orri" : "royalty",
+    deductions,
+    netAcres: acres || null,
+    leaseEnd: name.includes("ORRI") ? addMonths(asOf, 180) : null,
+    wi: 0,
+    nri: decimal,
+    loeFixed: 0,
+    loeVarBoe: 0,
+  });
   return {
     settings: defaultSettings(asOf),
     cases: [
@@ -496,6 +549,10 @@ export function demoBook(asOf = "2026-11"): Book {
         chanceOfDevelopment: 0.7,
         subclass: "Prospect",
       }),
+      // A small mineral package: royalty decimals under a neighbour's wells, one lease free of deductions.
+      royalty(14, "SMITH 1H (minerals)", 900, 26, 0.0234, 48, "free"),
+      royalty(15, "SMITH 2H (minerals)", 760, 18, 0.0234, 48, "free"),
+      royalty(16, "JONES 1H (ORRI)", 620, 36, 0.0125, 0, "bears"),
     ],
   };
 }

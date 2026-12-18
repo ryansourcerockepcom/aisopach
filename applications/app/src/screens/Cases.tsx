@@ -13,7 +13,7 @@ import {
   type StreamModel,
 } from "../engine/engine.ts";
 import { boe, boeUnit, currencySymbol, getDisplay, int, oil, pct, priceFromDisplay, priceToDisplay, priceUnit, usd } from "../format.ts";
-import type { Book, CaseRun, WellCase } from "../workbench.ts";
+import { type Book, type CaseRun, INTEREST_LABEL, type Interest, isCostFree, type WellCase } from "../workbench.ts";
 
 type Props = {
   book: Book;
@@ -64,7 +64,7 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
             <tr>
               <th>Case</th>
               <th>Category</th>
-              <th>WI / NRI</th>
+              <th>Interest</th>
               <th>History</th>
               <th>Net {boeUnit(getDisplay())}</th>
               <th>PV10</th>
@@ -84,7 +84,7 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
                   </td>
                   <td>{x.category}</td>
                   <td>
-                    {pct(x.wi)} / {pct(x.nri)}
+                    {isCostFree(x) ? `${x.interest === "orri" ? "ORRI" : "Royalty"} ${pct(x.nri)}` : `${pct(x.wi)} / ${pct(x.nri)}`}
                   </td>
                   <td>{x.history.length ? `${x.history.length} mo` : "none"}</td>
                   {r?.econ ? (
@@ -286,8 +286,64 @@ function CaseDetail({
               {mode === "sec" && <p className="muted small">Left out of SEC reports: resources are not disclosed.</p>}
             </>
           )}
-          <NumberField label="Working interest" value={c.wi} onChange={(v) => set({ wi: v ?? 0 })} />
-          <NumberField label="Net revenue interest" value={c.nri} onChange={(v) => set({ nri: v ?? 0 })} />
+          <label className="field">
+            <span>What is owned</span>
+            <select
+              value={c.interest ?? "wi"}
+              onChange={(e) => {
+                const interest = e.target.value as Interest;
+                set(interest === "wi" ? { interest, wi: c.wi || 1 } : { interest, deductions: c.deductions ?? "bears" });
+              }}
+            >
+              {(Object.keys(INTEREST_LABEL) as Interest[]).map((k) => (
+                <option key={k} value={k}>
+                  {INTEREST_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {isCostFree(c) ? (
+            <>
+              <NumberField
+                label="Decimal interest (paid on this share of production)"
+                value={c.nri}
+                onChange={(v) => set({ nri: v ?? 0 })}
+              />
+              <fieldset className="seg" aria-label="Post-production costs">
+                {(
+                  [
+                    ["bears", "Pays gathering and transport"],
+                    ["free", "Free of deductions"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <label key={k} className={(c.deductions ?? "bears") === k ? "on" : ""}>
+                    <input
+                      type="radio"
+                      name={`ded-${c.id}`}
+                      checked={(c.deductions ?? "bears") === k}
+                      onChange={() => set({ deductions: k })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <NumberField
+                label="Net mineral or royalty acres"
+                value={c.netAcres}
+                onChange={(v) => set({ netAcres: v })}
+              />
+              <p className="muted small">No operating costs or capital are charged to this interest.</p>
+            </>
+          ) : (
+            <>
+              <NumberField label="Working interest" value={c.wi} onChange={(v) => set({ wi: v ?? 0 })} />
+              <NumberField label="Net revenue interest" value={c.nri} onChange={(v) => set({ nri: v ?? 0 })} />
+            </>
+          )}
+          <label className="field">
+            <span>Lease ends{c.interest === "orri" ? " (an ORRI stops here)" : ", if it does"}</span>
+            <input type="month" value={c.leaseEnd ?? ""} onChange={(e) => set({ leaseEnd: e.target.value || null })} />
+          </label>
         </section>
 
         <section className="panel">

@@ -36,6 +36,9 @@ bottom. Open questions sit at the end until he answers them.
   Monte Carlo and the tornado, type curves, grouping), keep the screens very easy, and build metric units and
   multiple currencies into the data model now. One PR per phase, nothing merged or deployed.
 
+- Buyers phase started on Ryan's "What's next? Go ahead and start building." (voice, 2026-12-17): mineral and
+  production buyer features as PR 5 on PR 4, nothing merged or deployed.
+
 ### How units and currency work (operator phase)
 
 - The engine, the stored book and every API keep barrels, mcf and US dollars. Units (field or metric: m³,

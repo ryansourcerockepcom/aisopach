@@ -53,7 +53,7 @@ test("scenarios side by side: the downside cases are worth less than the base, t
   const book = demoBook();
   const { cases, skipped } = bookCases(book, "1P");
   assert.equal(skipped.length, 0);
-  assert.equal(cases.length, 8);
+  assert.equal(cases.length, 11);
   const r = Object.fromEntries(runScenarios(cases).map((s) => [s.key, s]));
   const base = r.base?.pv10 ?? 0;
   assert.ok(base > 0);
@@ -82,7 +82,7 @@ test("the tornado ranks inputs by swing, and Monte Carlo gives P90 at or below P
 test("a type curve from the producing wells can be saved and applied to the undeveloped cases", () => {
   let book = demoBook();
   const analogs = analogCandidates(book).map((c) => c.id);
-  assert.equal(analogs.length, 6);
+  assert.equal(analogs.length, 9);
   const d = deriveFrom(book, analogs);
   assert.ok(curveVolume(d.p10.oil) >= curveVolume(d.p50.oil));
   assert.ok(curveVolume(d.p50.oil) >= curveVolume(d.p90.oil));

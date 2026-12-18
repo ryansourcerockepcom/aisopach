@@ -5,6 +5,7 @@ import { Session } from "./live/auth.ts";
 import { Account } from "./screens/Account.tsx";
 import { Cases } from "./screens/Cases.tsx";
 import { DashboardScreen } from "./screens/Dashboard.tsx";
+import { DealScreen } from "./screens/Deal.tsx";
 import { Import } from "./screens/Import.tsx";
 import { setDisplay } from "./format.ts";
 import type { CaseSet } from "./operators.ts";
@@ -37,6 +38,7 @@ type Tab =
   | "scenarios"
   | "risk"
   | "typecurves"
+  | "deal"
   | "settings"
   | "account";
 const TABS: [Tab, string][] = [
@@ -47,6 +49,7 @@ const TABS: [Tab, string][] = [
   ["scenarios", "Scenarios"],
   ["risk", "Risk"],
   ["typecurves", "Type curves"],
+  ["deal", "Value a deal"],
   ["settings", "Settings"],
   ...(LIVE ? ([["account", "Account"]] as [Tab, string][]) : []),
 ];
@@ -169,6 +172,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "scenarios" && <ScenariosScreen book={book} set={caseSet} setSet={setCaseSet} />}
         {tab === "risk" && <RiskScreen book={book} set={caseSet} setSet={setCaseSet} />}
         {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} />}
+        {tab === "deal" && <DealScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
       </main>

@@ -28,7 +28,7 @@ import {
   STRESS_WTI,
   stressDeck,
 } from "./engine/engine.ts";
-import { type Book, inputFor, newId, type SavedTypeCurve, type WellCase } from "./workbench.ts";
+import { type Book, INTEREST_LABEL, inputFor, newId, type SavedTypeCurve, type WellCase } from "./workbench.ts";
 
 // ---------- which cases ----------
 
@@ -73,6 +73,7 @@ export const GROUP_FIELDS = [
   ["state", "State or province"],
   ["country", "Country"],
   ["basin", "Basin"],
+  ["interest", "What is owned"],
   ["source", "Source file"],
 ] as const;
 export type GroupField = (typeof GROUP_FIELDS)[number][0];
@@ -95,7 +96,9 @@ export function attrOf(c: WellCase, f: GroupField): string {
                   ? c.country
                   : f === "basin"
                     ? c.basin
-                    : c.source;
+                    : f === "interest"
+                      ? INTEREST_LABEL[c.interest ?? "wi"]
+                      : c.source;
   return v?.trim() ? v.trim() : "(not set)";
 }
 
