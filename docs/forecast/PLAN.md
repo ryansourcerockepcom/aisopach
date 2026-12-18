@@ -1,0 +1,63 @@
+# AIsopach Forecast: build plan
+
+A web resource-evaluation tool that replaces PHDWin. A user signs in at aisopach.com, buys a licence, drops in
+whatever they have (Excel, CSV, PDF, Word, ARIES and PHDWin files) and gets decline-curve forecasts,
+economics, and reserves and resources in every category, with a dashboard, reported under SEC or SPE-PRMS at
+the flip of a switch. Claude reads the messy inputs and explains results; the deterministic engine computes
+every number. Decisions and open questions: [DECISIONS.md](DECISIONS.md).
+
+## What came over from Fifth Meridian
+
+Only the reserves workbench's engine. None of the investor, offering, governance or fund code.
+
+| Fifth Meridian | Here | |
+|---|---|---|
+| `services/lambdas/reserves/src/engine/` + `fixtures/` | `services/lambdas/engine/` | Pure Rust crate; 100 tests including the golden figures, unchanged and green |
+| `applications/app/src/synthetic/reserves/{engine,analysis,parse,seeds,severance}.ts` | `applications/app/src/engine/` | The TypeScript twin and spec; its 86 tests green |
+
+What the engine already does: Arps exponential, hyperbolic and harmonic and segmented declines; rate-cum and
+WOR trend fits; auto, manual and type-curve forecasts; PDP, PDNP, PUD, probable and possible with risking;
+price decks with differentials and escalation; realised pricing; LOE statistics; ownership with reversion;
+severance and income tax; PV at any rate; reports with custom metrics; tornado sensitivities; the SEC
+twelve-month deck; type curves; capital projects and budgets; Monte Carlo; rollforward; ARIES and PHDWin
+export; CSV import with column auto-detection and vendor hints.
+
+## Layout
+
+```
+index.html, assets/, CNAME ...   the marketing page (GitHub Pages publishes only these)
+applications/app/                React + Vite SPA (phase 2), engine twin in src/engine/
+services/lambdas/                Rust workspace
+  engine/                        forecasting, economics, classification, dashboard (pure)
+  intake/                        "drop everything": file sniffing, spreadsheets, Word, archives (pure)
+  common/ authorizer/ ...        phase 3, copied from Fifth Meridian
+deploy/                          phase 3, idempotent Bash, run only on Ryan's go
+docs/forecast/                   this plan and the decision log
+```
+
+## Phases
+
+1. **Engine and intake** (this PR). Engine lifted with its tests. New: the full SPE-PRMS tree (contingent
+   1C/2C/3C and prospective 1U/2U/3U, risked by chance of development and discovery); SEC and PRMS reporting
+   modes (SEC: reserves only, probable and possible optional, the five-year PUD rule, price and cost basis
+   checks); the dashboard aggregate; intake of XLSX, XLSM, XLSB, XLS, ODS, Word (text and tables), CSV, TSV,
+   ZIP bundles, with PDFs and images routed to Claude and ARIES/PHDWin databases recognised. CI for both.
+2. **The app.** React + Vite in the AIsopach brand: drop zone, mapping review, cases, forecast fitting,
+   economics, reports, the SEC/PRMS switch and the dashboard, running the TypeScript twin in the browser.
+3. **Platform.** Fifth Meridian's `common`, `authorizer` and shared Authentication module; tables, API,
+   certificate, CDN, DNS and CodeBuild as deploy scripts under the `ais-` prefix. Stripe Checkout for the
+   licence (model configurable until Ryan settles pricing) and the AI credit ledger. Scripts are written, not
+   run, until Ryan names the resources and gives the go.
+4. **Claude.** The `assist` Lambda calls the Claude API: column mapping when the detector is unsure, PDF and
+   Word extraction with page citations and a confirm-before-apply screen, an engineer's review of each
+   forecast, and chat over the user's own cases. Every call is metered to the tenant's credit balance.
+5. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+   Claude at their forecasts, team seats, public API.
+
+## Risks
+
+- PDF extraction is probabilistic; nothing extracted reaches the engine until the user confirms it.
+- Native .mdb/.phz reading is the one piece Fifth Meridian never had; until it ships, the vendors' own CSV
+  and Excel exports go through intake.
+- A public product needs Ryan's and counsel's wording on what the output is and is not (Fifth Meridian
+  labelled it company analysis, not a reserve estimate, unless a licensed evaluator signs it).

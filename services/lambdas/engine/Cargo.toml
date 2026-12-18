@@ -1,0 +1,15 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# The AIsopach Forecast engine: decline curves, economics, reserves and resources classification. Lifted from
+# Fifth Meridian's reserves workbench (services/lambdas/reserves/src/engine). Pure: no AWS, no clock, no I/O.
+# The behavioural spec is the TypeScript twin in applications/app/src/engine; fixtures/golden.json pins the two
+# together to the cent.
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex-lite.workspace = true
