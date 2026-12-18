@@ -3,8 +3,8 @@
 Idempotent Bash and the AWS CLI, the Fifth Meridian way: each script looks its resource up, creates it only if
 missing and brings it to the desired state, so a second run changes nothing.
 
-**Nothing here has been run.** Every name is in [`names.env`](names.env) and is proposed, not confirmed: Ryan names
-every resource first. Until `NAMES_CONFIRMED=yes` is set on his word, `--apply` refuses and the scripts only read.
+Every name is in [`names.env`](names.env). Ryan confirmed them on 2026-12-18 (open sign-up, AI off), so
+`NAMES_CONFIRMED=yes`. Without `--apply` every script still only reads.
 
 | Script | What it does |
 |---|---|
@@ -22,9 +22,11 @@ Run order for sign-in: 07, 08, 07 again (so the configuration names his API), 08
 | `09-certificates.sh` | ACM: `app.aisopach.com` (us-east-1, CloudFront); `api.` and `auth-origin.aisopach.com` (us-east-2) |
 | `10-cdn.sh` | CloudFront `ais-cdn-App`: the app from its private bucket, `/auth/*` to the sign-in API with `x-auth-origin` |
 | `11-dns.sh` | Custom domains for both APIs and the A/AAAA aliases; `aisopach.com` itself (GitHub Pages) is never touched |
+| `12-app.sh` | Uploads a built `applications/app/dist` (with `VITE_API_BASE=https://api.aisopach.com`) to the app bucket and refreshes CloudFront |
 
-Still to write: the CodeBuild project, the app's upload to its bucket with a CloudFront invalidation, and the SES
-domain identity for `no-reply@aisopach.com`.
+Still to write: the CodeBuild project (until then the arm64 zips can be cross-built with `cargo zigbuild --release
+--target aarch64-unknown-linux-gnu` and packed as `out/<function>/bootstrap.zip`) and the SES domain identity for
+`no-reply@aisopach.com` if the account does not have it.
 
 ```bash
 deploy/01-tables.sh            # plan: read-only, prints what would change
