@@ -36,7 +36,7 @@ import {
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
 import { STATE_SEVERANCE } from "./engine/severance.ts";
-import { type CanadaSettings, type CanadaWell, canadaSettings, withCrownRoyalty } from "./canada.ts";
+import { type CanadaSettings, type CanadaWell, canadaSettings, crownSpecFor } from "./canada.ts";
 import { DEFAULT_DISPLAY, type Display } from "./format.ts";
 import type { ReportSpec } from "./reports.ts";
 
@@ -361,6 +361,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     costEscPct: basis.costEscPct ?? s.costEscPct,
     cumOil: c.history.reduce((a, h) => a + h.oil, 0),
     cumGas: c.history.reduce((a, h) => a + h.gas, 0),
+    crown: c.canada ? crownSpecFor(c, canadaSettings(s)) : null,
   };
 }
 
@@ -369,9 +370,8 @@ export function runOne(c: WellCase, s: Settings, basis: RunBasis = {}): CaseRun 
   try {
     forecast = forecastFor(c, s);
     const input = inputFor(c, s, forecast, basis);
-    const econ = runCase(input);
-    // A Canadian well on Crown land pays the province's royalty, which depends on price, rate and cost recovery.
-    return { forecast, econ: c.canada ? withCrownRoyalty(c, input, econ, canadaSettings(s)) : econ, error: null };
+    // A Canadian well on Crown land pays the province's royalty inside the engine (input.crown).
+    return { forecast, econ: runCase(input), error: null };
   } catch (e) {
     const msg = e instanceof EngineRefused || e instanceof Error ? e.message : String(e);
     return { forecast, econ: null, error: msg };

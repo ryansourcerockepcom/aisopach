@@ -2308,3 +2308,62 @@ fn a_third_partys_table_reads_back_in_the_form_the_export_writes() {
     assert!(r[0].qi_oil > 0.0);
     assert!(read_third_party_forecast(&[vec!["a".to_string(), "b".to_string()]]).is_err());
 }
+
+// ---------- Canadian Crown royalty (twin of the app's crown.ts) ----------
+
+fn crown_spec(share: f64, allowance: f64) -> crown::CrownSpec {
+    crown::CrownSpec {
+        province: crown::CrownProvince::Ab,
+        share,
+        allowance_cad: allowance,
+        prior_revenue_cad: Some(0.0),
+        cad_per_usd: 1.37,
+        sk: crown::SkParams {
+            incentive_rate: 0.025,
+            incentive_m3: 8000.0,
+            min_rate: 0.05,
+            max_rate: 0.35,
+            low_price_cad_m3: 250.0,
+            high_price_cad_m3: 700.0,
+        },
+    }
+}
+
+#[test]
+fn crown_royalty_is_charged_with_the_taxes_and_lowers_net_volumes() {
+    let without = run(&with(|c| c.interest_type = "wi".into()));
+    let e = run(&with(|c| {
+        c.interest_type = "wi".into();
+        c.crown = Some(crown_spec(1.0, 0.0));
+    }));
+    let paid: f64 = e.rows.iter().map(|r| r.crown).sum();
+    assert!(paid > 0.0);
+    assert!(e.life_months <= without.life_months);
+    for (a, b) in e
+        .rows
+        .iter()
+        .zip(without.rows.iter())
+        .take(e.rows.len() - 1)
+    {
+        near(b.net_cf - a.net_cf, a.crown, 1e-6);
+        assert!(a.crown <= a.taxes + 1e-9);
+    }
+    assert!(e.net.boe < without.net.boe);
+    // Before C* is reached the rate is a flat 5% of the Crown share's revenue.
+    let pre = run(&with(|c| {
+        c.interest_type = "wi".into();
+        c.crown = Some(crown_spec(1.0, 1.0e12));
+    }));
+    let r = &pre.rows[0];
+    near(
+        r.crown,
+        0.05 * r.wi * (r.oil * r.oil_price + r.gas * r.gas_price + r.ngl * r.ngl_price),
+        1e-6,
+    );
+    // A Crown share of zero pays nothing.
+    let free = run(&with(|c| {
+        c.interest_type = "wi".into();
+        c.crown = Some(crown_spec(0.0, 0.0));
+    }));
+    near(free.net_cf, without.net_cf, 1e-9);
+}

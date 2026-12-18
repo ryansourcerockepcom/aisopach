@@ -4,6 +4,8 @@ import { demoCanadaBook } from "./canada-demo.ts";
 import { abGasRate, abMaturity, abOilRate, canadaSettings, canadianTax, crownOf, cStar, DEFAULT_CANADA, forecastDeck, ni51Runs } from "./canada.ts";
 import { ni51Tables, royaltySummary } from "./ni51.ts";
 import { reportedCategories, totalsOf } from "./reports.ts";
+import { borrowingBase, DEFAULT_BANK } from "./banks.ts";
+import { bookCases, runScenario, SCENARIOS } from "./operators.ts";
 import { evaluate, runOne, type WellCase } from "./workbench.ts";
 
 const book = demoCanadaBook("2026-11");
@@ -38,7 +40,13 @@ test("a Crown well pays a royalty that lowers its value and net volumes; a freeh
   assert.ok(without);
   assert.ok((e.pv["10"] ?? 0) < (without.pv["10"] ?? 0));
   assert.ok(e.net.boe < without.net.boe);
-  assert.ok(close(without.netCf - e.netCf, crownOf(e), 1e-6));
+  // Month by month the royalty is the whole difference, until the royalty brings the economic limit forward.
+  assert.ok(e.lifeMonths <= without.lifeMonths);
+  for (let i = 0; i < e.rows.length - 1; i++) {
+    const a = e.rows[i];
+    const b = without.rows[i];
+    assert.ok(a && b && close(b.netCf - a.netCf, a.crown ?? 0, 1e-6));
+  }
   const free = book.cases.find((c) => c.canada && c.canada.crownShare === 0) as WellCase;
   assert.equal(crownOf(runs.get(free.id)?.econ as never), 0);
 });
@@ -99,4 +107,32 @@ test("the Crown royalty summary lists Canadian wells and sums", () => {
   const r = royaltySummary(book, runs);
   assert.ok(r.rows.length > 0);
   assert.ok((totalsOf(r).royalty as number) > 0);
+});
+
+test("the Crown royalty is inside the engine: scenarios, the borrowing base and the economic limit all see it", () => {
+  const freehold = { ...book, cases: book.cases.map((c) => (c.canada ? { ...c, canada: { ...c.canada, crownShare: 0 } } : c)) };
+  const base = SCENARIOS.find((s) => s.key === "base");
+  const high = SCENARIOS.find((s) => s.key === "high");
+  assert.ok(base && high);
+  const withCrown = runScenario(bookCases(book, "2P").cases, base);
+  const noCrown = runScenario(bookCases(freehold, "2P").cases, base);
+  assert.ok(withCrown.pv10 < noCrown.pv10);
+  // Scenario PV ties to the case runs the rest of the app shows.
+  const pv2P = book.cases
+    .filter((c) => ["PDP", "PDNP", "PUD", "PROB"].includes(c.category))
+    .reduce((a, c) => a + (runs.get(c.id)?.econ?.pv["10"] ?? 0), 0);
+  assert.ok(close(withCrown.pv10, pv2P, 1e-9));
+  // Price-sensitive: at +30% prices the Crown takes a bigger share of the upside.
+  const upCrown = runScenario(bookCases(book, "2P").cases, high).pv10 - withCrown.pv10;
+  const upFree = runScenario(bookCases(freehold, "2P").cases, high).pv10 - noCrown.pv10;
+  assert.ok(upCrown < upFree);
+  assert.ok(borrowingBase(book, DEFAULT_BANK).pv < borrowingBase(freehold, DEFAULT_BANK).pv);
+});
+
+test("a royalty-heavy tail month ends the well sooner than it would without the royalty", () => {
+  const c = book.cases.find((x) => x.canada?.crownShare === 1) as WellCase;
+  const tight = { ...c, econ: { ...(c.econ ?? {}), econLimit: { mode: "cashflow" as const, lossUsd: 0, consecutiveMonths: 1 } } };
+  const a = runOne(tight, book.settings).econ;
+  const b = runOne({ ...tight, canada: null }, book.settings).econ;
+  assert.ok(a && b && a.lifeMonths < b.lifeMonths);
 });

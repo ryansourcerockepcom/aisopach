@@ -88,8 +88,9 @@ docs/forecast/                   this plan and the decision log
    Crown royalty (C* allowance, price-sensitive rates, maturity adjustment) on every Canadian well; B.C.'s 2027
    framework on Alberta's curves until B.C. publishes its own; a Saskatchewan model with placeholder parameters;
    Canadian corporate tax with CEE/CDE/COGPE/Class 41 pools; the Form 51-101F1 tables under forecast and
-   constant prices, in C$ and metric. Crown royalty flows through every screen that uses the book's runs;
-   scenarios, risk and the borrowing base re-run the engine and do not yet include it.
+   constant prices, in C$ and metric. The Crown royalty is charged inside the engine with the severance
+   taxes (app `src/engine/crown.ts`, Rust twin `services/lambdas/engine/src/crown.rs`), so the economic
+   limit, scenarios, the tornado, Monte Carlo, groups, reports and the borrowing base all see it.
 13. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 

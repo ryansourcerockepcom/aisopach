@@ -5,6 +5,8 @@
 // the server rounds to cents and E3 when it stores a result. This module imports nothing from the NAV
 // book and nothing from it reaches NAV (rulings 47, 48).
 
+import { type CrownMonthIn, type CrownSpec, type CrownState, crownAdvance, crownRates, M3_PER_BBL } from "./crown.ts";
+
 export const ENGINE_VERSION = "reserves-engine/1";
 
 /** Thrown for anything the rulings say to refuse; the server turns it into a Refused. */
@@ -1725,6 +1727,8 @@ export interface CaseEconInput {
   cumGas?: number;
   adds?: ProjectAdd[];
   knobs?: ReserveKnobs;
+  /** Canadian Crown royalty, charged month by month with the severance taxes (engine/crown.ts). */
+  crown?: CrownSpec | null;
 }
 export interface EconRow {
   month: string;
@@ -1758,6 +1762,8 @@ export interface EconRow {
   atCf: number;
   cumAtCf: number;
   payout: boolean;
+  /** The Crown royalty in this month, US dollars, included in taxes. */
+  crown?: number;
 }
 export interface CaseEcon {
   id: string;
@@ -2010,6 +2016,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
   let hit = false;
   let limitReason: string | null = null;
   let nglNote: string | null = null;
+  const crownSt: CrownState = { cumRevCad: c.crown?.priorRevenueCad ?? Number.NaN, cumOilM3: (c.cumOil ?? 0) * M3_PER_BBL };
   for (let i = 0; i < n; i++) {
     const m = addMonths(start, i);
     const days = daysInMonth(m); // Ruling 55.
@@ -2131,6 +2138,26 @@ export function runCase(c: CaseEconInput): CaseEcon {
         ngl * nglPrice * sev.ngl) *
         nri +
       grossRev * adv;
+    // Canada: the Crown takes its royalty on the working interest's Crown share, at this month's rates.
+    let crown = 0;
+    let crownOil = 0;
+    let crownGas = 0;
+    let crownNgl = 0;
+    if (c.crown && c.crown.share > 0 && isWI) {
+      const cm: CrownMonthIn = { oil, gas, ngl, oilPrice, gasPrice, nglPrice, btu: c.market.btu_factor || 1, boeGas: knobs.boeGas };
+      if (Number.isNaN(crownSt.cumRevCad))
+        crownSt.cumRevCad = ((c.cumOil ?? 0) * oilPrice + (c.cumGas ?? 0) * gasPrice) * c.crown.cadPerUsd;
+      if (!dead) {
+        const cr = crownRates(c.crown, crownSt, cm);
+        const sh = c.crown.share * wi;
+        crownOil = sh * oil * cr.oilRate;
+        crownGas = sh * gas * cr.gasRate;
+        crownNgl = sh * ngl * cr.nglRate;
+        crown = crownOil * oilPrice + crownGas * gasPrice + crownNgl * nglPrice;
+        taxes += crown;
+        crownAdvance(c.crown, crownSt, cm);
+      }
+    }
     const boe8 = oil + gas / knobs.boeGas + ngl;
     const producing = !dead && t >= 0;
     let loe =
@@ -2182,6 +2209,10 @@ export function runCase(c: CaseEconInput): CaseEcon {
       wCost = 0;
       overhead = 0;
       opCf = 0;
+      crown = 0;
+      crownOil = 0;
+      crownGas = 0;
+      crownNgl = 0;
     }
     if (bookAro) {
       aro = (c.aroUsd + addAro) * aroMult * e * wi;
@@ -2216,9 +2247,9 @@ export function runCase(c: CaseEconInput): CaseEcon {
       gas,
       ngl,
       water,
-      netOil: oil * nri,
-      netGas: gas * nri,
-      netNgl: ngl * nri,
+      netOil: Math.max(0, oil * nri - crownOil),
+      netGas: Math.max(0, gas * nri - crownGas),
+      netNgl: Math.max(0, ngl * nri - crownNgl),
       wi,
       nri,
       wti: p.wti,
@@ -2228,7 +2259,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
       nglPrice,
       grossRev,
       taxes,
-      sevBasis: sev.basis,
+      sevBasis: crown > 0 ? `${sev.basis} + Crown royalty ${c.crown?.province}` : sev.basis,
       loe,
       waterCost: wCost,
       overhead,
@@ -2241,6 +2272,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
       atCf: netCf,
       cumAtCf: 0,
       payout: payout === i,
+      ...(crown > 0 ? { crown } : {}),
     });
     if (dead && [...capexBy.keys()].every((k) => k <= m)) break;
   }
@@ -2553,6 +2585,7 @@ export function runGroup(
         netCf: -aro + salvage,
         incomeTax: 0,
         atCf: -aro + salvage,
+        crown: 0,
       });
       hit = true;
       reason = `group limit: ${group.consecutiveMonths} consecutive months of combined operating loss on ${group.name}`;

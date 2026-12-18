@@ -9,15 +9,15 @@
 // are (flagged). The Saskatchewan model's parameters are placeholders to be checked against the province's
 // royalty manuals. Every parameter is editable.
 import {
-  addMonths,
-  type CaseEcon,
-  type CaseEconInput,
-  DEFAULT_KNOBS,
-  type EconRow,
-  finishCase,
-  type PricePoint,
-} from "./engine/engine.ts";
-import { M3_PER_BBL, E3M3_PER_MCF, GJ_PER_MMBTU } from "./format.ts";
+  type CrownPhase,
+  type CrownSpec,
+  type CrownState,
+  crownAdvance,
+  crownRates,
+  cStar,
+  M3_PER_BBL,
+} from "./engine/crown.ts";
+import { addMonths, type CaseEcon, type CaseEconInput, DEFAULT_KNOBS, type EconRow, type PricePoint } from "./engine/engine.ts";
 import type { Book, CaseRun, Settings, WellCase } from "./workbench.ts";
 
 export type Province = "AB" | "BC" | "SK" | "other";
@@ -95,151 +95,55 @@ export const canadaSettings = (s: Settings): CanadaSettings => {
   };
 };
 
-// ---------- Alberta MRF ----------
+// ---------- Crown royalty (the rate math lives in engine/crown.ts so every engine run pays it) ----------
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+export { abGasRate, abMaturity, abNglRate, abOilRate, cStar } from "./engine/crown.ts";
 
-/** C*, the drilling and completion cost allowance, C$. */
-export function cStar(tvdM: number, tllM: number, proppantT: number): number {
-  const deep = tvdM > 2000 ? 3120 * (tvdM - 2000) : 0;
-  return Math.max(0, 1170 * (tvdM - 249) + deep + 800 * tllM + 0.6 * tvdM * proppantT);
-}
-
-/** Post-C* rate for oil and condensate at a par price in C$ per m³. */
-export function abOilRate(pp: number): number {
-  const r =
-    pp <= 251.7
-      ? 0.1
-      : pp <= 409.02
-        ? (pp - 251.7) * 0.00071 + 0.1
-        : pp <= 723.64
-          ? (pp - 409.02) * 0.00039 + 0.2117
-          : (pp - 723.64) * 0.0002 + 0.3344;
-  return Math.min(r, 0.4);
-}
-/** Post-C* rate for natural gas at a par price in C$ per GJ. */
-export function abGasRate(pp: number): number {
-  const r =
-    pp <= 2.4 ? 0.05 : pp <= 3 ? (pp - 2.4) * 0.06 + 0.05 : pp <= 6.75 ? (pp - 3) * 0.0425 + 0.086 : (pp - 6.75) * 0.0225 + 0.24538;
-  return Math.min(r, 0.36);
-}
-/** Post-C* rate for NGL (butane schedule) at C$ per m³. */
-export function abNglRate(pp: number): number {
-  const r =
-    pp <= 176.19
-      ? 0.1
-      : pp <= 286.31
-        ? (pp - 176.19) * 0.00101 + 0.1
-        : pp <= 506.55
-          ? (pp - 286.31) * 0.00055 + 0.21155
-          : (pp - 506.55) * 0.00031 + 0.33356;
-  return Math.min(r, 0.36);
-}
-/** The maturity adjustment for a low-rate well (negative), from monthly 8/8 production. */
-export function abMaturity(kind: "oil" | "gas", q: number): number {
-  if (kind === "oil") return q < 194 ? (q - 194) * 0.00135 : 0;
-  return q < 345.5 ? (q - 345.5) * 0.0004937 : 0;
+/** The engine's Crown royalty input for a Canadian well, or null when it pays none. */
+export function crownSpecFor(c: WellCase, cfg: CanadaSettings): CrownSpec | null {
+  const k = c.canada;
+  if (!k || k.province === "other" || !(k.crownShare > 0) || (c.interest ?? "wi") !== "wi") return null;
+  return {
+    province: k.province,
+    share: Math.min(1, k.crownShare),
+    allowanceCad: cStar(k.tvdM ?? 0, k.tllM ?? (c.lateralFt ? c.lateralFt * 0.3048 : 0), k.proppantT ?? 0),
+    priorRevenueCad: k.priorRevenueCad ?? null,
+    cadPerUsd: cfg.cadPerUsd,
+    sk: cfg.sk,
+  };
 }
 
 export interface RoyaltyMonth {
   month: string;
-  phase: "pre-payout" | "post-payout" | "incentive" | "none";
+  phase: CrownPhase;
   oilRate: number;
   gasRate: number;
   nglRate: number;
   royalty: number;
 }
 
-const priceCadM3 = (usdPerBbl: number, cad: number) => (usdPerBbl * cad) / M3_PER_BBL;
-const priceCadGj = (usdPerMcf: number, cad: number, btu: number) => (usdPerMcf * cad) / (btu * GJ_PER_MMBTU);
-
-/** The Crown royalty, US dollars, month by month, on the working interest's share of Crown production. */
+/** The month-by-month Crown royalty that the engine charged, with the rates it used, for display. */
 export function crownRoyalty(c: WellCase, rows: EconRow[], input: CaseEconInput, cfg: CanadaSettings): RoyaltyMonth[] {
-  const k = c.canada;
-  if (!k || k.province === "other" || !(k.crownShare > 0) || (c.interest ?? "wi") !== "wi") return [];
-  const cad = cfg.cadPerUsd;
-  const btu = input.market.btu_factor || 1;
-  const boeGas = DEFAULT_KNOBS.boeGas;
-  // Alberta and B.C.: 5% until gross revenue since first production reaches C*.
-  const allowance = cStar(k.tvdM ?? 0, k.tllM ?? (c.lateralFt ? c.lateralFt * 0.3048 : 0), k.proppantT ?? 0);
+  const spec = input.crown ?? crownSpecFor(c, cfg);
+  if (!spec) return [];
   const first = rows[0];
-  const histRev =
-    k.priorRevenueCad ??
-    (first ? c.history.reduce((a, h) => a + (h.oil * first.oilPrice + h.gas * first.gasPrice) * cad, 0) : 0);
-  let cumRev = histRev;
-  let cumOilM3 = c.history.reduce((a, h) => a + h.oil, 0) * M3_PER_BBL;
+  const st: CrownState = {
+    cumRevCad:
+      spec.priorRevenueCad ??
+      (first ? ((input.cumOil ?? 0) * first.oilPrice + (input.cumGas ?? 0) * first.gasPrice) * spec.cadPerUsd : 0),
+    cumOilM3: (input.cumOil ?? 0) * M3_PER_BBL,
+  };
+  const btu = input.market.btu_factor || 1;
   return rows.map((r) => {
-    const rev8 = r.oil * r.oilPrice + r.gas * r.gasPrice + r.ngl * r.nglPrice;
-    const share = k.crownShare * r.wi;
-    let oilRate = 0;
-    let gasRate = 0;
-    let nglRate = 0;
-    let phase: RoyaltyMonth["phase"] = "none";
-    if (rev8 > 0) {
-      if (k.province === "SK") {
-        const pp = priceCadM3(r.oilPrice, cad);
-        const s = cfg.sk;
-        if (cumOilM3 < s.incentiveM3) {
-          phase = "incentive";
-          oilRate = gasRate = nglRate = s.incentiveRate;
-        } else {
-          phase = "post-payout";
-          const f = clamp((pp - s.lowPriceCadM3) / Math.max(1, s.highPriceCadM3 - s.lowPriceCadM3), 0, 1);
-          oilRate = nglRate = s.minRate + f * (s.maxRate - s.minRate);
-          gasRate = Math.max(s.minRate, oilRate * 0.6);
-        }
-      } else if (cumRev < allowance) {
-        phase = "pre-payout";
-        oilRate = gasRate = nglRate = 0.05;
-      } else {
-        phase = "post-payout";
-        const boe = r.oil + r.ngl + r.gas / boeGas;
-        const oilWell = r.oil + r.ngl >= (r.gas / boeGas);
-        const adj = oilWell ? abMaturity("oil", boe * M3_PER_BBL) : abMaturity("gas", (r.gas + (r.oil + r.ngl) * boeGas) * E3M3_PER_MCF);
-        oilRate = Math.max(0.05, abOilRate(priceCadM3(r.oilPrice, cad)) + adj);
-        gasRate = Math.max(0.05, abGasRate(priceCadGj(r.gasPrice, cad, btu)) + adj);
-        nglRate = Math.max(0.05, abNglRate(priceCadM3(r.nglPrice, cad)) + adj);
-      }
-    }
-    cumRev += rev8 * cad;
-    cumOilM3 += r.oil * M3_PER_BBL;
-    const royalty = share * (r.oil * r.oilPrice * oilRate + r.gas * r.gasPrice * gasRate + r.ngl * r.nglPrice * nglRate);
-    return { month: r.month, phase, oilRate, gasRate, nglRate, royalty };
+    const m = { oil: r.oil, gas: r.gas, ngl: r.ngl, oilPrice: r.oilPrice, gasPrice: r.gasPrice, nglPrice: r.nglPrice, btu, boeGas: DEFAULT_KNOBS.boeGas };
+    const rates = crownRates(spec, st, m);
+    crownAdvance(spec, st, m);
+    return { month: r.month, ...rates, royalty: r.crown ?? 0 };
   });
 }
 
-/** The engine's run with the Crown royalty taken out: cash flow, net volumes and every summary re-done. */
-export function withCrownRoyalty(c: WellCase, input: CaseEconInput, econ: CaseEcon, cfg: CanadaSettings): CaseEcon {
-  const roy = crownRoyalty(c, econ.rows, input, cfg);
-  if (!roy.length) return econ;
-  const rows = econ.rows.map((r, i) => {
-    const m = roy[i];
-    if (!m || !m.royalty) return { ...r };
-    const share = c.canada ? c.canada.crownShare * r.wi : 0;
-    return {
-      ...r,
-      taxes: r.taxes + m.royalty,
-      netCf: r.netCf - m.royalty,
-      atCf: r.atCf - m.royalty,
-      netOil: Math.max(0, r.netOil - share * r.oil * m.oilRate),
-      netGas: Math.max(0, r.netGas - share * r.gas * m.gasRate),
-      netNgl: Math.max(0, r.netNgl - share * r.ngl * m.nglRate),
-      sevBasis: `${r.sevBasis} + Crown royalty ${c.canada?.province}`,
-    };
-  });
-  const out = finishCase(input, rows, {
-    hit: econ.economicLimitHit,
-    limitReason: econ.limitReason,
-    reversionMonth: econ.reversionMonth,
-    projects: econ.projects,
-    warnings: econ.warnings,
-    declinePartial: econ.declinePartial,
-  });
-  return { ...out, crownRoyalty: roy.reduce((a, m) => a + m.royalty, 0) } as CaseEcon;
-}
-
-/** Crown royalty total, US dollars, when a run carries one. */
-export const crownOf = (e: CaseEcon): number => (e as CaseEcon & { crownRoyalty?: number }).crownRoyalty ?? 0;
+/** Crown royalty total, US dollars, that a run paid. */
+export const crownOf = (e: CaseEcon): number => e.rows.reduce((a, r) => a + (r.crown ?? 0), 0);
 
 // ---------- Canadian income tax ----------
 
