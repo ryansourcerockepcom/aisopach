@@ -11,6 +11,7 @@ import { DealScreen } from "./screens/Deal.tsx";
 import { Import } from "./screens/Import.tsx";
 import { setDisplay } from "./format.ts";
 import type { CaseSet } from "./operators.ts";
+import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
@@ -42,21 +43,48 @@ type Tab =
   | "typecurves"
   | "deal"
   | "bank"
+  | "glossary"
   | "settings"
   | "account";
-const TABS: [Tab, string][] = [
-  ["dashboard", "Dashboard"],
-  ["import", "Import"],
-  ["cases", "Cases"],
-  ["groups", "Groups"],
-  ["scenarios", "Scenarios"],
-  ["risk", "Risk"],
-  ["typecurves", "Type curves"],
-  ["deal", "Value a deal"],
-  ["bank", "Banks"],
-  ["settings", "Settings"],
-  ...(LIVE ? ([["account", "Account"]] as [Tab, string][]) : []),
+
+/** The sections, grouped by the job someone came to do; each with one line on what it is for. */
+const NAV: { group: string; items: [Tab, string, string][] }[] = [
+  {
+    group: "Your book",
+    items: [
+      ["dashboard", "Home", "What your reserves and resources are worth, at a glance"],
+      ["import", "Add data", "Drop in production, reports or exports from other software"],
+      ["cases", "Wells", "Every well: its forecast, costs and interest"],
+    ],
+  },
+  {
+    group: "Understand it",
+    items: [
+      ["groups", "Where the value is", "Totals by county, operator, lease or any field, down to the well"],
+      ["scenarios", "What if", "The book under different prices, costs and timing, side by side"],
+      ["risk", "Risk", "What moves the value most, and the range of outcomes"],
+      ["typecurves", "New wells", "Build a type curve from your wells and apply it to new locations"],
+    ],
+  },
+  {
+    group: "Deals and lenders",
+    items: [
+      ["deal", "Value a deal", "What to pay for wells, minerals or royalties"],
+      ["bank", "Banks", "Borrowing base, what changed since last year, and the lookback"],
+    ],
+  },
 ];
+const FOOT_NAV: [Tab, string, string][] = [
+  ["glossary", "Words explained", "Plain meanings of every industry term used here"],
+  ["settings", "Settings", "Effective date, prices, costs, units and currency"],
+  ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
+];
+const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV].map(([k, l]) => [k, l])) as Record<
+  Tab,
+  string
+>;
+
+const LARGE = "aisopach-forecast/large-text";
 
 /** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
 export function App() {
@@ -76,6 +104,10 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
     new URLSearchParams(location.search).has("checkout") ? "account" : load().cases.length ? "dashboard" : "import",
   );
   const [open, setOpen] = useState<string | null>(null);
+  const [large, setLarge] = useState(() => localStorage.getItem(LARGE) === "1");
+  useEffect(() => {
+    localStorage.setItem(LARGE, large ? "1" : "0");
+  }, [large]);
   const [chosenSet, setCaseSet] = useState<CaseSet>("1P");
   // Under the SEC only reserves exist, so a resource class picked under PRMS falls back to proved.
   const caseSet: CaseSet =
@@ -99,8 +131,32 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
     setTab("cases");
   };
 
+  const go = (k: Tab) => {
+    setTab(k);
+    if (k !== "cases") setOpen(null);
+    window.scrollTo(0, 0);
+  };
+  const navItem = ([k, label, hint]: [Tab, string, string]) => (
+    <li key={k}>
+      <button
+        type="button"
+        className={tab === k ? "on" : ""}
+        aria-current={tab === k ? "page" : undefined}
+        title={hint}
+        onClick={() => go(k)}
+      >
+        <span>{label}</span>
+        {k === "cases" && book.cases.length ? <span className="count">{book.cases.length}</span> : null}
+        <small>{hint}</small>
+      </button>
+    </li>
+  );
+
   return (
-    <div className="shell">
+    <div className={`shell${large ? " large" : ""}`}>
+      <a className="skip" href="#content">
+        Skip to the page
+      </a>
       <header className="top">
         <div className="brand">
           <img src="/mark.svg" alt="" width={28} height={28} />
@@ -109,46 +165,64 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
           </span>
           <span className="product">Forecast</span>
         </div>
-        <nav className="tabs" aria-label="Sections">
-          {TABS.map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={tab === k ? "on" : ""}
-              aria-current={tab === k ? "page" : undefined}
-              onClick={() => {
-                setTab(k);
-                if (k !== "cases") setOpen(null);
-              }}
-            >
-              {label}
-              {k === "cases" && book.cases.length ? <span className="count">{book.cases.length}</span> : null}
-            </button>
-          ))}
-        </nav>
-        <fieldset className="mode" aria-label="Reporting standard">
-          {(["sec", "prms"] as const).map((m) => (
-            <label key={m} className={book.settings.mode === m ? "on" : ""}>
-              <input
-                type="radio"
-                name="mode"
-                checked={book.settings.mode === m}
-                onChange={() => setMode(m)}
-              />
-              {m === "sec" ? "SEC" : "SPE-PRMS"}
-            </label>
-          ))}
-        </fieldset>
+        <span className="where" aria-hidden="true">
+          {LABEL[tab]}
+        </span>
+        <div className="topright">
+          <span className="modelabel" title="Which rules the reserves are reported under">
+            Reporting standard
+          </span>
+          <fieldset className="mode" aria-label="Reporting standard">
+            {(["sec", "prms"] as const).map((m) => (
+              <label
+                key={m}
+                className={book.settings.mode === m ? "on" : ""}
+                title={
+                  m === "sec"
+                    ? "SEC: US public-company rules. Reserves only; resources are not reported."
+                    : "SPE-PRMS: the industry standard. Reserves, contingent and prospective resources."
+                }
+              >
+                <input type="radio" name="mode" checked={book.settings.mode === m} onChange={() => setMode(m)} />
+                {m === "sec" ? "SEC" : "SPE-PRMS"}
+              </label>
+            ))}
+          </fieldset>
+          <button
+            type="button"
+            className={`textsize${large ? " on" : ""}`}
+            aria-pressed={large}
+            title="Larger text"
+            onClick={() => setLarge((x) => !x)}
+          >
+            A<span aria-hidden="true">+</span>
+            <span className="sr">Larger text</span>
+          </button>
+        </div>
       </header>
 
-      <main className="page">
+      <div className="body">
+        <nav className="side" aria-label="Sections">
+          {NAV.map((g) => (
+            <div key={g.group} className="navgroup">
+              <p className="navhead">{g.group}</p>
+              <ul>{g.items.map(navItem)}</ul>
+            </div>
+          ))}
+          <div className="navgroup foot-nav">
+            <ul>{FOOT_NAV.map(navItem)}</ul>
+          </div>
+        </nav>
+        <div className="main">
+      <main className="page" id="content" tabIndex={-1}>
         {tab === "dashboard" && (
           <DashboardScreen
             book={book}
             dashboard={ev.dashboard}
             onOpen={openCase}
             onDemo={loadDemo}
-            onImport={() => setTab("import")}
+            onImport={() => go("import")}
+            onGo={(k) => go(k as Tab)}
           />
         )}
         {tab === "import" && (
@@ -179,6 +253,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} />}
         {tab === "deal" && <DealScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
+        {tab === "glossary" && <GlossaryScreen />}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
       </main>
@@ -186,6 +261,8 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         Evaluator's analysis, computed by the AIsopach engine. Not a reserves report until signed by a qualified
         reserves evaluator.
       </footer>
+        </div>
+      </div>
     </div>
   );
 }

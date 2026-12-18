@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  BASIS_CATS,
   BID_BASIS_LABEL,
   type BidBasis,
   bidAt,
@@ -118,12 +119,15 @@ export function DealScreen({
             />
           </div>
           <ul className="picks">
-            {shown.map((c) => (
-              <li key={c.id}>
-                <label className="check">
+            {shown.map((c) => {
+              const counts = BASIS_CATS[basis].includes(c.category);
+              return (
+              <li key={c.id} className={counts ? "" : "off"}>
+                <label className="check" title={counts ? undefined : `${c.category} does not count under "${BID_BASIS_LABEL[basis]}".`}>
                   <input
                     type="checkbox"
-                    checked={picked.has(c.id)}
+                    disabled={!counts}
+                    checked={counts && picked.has(c.id)}
                     onChange={() =>
                       setPicked((s) => {
                         const n = new Set(s);
@@ -138,10 +142,12 @@ export function DealScreen({
                     {" "}
                     · {c.category} · {INTEREST_LABEL[c.interest ?? "wi"]}
                     {isCostFree(c) ? ` ${pct(c.nri)}` : ` ${pct(c.wi)} WI`}
+                    {counts ? "" : " · not counted"}
                   </span>
                 </label>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
 

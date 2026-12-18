@@ -54,7 +54,7 @@ export function TypeCurvesScreen({ book, setBook }: { book: Book; setBook: (f: (
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Type curves</p>
+          <p className="eyebrow">New wells: type curves</p>
           <h1>Forecast new wells from the wells you already have</h1>
         </div>
         <p className="muted">

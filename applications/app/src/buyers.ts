@@ -14,7 +14,7 @@ export const BID_BASIS_LABEL: Record<BidBasis, string> = {
   "1p": "All proved (1P)",
   "2p": "Proved + probable (2P)",
 };
-const BASIS_CATS: Record<BidBasis, string[]> = {
+export const BASIS_CATS: Record<BidBasis, string[]> = {
   pdp: ["PDP"],
   pd: ["PDP", "PDNP"],
   "1p": ["PDP", "PDNP", "PUD"],

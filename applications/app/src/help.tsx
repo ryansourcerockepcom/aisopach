@@ -25,6 +25,22 @@ export const GLOSSARY: Record<string, string> = {
   EUR: "Estimated ultimate recovery: everything a well will produce over its life.",
   "Net cash flow": "Revenue less taxes, operating costs and capital, your share, undiscounted.",
   Analog: "A producing well used as a guide for wells not yet drilled nearby.",
+  PDP: "Proved developed producing: wells on production today.",
+  PDNP: "Proved developed non-producing: wells drilled but shut in or waiting on a fix or pipeline.",
+  PUD: "Proved undeveloped: locations not yet drilled that are reasonably certain to be.",
+  "Contingent resources": "Oil and gas that has been found but is not yet commercial, for example waiting on a market or approval.",
+  "Prospective resources": "Oil and gas not yet discovered, estimated before drilling and before the chance of finding it.",
+  "Working interest": "A share of a well that pays its share of the costs and receives its share of production after royalties.",
+  "NRI": "Net revenue interest: the share of production revenue an owner receives after royalties.",
+  Royalty: "A share of production paid free of drilling and operating costs. Mineral owners hold royalties.",
+  ORRI: "Overriding royalty: a royalty carved out of a working interest that ends when the lease ends.",
+  "Borrowing base": "How much a bank will lend against the reserves: their value on the bank's prices, risked by category, times an advance rate.",
+  Rollforward: "Last booking's reserves, plus every change since (revisions, new wells, purchases), less production and sales, equals today's.",
+  Lookback: "Last year's forecast set against what the wells actually produced.",
+  "Effective date": "The date the evaluation is as of. Production before it is history; after it is forecast.",
+  "Decline curve": "How a well's rate falls over time. The app fits one to each well's history (Arps).",
+  SEC: "The US Securities and Exchange Commission's rules for reporting reserves. Reserves only, on 12-month average prices.",
+  "SPE-PRMS": "The industry's Petroleum Resources Management System: reserves, contingent and prospective resources.",
 };
 
 /** A term with its plain-words meaning on hover and focus. */

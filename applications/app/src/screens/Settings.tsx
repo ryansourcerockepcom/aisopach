@@ -11,15 +11,15 @@ import {
 import type { Book, Settings } from "../workbench.ts";
 
 /** Market inputs; a price is entered in the evaluator's currency and units and stored per barrel/mcf in USD. */
-const MARKET_FIELDS: [keyof Market, string, PriceKind | null][] = [
-  ["oil_diff", "Oil differential", "per_bbl"],
-  ["gas_diff", "Gas differential", "per_mmbtu"],
+const MARKET_FIELDS: [keyof Market, string, PriceKind | "pct" | null][] = [
+  ["oil_diff", "Oil differential (your price less WTI)", "per_bbl"],
+  ["gas_diff", "Gas differential (your price less Henry Hub)", "per_mmbtu"],
   ["btu_factor", "Gas heat content factor", null],
   ["gathering_per_mcf", "Gathering", "per_mcf"],
   ["transport_per_bbl", "Oil transport", "per_bbl"],
-  ["sev_tax_oil_pct", "Oil severance or royalty tax, fraction", null],
-  ["sev_tax_gas_pct", "Gas severance or royalty tax, fraction", null],
-  ["ad_val_pct", "Ad valorem or property tax, fraction", null],
+  ["sev_tax_oil_pct", "Oil severance or production tax, %", "pct"],
+  ["sev_tax_gas_pct", "Gas severance or production tax, %", "pct"],
+  ["ad_val_pct", "Ad valorem or property tax, %", "pct"],
   ["water_disposal_per_bbl", "Water disposal", "per_bbl"],
 ];
 
@@ -31,8 +31,10 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
   const set = (patch: Partial<Settings>) => setBook((b) => ({ ...b, settings: { ...b.settings, ...patch } }));
   const setDisplay = (patch: Partial<Display>) => set({ display: { ...d, ...patch } });
   const num = (v: string) => (v === "" ? 0 : Number(v));
-  const shown = (kind: PriceKind | null, v: number) => (kind ? round(priceToDisplay(kind, v, d)) : v);
-  const stored = (kind: PriceKind | null, v: number) => (kind ? priceFromDisplay(kind, v, d) : v);
+  const shown = (kind: PriceKind | "pct" | null, v: number) =>
+    kind === "pct" ? round(v * 100) : kind ? round(priceToDisplay(kind, v, d)) : v;
+  const stored = (kind: PriceKind | "pct" | null, v: number) =>
+    kind === "pct" ? v / 100 : kind ? priceFromDisplay(kind, v, d) : v;
   const usd = d.currency === "USD";
   return (
     <>
@@ -72,12 +74,12 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
             These are the SEC twelve-month first-day-of-month average prices
           </label>
           <label className="field">
-            <span>Cost escalation, fraction per year (SEC holds costs flat)</span>
+            <span>Cost increase, % a year (SEC holds costs flat, so leave 0 for SEC)</span>
             <input
               type="number"
               step="any"
-              value={s.costEscPct}
-              onChange={(e) => set({ costEscPct: num(e.target.value) })}
+              value={round(s.costEscPct * 100)}
+              onChange={(e) => set({ costEscPct: num(e.target.value) / 100 })}
             />
           </label>
         </section>
@@ -131,13 +133,16 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
             switching back and forth never changes a result.
           </p>
         </section>
-        <section className="panel">
-          <h2>Market and taxes</h2>
+        <details className="panel more">
+          <summary>
+            <h2>Market and taxes</h2>
+            <span className="muted small">Differentials, gathering, transport, taxes. The defaults suit a Permian well.</span>
+          </summary>
           {MARKET_FIELDS.map(([k, label, kind]) => (
             <label className="field" key={k}>
               <span>
                 {label}
-                {kind ? `, ${priceUnit(kind, d)}` : ""}
+                {kind && kind !== "pct" ? `, ${priceUnit(kind, d)}` : ""}
               </span>
               <input
                 type="number"
@@ -147,7 +152,7 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
               />
             </label>
           ))}
-        </section>
+        </details>
         <section className="panel">
           <h2>This book</h2>
           <p className="muted small">

@@ -13,6 +13,8 @@ import {
   type StreamModel,
 } from "../engine/engine.ts";
 import { boe, boeUnit, currencySymbol, getDisplay, int, oil, pct, priceFromDisplay, priceToDisplay, priceUnit, usd } from "../format.ts";
+import { IRR_CEILING } from "../engine/engine.ts";
+import { Term } from "../help.tsx";
 import { type Book, type CaseRun, INTEREST_LABEL, type Interest, isCostFree, type WellCase } from "../workbench.ts";
 
 type Props = {
@@ -40,15 +42,22 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
         }}
       />
     );
-  const shown = book.cases.filter((x) =>
-    `${x.name} ${x.api} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()),
-  );
+  // Wells the engine could not run come first, so nothing that needs attention hides at the bottom.
+  const shown = book.cases
+    .filter((x) => `${x.name} ${x.api} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()))
+    .sort((a, b) => Number(!!runs.get(b.id)?.error) - Number(!!runs.get(a.id)?.error));
+  const failing = book.cases.filter((x) => runs.get(x.id)?.error).length;
   return (
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Cases</p>
+          <p className="eyebrow">Wells</p>
           <h1>{book.cases.length} wells and projects</h1>
+          <p className="muted">
+            {failing
+              ? `${failing} need${failing === 1 ? "s" : ""} attention: the engine could not forecast ${failing === 1 ? "it" : "them"}. They are listed first.`
+              : "Every well has a forecast. Click one to see it, change its forecast, costs or interest."}
+          </p>
         </div>
         <input
           className="search"
@@ -62,13 +71,15 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
         <table className="grid">
           <thead>
             <tr>
-              <th>Case</th>
+              <th>Well</th>
               <th>Category</th>
-              <th>Interest</th>
+              <th>Interest (WI / NRI)</th>
               <th>History</th>
               <th>Net {boeUnit(getDisplay())}</th>
-              <th>PV10</th>
-              <th>IRR</th>
+              <th>
+                <Term k="PV10" />
+              </th>
+              <th>Return (IRR)</th>
             </tr>
           </thead>
           <tbody>
@@ -82,7 +93,9 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
                     </button>
                     <div className="muted small">{x.api}</div>
                   </td>
-                  <td>{x.category}</td>
+                  <td>
+                    <Term k={x.category}>{x.category}</Term>
+                  </td>
                   <td>
                     {isCostFree(x) ? `${x.interest === "orri" ? "ORRI" : "Royalty"} ${pct(x.nri)}` : `${pct(x.wi)} / ${pct(x.nri)}`}
                   </td>
@@ -91,7 +104,9 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
                     <>
                       <td>{boe(r.econ.net.boe)}</td>
                       <td>{usd(r.econ.pv["10"] ?? 0)}</td>
-                      <td>{r.econ.irr == null ? "n/a" : pct(r.econ.irr)}</td>
+                      <td title={r.econ.irr == null || r.econ.irr >= IRR_CEILING ? "No money to invest, so no return to measure." : undefined}>
+                        {r.econ.irr == null || r.econ.irr >= IRR_CEILING ? "no investment" : pct(r.econ.irr)}
+                      </td>
                     </>
                   ) : (
                     <td colSpan={3} className="warn">
@@ -189,7 +204,7 @@ function CaseDetail({
       <section className="head">
         <div>
           <button type="button" className="link" onClick={back}>
-            All cases
+            All wells
           </button>
           <h1>{c.name}</h1>
           <p className="muted">
