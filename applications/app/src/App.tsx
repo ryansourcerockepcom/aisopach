@@ -4,6 +4,8 @@ import { LIVE, intake, proposeExtraction, proposeMapping } from "./live/api.ts";
 import { Session } from "./live/auth.ts";
 import { Account } from "./screens/Account.tsx";
 import { Cases } from "./screens/Cases.tsx";
+import { demoPriorBooking } from "./banks.ts";
+import { BankScreen } from "./screens/Bank.tsx";
 import { DashboardScreen } from "./screens/Dashboard.tsx";
 import { DealScreen } from "./screens/Deal.tsx";
 import { Import } from "./screens/Import.tsx";
@@ -39,6 +41,7 @@ type Tab =
   | "risk"
   | "typecurves"
   | "deal"
+  | "bank"
   | "settings"
   | "account";
 const TABS: [Tab, string][] = [
@@ -50,6 +53,7 @@ const TABS: [Tab, string][] = [
   ["risk", "Risk"],
   ["typecurves", "Type curves"],
   ["deal", "Value a deal"],
+  ["bank", "Banks"],
   ["settings", "Settings"],
   ...(LIVE ? ([["account", "Account"]] as [Tab, string][]) : []),
 ];
@@ -80,7 +84,8 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
   const loadDemo = () =>
     setBook((b) => {
       const d = demoBook(thisMonth());
-      return { ...d, settings: { ...d.settings, display: b.settings.display } };
+      // The demo comes with last year's booking, so the rollforward and lookback have something to compare.
+      return { ...d, settings: { ...d.settings, display: b.settings.display }, bookings: [demoPriorBooking(d)] };
     });
   // Every number on screen is formatted in the book's units and currency; set before the screens draw.
   setDisplay(book.settings.display);
@@ -173,6 +178,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "risk" && <RiskScreen book={book} set={caseSet} setSet={setCaseSet} />}
         {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} />}
         {tab === "deal" && <DealScreen book={book} runs={ev.runs} onOpen={openCase} />}
+        {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
       </main>

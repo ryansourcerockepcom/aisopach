@@ -39,6 +39,11 @@ bottom. Open questions sit at the end until he answers them.
 - Buyers phase started on Ryan's "What's next? Go ahead and start building." (voice, 2026-12-17): mineral and
   production buyer features as PR 5 on PR 4, nothing merged or deployed.
 
+- Banks phase started on Ryan's "Yeah, go ahead and start it if you can." (voice, 2026-12-18), as PR 6 on PR 5.
+  After it, a full UI/UX design pass across the app as its own PR ("Yep, that works.").
+- Default bank terms until a lender's letter says otherwise: $60 oil and $3.00 gas flat, costs flat, PV9,
+  PDP 100%, PDNP 50%, PUD 25%, probable and possible 0%, 60% advance. All editable on the Banks screen.
+
 ### How units and currency work (operator phase)
 
 - The engine, the stored book and every API keep barrels, mcf and US dollars. Units (field or metric: m³,

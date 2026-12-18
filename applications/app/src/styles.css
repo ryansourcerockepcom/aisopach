@@ -134,8 +134,11 @@ select {
   display: flex;
   gap: 4px;
   flex: 1;
+  min-width: 0;
+  overflow-x: auto;
 }
 .tabs button {
+  white-space: nowrap;
   background: none;
   border: 0;
   padding: 8px 12px;
@@ -688,4 +691,67 @@ button:disabled {
 .kpis.compact + .grid,
 .grid + .field.inline {
   margin-top: 16px;
+}
+/* Banks: the risk-factor grid, the rollforward bars and the lookback's paired columns. */
+.riskgrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.waterfall {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.waterfall .trow {
+  grid-template-columns: minmax(14rem, 22rem) 1fr;
+}
+.waterfall .ttrack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+}
+.hbar.edge {
+  background: var(--fog);
+}
+.wval {
+  font: 12px var(--mono);
+  color: var(--white);
+  white-space: nowrap;
+}
+.pairs {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  height: 180px;
+  margin-bottom: 8px;
+}
+.pair {
+  flex: 1;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  height: 100%;
+  gap: 4px;
+}
+.pair .bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.pair .bar {
+  flex: 1;
+  border-radius: 4px 4px 0 0;
+  min-height: 1px;
+}
+.pair .bar.fc {
+  background: var(--fog);
+}
+.pair .bar.ac {
+  background: var(--s1);
+}
+.pair .tick {
+  text-align: center;
+  color: var(--dim);
+  font: 10px var(--mono);
 }

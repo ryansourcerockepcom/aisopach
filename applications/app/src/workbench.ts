@@ -24,6 +24,7 @@ import {
   runCase,
 } from "./engine/engine.ts";
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
+import type { BankTerms, Booking } from "./banks.ts";
 import { DEFAULT_DISPLAY, type Display } from "./format.ts";
 
 export interface WellCase {
@@ -106,6 +107,10 @@ export interface Book {
   cases: WellCase[];
   settings: Settings;
   typeCurves?: SavedTypeCurve[];
+  /** Bookings saved for rollforwards and lookbacks. */
+  bookings?: Booking[];
+  /** The lender's deck, rate and risk factors for the borrowing base. */
+  bank?: BankTerms;
 }
 
 export const DEFAULT_MARKET: Market = {
@@ -146,6 +151,7 @@ export function withDefaults(b: Book): Book {
       display: { ...base.display, ...b.settings?.display },
     },
     typeCurves: b.typeCurves ?? [],
+    bookings: b.bookings ?? [],
   };
 }
 

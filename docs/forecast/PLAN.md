@@ -61,7 +61,13 @@ docs/forecast/                   this plan and the decision log
    offer earns, PV at several rates, value per flowing barrel, per producing barrel and per net acre, the
    cash-flow multiple and payback; a data-room summary (production profile, top wells) and an owner
    statement-style forecast. Read-only share links need the API and come with the sharing work.
-7. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+7. **Banks** (PR 6). Borrowing base on the lender's flat deck, discount rate, risk factors by category and
+   advance rate, with the checks a lender makes (PDP share, next year's cash flow, reserve life); saved
+   bookings; the reserves rollforward from a booking to now (the engine's reconcile, by class and well by well);
+   the lookback of a booking's forecast against the production that came in. Read-only lender access needs the
+   API and comes with the sharing work.
+8. **Design pass** (PR 7). The whole app reviewed for ease of use once every piece is on screen.
+9. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks
