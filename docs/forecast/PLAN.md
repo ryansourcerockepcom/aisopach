@@ -91,7 +91,18 @@ docs/forecast/                   this plan and the decision log
    constant prices, in C$ and metric. The Crown royalty is charged inside the engine with the severance
    taxes (app `src/engine/crown.ts`, Rust twin `services/lambdas/engine/src/crown.rs`), so the economic
    limit, scenarios, the tornado, Monte Carlo, groups, reports and the borrowing base all see it.
-13. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+13. **Price decks** (PR 8). Named decks kept with the book: flat, escalated, pasted futures strips or a
+   consultant's annual deck (any period format), with escalation and caps past the last price. One deck is
+   active for the book, any well can use its own, and the book is valued on every deck side by side. Under the
+   SEC the book keeps the flat average prices; the borrowing base keeps the lender's flat deck.
+14. **Checks** (PR 8). A data-quality review of the whole book on every change: interests (NRI over WI,
+   ranges, burdens), production (duplicates, negatives, gaps, spikes, stale data), categories against the data
+   (shut-in PDP, undeveloped with history, PUD without capital, the SEC five-year rule), forecasts (b over 2,
+   no terminal decline, a start far from the last production) and economics. Mechanical fixes are one click.
+15. **History and locked bookings** (PR 8). Every change to the book is recorded (who, what, from, to, when),
+   repeated edits merged, kept in the book and its backup, searchable and downloadable. A booking can be
+   locked: it keeps a full copy of the book as booked and can no longer be renamed or deleted.
+16. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks

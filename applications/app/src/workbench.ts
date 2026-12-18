@@ -39,6 +39,7 @@ import { STATE_SEVERANCE } from "./engine/severance.ts";
 import { deckFor, deckPoints, type PriceDeck } from "./decks.ts";
 import { type CanadaSettings, type CanadaWell, canadaSettings, crownSpecFor } from "./canada.ts";
 import { DEFAULT_DISPLAY, type Display } from "./format.ts";
+import type { AuditEntry } from "./audit.ts";
 import type { ReportSpec } from "./reports.ts";
 
 export interface WellCase {
@@ -200,6 +201,8 @@ export interface Book {
   reports?: ReportSpec[];
   /** Company name and logo printed on reports. */
   brand?: { company: string; logo: string | null };
+  /** Every change to the book, oldest first (audit.ts). */
+  audit?: AuditEntry[];
 }
 
 export const DEFAULT_MARKET: Market = {

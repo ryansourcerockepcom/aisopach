@@ -123,6 +123,9 @@ export interface Booking {
   pv10: Record<string, number>;
   /** Gross oil and gas each case was forecast to make, month by month, for the first 36 months. */
   forecast: Record<string, { month: string; oil: number; gas: number }[]>;
+  /** Locked: no renaming or deleting, and a full copy of the book as booked is kept. */
+  locked?: { at: string; by: string } | null;
+  snapshot?: Book | null;
 }
 
 export function makeBooking(book: Book, name: string, created: string, runs?: Map<string, CaseRun>): Booking {

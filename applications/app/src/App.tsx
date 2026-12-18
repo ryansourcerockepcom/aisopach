@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
 import { LIVE, intake, proposeExtraction, proposeMapping } from "./live/api.ts";
 import { Session } from "./live/auth.ts";
@@ -19,6 +20,7 @@ import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
 import { checkBook } from "./checks.ts";
 import { ChecksScreen } from "./screens/Checks.tsx";
+import { HistoryScreen } from "./screens/History.tsx";
 import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
@@ -49,6 +51,7 @@ type Tab =
   | "reports"
   | "decks"
   | "checks"
+  | "history"
   | "canada"
   | "deal"
   | "bank"
@@ -67,6 +70,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["reports", "Reports", "Print, export to Excel, ARIES or PHDWin, or build your own"],
       ["decks", "Price decks", "Flat, escalated, strip or consultant decks, and the value on each"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
+      ["history", "History", "Every change to the book: who, what, from and to, and when"],
     ],
   },
   {
@@ -98,6 +102,7 @@ const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV].m
 >;
 
 const LARGE = "aisopach-forecast/large-text";
+const WHO = "aisopach-forecast/who";
 
 /** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
 export function App() {
@@ -112,7 +117,17 @@ export function App() {
 }
 
 function Workbench({ session, onSignOut }: { session: Session | null; onSignOut: () => void }) {
-  const [book, setBook] = useState<Book>(load);
+  const [book, setRaw] = useState<Book>(load);
+  // Who is making changes, for the change history; set on the History screen, kept in this browser.
+  const [who, setWho] = useState(() => localStorage.getItem(WHO) || "You");
+  useEffect(() => {
+    localStorage.setItem(WHO, who);
+  }, [who]);
+  // Every change to the book goes through here, so the change history records it.
+  const setBook = useCallback(
+    (f: Book | ((b: Book) => Book)) => setRaw((b) => withAudit(b, typeof f === "function" ? f(b) : f, who)),
+    [who],
+  );
   const [tab, setTab] = useState<Tab>(() =>
     new URLSearchParams(location.search).has("checkout") ? "account" : load().cases.length ? "dashboard" : "import",
   );
@@ -277,8 +292,9 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} runs={ev.runs} />}
         {tab === "deal" && <DealScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "canada" && <CanadaScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
-        {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
+        {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} who={who} />}
         {tab === "glossary" && <GlossaryScreen />}
+        {tab === "history" && <HistoryScreen book={book} who={who} setWho={setWho} onOpen={openCase} />}
         {tab === "checks" && <ChecksScreen book={book} setBook={setBook} issues={issues} onOpen={openCase} />}
         {tab === "decks" && <DecksScreen book={book} setBook={setBook} />}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}

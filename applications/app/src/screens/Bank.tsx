@@ -13,7 +13,10 @@ import type { RollLine } from "../engine/analysis.ts";
 import { RESOURCE_CATEGORY_LABEL } from "../engine/engine.ts";
 import { boe, boeUnit, getDisplay, pct, priceFromDisplay, priceToDisplay, priceUnit, usd } from "../format.ts";
 import { Answer, Term } from "../help.tsx";
+import { canChange, lockBooking } from "../audit.ts";
+import { backupJson } from "../reports.ts";
 import type { Book, CaseRun } from "../workbench.ts";
+import { download } from "./Reports.tsx";
 
 type View = "base" | "roll" | "lookback";
 const VIEWS: [View, string][] = [
@@ -27,13 +30,16 @@ export function BankScreen({
   setBook,
   runs,
   onOpen,
+  who,
 }: {
   book: Book;
   setBook: (f: (b: Book) => Book) => void;
   runs: Map<string, CaseRun>;
   onOpen: (id: string) => void;
+  who: string;
 }) {
   const [view, setView] = useState<View>("base");
+  const [lockNew, setLockNew] = useState(false);
   const bookings = book.bookings ?? [];
   const [chosen, setChosen] = useState<string>("");
   const booking = bookings.find((b) => b.id === chosen) ?? bookings.filter((b) => b.asOf < book.settings.asOf).at(-1);
@@ -86,13 +92,20 @@ export function BankScreen({
               className="primary"
               onClick={() => {
                 const b = makeBooking(book, name, new Date().toISOString().slice(0, 10), runs);
-                setBook((x) => ({ ...x, bookings: [...(x.bookings ?? []), b] }));
+                setBook((x) => {
+                  const next = { ...x, bookings: [...(x.bookings ?? []), b] };
+                  return lockNew ? lockBooking(next, b.id, who, new Date().toISOString()) : next;
+                });
                 setName("");
-                setSaved(`Saved "${b.name}". Next year, compare against it here.`);
+                setSaved(`Saved "${b.name}"${lockNew ? " and locked it" : ""}. Next year, compare against it here.`);
               }}
             >
               Save booking
             </button>
+            <label className="check">
+              <input type="checkbox" checked={lockNew} onChange={(e) => setLockNew(e.target.checked)} />
+              Lock it
+            </label>
           </div>
           {saved && (
             <p className="notes" role="status">
@@ -101,8 +114,10 @@ export function BankScreen({
           )}
           <p className="muted small">
             A booking freezes each well's category, reserves and forecast as they stand today, so next year you can see
-            what changed and how the forecast held up.
+            what changed and how the forecast held up. A locked booking also keeps a full copy of the book as booked, and
+            can no longer be renamed or deleted: the record an auditor or lender asks for.
           </p>
+          {bookings.length > 0 && <BookingList book={book} setBook={setBook} who={who} />}
         </section>
       )}
 
@@ -522,5 +537,81 @@ function LookbackView({ book, booking, onOpen }: { book: Book; booking: Booking;
       </table>
       <p className="muted small">Gross (8/8) volumes in bbl and mcf, as reported, so the comparison is like for like.</p>
     </section>
+  );
+}
+
+function BookingList({ book, setBook, who }: { book: Book; setBook: (f: (b: Book) => Book) => void; who: string }) {
+  const list = book.bookings ?? [];
+  const set = (f: (bs: Booking[]) => Booking[]) => setBook((b) => ({ ...b, bookings: f(b.bookings ?? []) }));
+  return (
+    <table className="grid">
+      <thead>
+        <tr>
+          <th>Booking</th>
+          <th>Effective</th>
+          <th>Saved</th>
+          <th>Status</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {list.map((b) => (
+          <tr key={b.id}>
+            <td>
+              {canChange(b) ? (
+                <input
+                  className="cell"
+                  style={{ minWidth: 260 }}
+                  value={b.name}
+                  aria-label="Booking name"
+                  onChange={(e) => set((bs) => bs.map((x) => (x.id === b.id ? { ...x, name: e.target.value } : x)))}
+                />
+              ) : (
+                b.name
+              )}
+            </td>
+            <td>{b.asOf}</td>
+            <td>{b.created}</td>
+            <td>{b.locked ? `Locked ${b.locked.at.slice(0, 10)} by ${b.locked.by}` : "Open"}</td>
+            <td>
+              <div className="row">
+                {b.snapshot && (
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => download(`${b.name.replace(/[^\w.-]+/g, "-")}-as-booked.json`, backupJson(b.snapshot as Book), "application/json")}
+                  >
+                    Download the book as booked
+                  </button>
+                )}
+                {canChange(b) && (
+                  <>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => {
+                        if (confirm(`Lock "${b.name}"? It keeps a copy of the book as it is now, and can no longer be renamed or deleted.`))
+                          setBook((x) => lockBooking(x, b.id, who, new Date().toISOString()));
+                      }}
+                    >
+                      Lock
+                    </button>
+                    <button
+                      type="button"
+                      className="link danger"
+                      onClick={() => {
+                        if (confirm(`Delete the booking "${b.name}"?`)) set((bs) => bs.filter((x) => x.id !== b.id));
+                      }}
+                    >
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
