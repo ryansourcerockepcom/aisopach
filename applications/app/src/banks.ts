@@ -54,7 +54,8 @@ const fromStart = (e: CaseEcon, start: string) => e.rows.filter((r) => r.month >
 
 /** Every reserves case run again on the lender's deck, discounted at the lender's rate and risked by category. */
 export function borrowingBase(book: Book, terms: BankTerms): BorrowingBase {
-  const s: Settings = { ...book.settings, wti: terms.wti, hh: terms.hh, costEscPct: 0 };
+  // The lender's flat deck replaces every price deck, the book's and each well's.
+  const s: Settings = { ...book.settings, wti: terms.wti, hh: terms.hh, costEscPct: 0, deckId: null, priceDecks: [] };
   const start = addMonths(s.asOf, 1);
   const lines = new Map<ResourceCategory, BaseLine>();
   const failed: string[] = [];

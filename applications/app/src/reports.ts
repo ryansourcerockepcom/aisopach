@@ -27,6 +27,7 @@ import {
   priceUnit,
 } from "./format.ts";
 import { attrOf, bookCases, GROUP_FIELDS, type GroupField } from "./operators.ts";
+import { deckFor, deckYears } from "./decks.ts";
 import { type Book, type CaseRun, inputFor, INTEREST_LABEL, type WellCase } from "./workbench.ts";
 import type { XCell, XSheet } from "./xlsx.ts";
 
@@ -430,12 +431,26 @@ export function assumptions(book: Book): ReportTable {
   const s = book.settings;
   const d = s.display;
   const m = s.market;
+  const activeDeck = deckFor(null, s);
   const rows: Row[] = [
     { label: "Effective date", v: s.asOf },
     { label: "Reporting standard", v: s.ni51 ? "NI 51-101 and COGEH" : s.mode === "sec" ? "SEC (Reg S-X 4-10)" : "SPE-PRMS 2018" },
     { label: `Oil price (${priceUnit("per_bbl", d)})`, v: f2.format(priceToDisplay("per_bbl", s.wti, d)) },
     { label: `Gas price (${priceUnit("per_mmbtu", d)})`, v: f2.format(priceToDisplay("per_mmbtu", s.hh, d)) },
-    { label: "Price basis", v: s.secPrices ? "SEC 12-month first-day-of-month average" : "Evaluator's flat deck" },
+    {
+      label: "Price basis",
+      v: activeDeck
+        ? `Price deck "${activeDeck.name}"${activeDeck.notes ? ` (${activeDeck.notes})` : ""}; the flat prices above are not used`
+        : s.secPrices
+          ? "SEC 12-month first-day-of-month average"
+          : "Evaluator's flat deck",
+    },
+    ...(activeDeck
+      ? deckYears(activeDeck, s.asOf).map((y) => ({
+          label: `  ${y.year} oil / gas`,
+          v: `${f2.format(priceToDisplay("per_bbl", y.wti, d))} / ${f2.format(priceToDisplay("per_mmbtu", y.hh, d))}`,
+        }))
+      : []),
     { label: `Oil differential (${priceUnit("per_bbl", d)})`, v: f2.format(priceToDisplay("per_bbl", m.oil_diff, d)) },
     { label: `Gas differential (${priceUnit("per_mmbtu", d)})`, v: f2.format(priceToDisplay("per_mmbtu", m.gas_diff, d)) },
     { label: "Gas heating value (BTU factor)", v: f2.format(m.btu_factor) },

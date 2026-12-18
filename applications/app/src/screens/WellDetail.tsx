@@ -867,6 +867,20 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
       <section className="panel">
         <h2>Prices, differentials and production taxes for this well</h2>
         <p className="muted small">Blank uses the book's value from Settings (shown faintly). Fill in only what differs for this well.</p>
+        <label className="field">
+          <span>Price deck</span>
+          <select value={e.deckId ?? ""} onChange={(ev) => setE({ deckId: ev.target.value || null })}>
+            <option value="">The book's ({(book.settings.priceDecks ?? []).find((x) => x.id === book.settings.deckId)?.name ?? "flat prices in Settings"})</option>
+            {(book.settings.priceDecks ?? []).map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {book.settings.mode === "sec" && e.deckId && (
+          <p className="warn small">Under the SEC every well uses the flat average prices; this deck applies under SPE-PRMS and NI 51-101.</p>
+        )}
         <div className="fieldgrid">
           {MARKET_FIELDS.map(([key, label, kind]) => {
             const own = e.market?.[key];

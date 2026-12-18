@@ -36,6 +36,7 @@ import {
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
 import { STATE_SEVERANCE } from "./engine/severance.ts";
+import { deckFor, deckPoints, type PriceDeck } from "./decks.ts";
 import { type CanadaSettings, type CanadaWell, canadaSettings, crownSpecFor } from "./canada.ts";
 import { DEFAULT_DISPLAY, type Display } from "./format.ts";
 import type { ReportSpec } from "./reports.ts";
@@ -119,6 +120,8 @@ export interface WellForecast {
   waterManual?: { qi: number; di: number; b: number; dmin: number } | null;
 }
 export interface WellEcon {
+  /** A price deck for this well other than the book's (null or missing: the book's). */
+  deckId?: string | null;
   /** Market terms that differ from the book's (differentials, gathering, transport, taxes). */
   market?: Partial<Market>;
   overheadPerMonth?: number | null;
@@ -164,6 +167,9 @@ export interface Settings {
   ni51?: boolean;
   /** Canadian fiscal settings (exchange rate, escalation, tax). */
   canada?: Partial<CanadaSettings>;
+  /** Named price decks kept with the book, and the one the book runs on (null: the flat prices above). */
+  priceDecks?: PriceDeck[];
+  deckId?: string | null;
 }
 
 /** A type curve derived from analog wells and kept with the book, so it can be applied again. */
@@ -324,6 +330,13 @@ export interface RunBasis {
   costEscPct?: number;
 }
 
+/** The well's deck (its own, else the book's active one) month by month, or the flat prices in Settings. */
+function deckOrFlat(c: WellCase, s: Settings): PricePoint[] {
+  const start = addMonths(s.asOf, 1);
+  const d = deckFor(c, s);
+  return d ? deckPoints(d, start) : flatDeck(start, s.wti, s.hh);
+}
+
 export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = forecastFor(c, s), basis: RunBasis = {}): CaseEconInput {
   const costFree = isCostFree(c);
   // A cost-free owner never pays operating costs or capital: the engine charges neither when WI is zero.
@@ -343,7 +356,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     ownership: ownershipFor(c, wi),
     forecast,
     market,
-    deck: basis.deck ?? flatDeck(addMonths(s.asOf, 1), s.wti, s.hh),
+    deck: basis.deck ?? deckOrFlat(c, s),
     asOf: `${s.asOf}-01`,
     loeFixed: c.loeFixed,
     loeVarBoe: c.loeVarBoe,
