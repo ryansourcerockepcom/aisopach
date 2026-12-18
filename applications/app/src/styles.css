@@ -156,14 +156,16 @@ select {
   font-size: 11px;
   color: var(--phos);
 }
-.mode {
+.mode,
+.seg {
   display: flex;
   border: 1px solid var(--rule);
   border-radius: 999px;
   padding: 3px;
   margin: 0;
 }
-.mode label {
+.mode label,
+.seg label {
   padding: 5px 14px;
   border-radius: 999px;
   cursor: pointer;
@@ -172,17 +174,20 @@ select {
   letter-spacing: 0.08em;
   color: var(--fog);
 }
-.mode label.on {
+.mode label.on,
+.seg label.on {
   background: var(--phos);
   color: var(--ink-0);
   font-weight: 500;
 }
-.mode input {
+.mode input,
+.seg input {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
-.mode label:has(input:focus-visible) {
+.mode label:has(input:focus-visible),
+.seg label:has(input:focus-visible) {
   outline: 2px solid var(--phos);
 }
 
@@ -538,4 +543,141 @@ button:disabled {
 }
 .proposal td {
   background: var(--ink-0);
+}
+
+/* Operator screens: plain-words help, the answer first, and the drivers, groups and scenario tables. */
+.seg {
+  width: fit-content;
+  margin-bottom: 12px;
+}
+.term {
+  text-decoration: underline dotted var(--fog);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.term:focus-visible {
+  outline: 2px solid var(--phos);
+  border-radius: 2px;
+}
+.answer {
+  font-size: 18px;
+  line-height: 1.5;
+  margin: 0 0 16px;
+  max-width: 72ch;
+}
+.answer b {
+  font-weight: 600;
+  color: var(--white);
+}
+.field.inline {
+  margin-bottom: 0;
+}
+.grow {
+  flex: 1;
+}
+.grid td.num,
+.grid tfoot td {
+  white-space: nowrap;
+}
+.grid tfoot td {
+  border-top: 1px solid var(--rule);
+  font-weight: 500;
+}
+.grid tr.base td {
+  background: var(--ink-0);
+}
+.barcol {
+  width: 22%;
+  vertical-align: middle !important;
+}
+.hbar {
+  display: inline-block;
+  height: 10px;
+  min-width: 2px;
+  max-width: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--s1);
+  vertical-align: middle;
+}
+.hbar.neg {
+  background: var(--s2);
+}
+.tornado {
+  display: grid;
+  gap: 6px;
+}
+.trow {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  align-items: center;
+  column-gap: 12px;
+}
+.tlabel {
+  font-size: 13px;
+}
+.ttrack {
+  position: relative;
+  height: 18px;
+}
+.tseg {
+  position: absolute;
+  top: 2px;
+  height: 14px;
+}
+.tseg.down {
+  background: var(--s2);
+  border-radius: 4px 0 0 4px;
+}
+.tseg.up {
+  background: var(--s1);
+  border-radius: 0 4px 4px 0;
+  margin-left: 2px;
+}
+.tbase {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--white);
+}
+.tval {
+  grid-column: 2;
+}
+.sub {
+  font-size: 14px;
+  margin: 16px 0 8px;
+}
+.picks {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  max-height: 420px;
+  overflow: auto;
+}
+.picks .check {
+  margin-bottom: 6px;
+}
+.groups tr.g.d0 td {
+  font-weight: 500;
+}
+.groups tr.well td {
+  background: var(--ink-0);
+}
+.groups .caret {
+  display: inline-block;
+  width: 1em;
+  color: var(--fog);
+}
+.notes[role="status"] {
+  color: var(--phos);
+}
+.row + .answer,
+.row + .warn {
+  margin-top: 16px;
+}
+.grid th.pick {
+  width: 36px;
+}
+.legend .unit {
+  color: var(--white);
 }

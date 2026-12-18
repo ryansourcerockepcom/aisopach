@@ -6,9 +6,15 @@ import { Account } from "./screens/Account.tsx";
 import { Cases } from "./screens/Cases.tsx";
 import { DashboardScreen } from "./screens/Dashboard.tsx";
 import { Import } from "./screens/Import.tsx";
+import { setDisplay } from "./format.ts";
+import type { CaseSet } from "./operators.ts";
+import { GroupsScreen } from "./screens/Groups.tsx";
+import { RiskScreen } from "./screens/Risk.tsx";
+import { ScenariosScreen } from "./screens/Scenarios.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
-import { type Book, demoBook, emptyBook, evaluate } from "./workbench.ts";
+import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
+import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 
 const STORE = "aisopach-forecast/book/v1";
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -16,18 +22,31 @@ const thisMonth = () => new Date().toISOString().slice(0, 7);
 function load(): Book {
   try {
     const raw = localStorage.getItem(STORE);
-    if (raw) return JSON.parse(raw) as Book;
+    if (raw) return withDefaults(JSON.parse(raw) as Book);
   } catch {
     // a damaged store starts a fresh book
   }
   return emptyBook(thisMonth());
 }
 
-type Tab = "dashboard" | "import" | "cases" | "settings" | "account";
+type Tab =
+  | "dashboard"
+  | "import"
+  | "cases"
+  | "groups"
+  | "scenarios"
+  | "risk"
+  | "typecurves"
+  | "settings"
+  | "account";
 const TABS: [Tab, string][] = [
   ["dashboard", "Dashboard"],
   ["import", "Import"],
   ["cases", "Cases"],
+  ["groups", "Groups"],
+  ["scenarios", "Scenarios"],
+  ["risk", "Risk"],
+  ["typecurves", "Type curves"],
   ["settings", "Settings"],
   ...(LIVE ? ([["account", "Account"]] as [Tab, string][]) : []),
 ];
@@ -50,6 +69,18 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
     new URLSearchParams(location.search).has("checkout") ? "account" : load().cases.length ? "dashboard" : "import",
   );
   const [open, setOpen] = useState<string | null>(null);
+  const [chosenSet, setCaseSet] = useState<CaseSet>("1P");
+  // Under the SEC only reserves exist, so a resource class picked under PRMS falls back to proved.
+  const caseSet: CaseSet =
+    book.settings.mode === "sec" && !["1P", "2P", "3P"].includes(chosenSet) ? "1P" : chosenSet;
+  // The demo book keeps the evaluator's units and currency.
+  const loadDemo = () =>
+    setBook((b) => {
+      const d = demoBook(thisMonth());
+      return { ...d, settings: { ...d.settings, display: b.settings.display } };
+    });
+  // Every number on screen is formatted in the book's units and currency; set before the screens draw.
+  setDisplay(book.settings.display);
   useEffect(() => {
     localStorage.setItem(STORE, JSON.stringify(book));
   }, [book]);
@@ -108,7 +139,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
             book={book}
             dashboard={ev.dashboard}
             onOpen={openCase}
-            onDemo={() => setBook(demoBook(thisMonth()))}
+            onDemo={loadDemo}
             onImport={() => setTab("import")}
           />
         )}
@@ -117,7 +148,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
             book={book}
             setBook={setBook}
             onDemo={() => {
-              setBook(demoBook(thisMonth()));
+              loadDemo();
               setTab("dashboard");
             }}
             server={
@@ -134,6 +165,10 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "cases" && (
           <Cases book={book} setBook={setBook} runs={ev.runs} open={open} setOpen={setOpen} />
         )}
+        {tab === "groups" && <GroupsScreen book={book} runs={ev.runs} onOpen={openCase} />}
+        {tab === "scenarios" && <ScenariosScreen book={book} set={caseSet} setSet={setCaseSet} />}
+        {tab === "risk" && <RiskScreen book={book} set={caseSet} setSet={setCaseSet} />}
+        {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} />}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
       </main>

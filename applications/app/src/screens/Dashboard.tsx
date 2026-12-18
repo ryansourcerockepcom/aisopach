@@ -1,6 +1,6 @@
 import { StackedYears } from "../charts.tsx";
 import type { Dashboard } from "../engine/classification.ts";
-import { boe, kpi, usd } from "../format.ts";
+import { boe, boeUnit, getDisplay, kpi, usd } from "../format.ts";
 import type { Book } from "../workbench.ts";
 
 const SECTION: Record<string, string> = {
@@ -79,9 +79,9 @@ export function DashboardScreen({
                 <tr>
                   <th>Class</th>
                   <th>Cases</th>
-                  <th>Net BOE</th>
+                  <th>Net {boeUnit(getDisplay())}</th>
                   <th>PV10</th>
-                  {s.resourceClass !== "reserves" && <th>Risked BOE</th>}
+                  {s.resourceClass !== "reserves" && <th>Risked {boeUnit(getDisplay())}</th>}
                   {s.resourceClass !== "reserves" && <th>Risked PV10</th>}
                 </tr>
               </thead>
@@ -108,7 +108,7 @@ export function DashboardScreen({
               <tr>
                 <th>Case</th>
                 <th>Category</th>
-                <th>Net BOE</th>
+                <th>Net {boeUnit(getDisplay())}</th>
                 <th>PV10</th>
               </tr>
             </thead>

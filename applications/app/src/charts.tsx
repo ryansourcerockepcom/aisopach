@@ -2,7 +2,7 @@
 // well's decline (history and forecast) on a log axis. Colours are the validated dark categorical slots
 // (dataviz palette, checked against the panel surface); every value is also in a table.
 import { type PointerEvent, useState } from "react";
-import { boe, int } from "./format.ts";
+import { boeUnit, getDisplay, int, rateUnit, tick, volumeScale } from "./format.ts";
 
 export const GROUPS = [
   { key: "proved", label: "Proved", color: "var(--s1)", cats: ["PDP", "PDNP", "PUD"] },
@@ -33,11 +33,14 @@ export function StackedYears({ rows, years = 25 }: { rows: YearRow[]; years?: nu
     return { year: r.year, parts, total: parts.reduce((a, b) => a + b, 0) };
   });
   const present = GROUPS.map((_, i) => data.some((d) => (d.parts[i] ?? 0) > 0));
+  const k = volumeScale("boe", getDisplay());
+  const vol = (v: number) => int(v * k);
   if (!data.length) return <p className="muted">No production yet.</p>;
   const W = 760;
   const H = 260;
   const pad = { l: 64, r: 12, t: 12, b: 28 };
-  const max = niceMax(Math.max(...data.map((d) => d.total)));
+  // Round the axis in the units shown, so metric ticks land on round numbers too.
+  const max = niceMax(Math.max(...data.map((d) => d.total)) * k) / k;
   const bw = (W - pad.l - pad.r) / data.length;
   const y = (v: number) => pad.t + (H - pad.t - pad.b) * (1 - v / max);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
@@ -46,6 +49,7 @@ export function StackedYears({ rows, years = 25 }: { rows: YearRow[]; years?: nu
     <figure className="chart">
       <div className="chart-head">
         <ul className="legend">
+          <li className="unit">Net {boeUnit(getDisplay())} per year</li>
           {GROUPS.map((g, i) =>
             present[i] ? (
               <li key={g.key}>
@@ -65,7 +69,7 @@ export function StackedYears({ rows, years = 25 }: { rows: YearRow[]; years?: nu
             <tr>
               <th>Year</th>
               {GROUPS.map((g, i) => (present[i] ? <th key={g.key}>{g.label}</th> : null))}
-              <th>Total</th>
+              <th>Total, {boeUnit(getDisplay())}</th>
             </tr>
           </thead>
           <tbody>
@@ -85,7 +89,7 @@ export function StackedYears({ rows, years = 25 }: { rows: YearRow[]; years?: nu
               <g key={t}>
                 <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="gridline" />
                 <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" className="tick">
-                  {boe(t).replace(" BOE", "")}
+                  {tick(t * k)}
                 </text>
               </g>
             ))}
@@ -136,12 +140,12 @@ export function StackedYears({ rows, years = 25 }: { rows: YearRow[]; years?: nu
               {GROUPS.map((g, i) =>
                 (h.parts[i] ?? 0) > 0 ? (
                   <div key={g.key}>
-                    <i style={{ background: g.color }} /> <b>{int(h.parts[i] ?? 0)}</b> {g.label}
+                    <i style={{ background: g.color }} /> <b>{vol(h.parts[i] ?? 0)}</b> {g.label}
                   </div>
                 ) : null,
               )}
               <div className="muted">
-                <b>{int(h.total)}</b> BOE total
+                <b>{vol(h.total)}</b> {boeUnit(getDisplay())} total
               </div>
             </div>
           )}
@@ -158,8 +162,14 @@ export interface DeclinePoint {
 }
 
 /** History (dots) and forecast (line), oil and gas, as daily rates on a log axis. */
-export function DeclineChart({ history, forecast }: { history: DeclinePoint[]; forecast: DeclinePoint[] }) {
+export function DeclineChart({ history: hist, forecast: fc }: { history: DeclinePoint[]; forecast: DeclinePoint[] }) {
   const [hover, setHover] = useState<string | null>(null);
+  const disp = getDisplay();
+  const ko = volumeScale("oil", disp);
+  const kg = volumeScale("gas", disp);
+  const scale = (p: DeclinePoint) => ({ month: p.month, oil: p.oil * ko, gas: p.gas * kg });
+  const history = hist.map(scale);
+  const forecast = fc.map(scale);
   const all = [...history, ...forecast].sort((a, b) => a.month.localeCompare(b.month));
   if (!all.length) return <p className="muted">No production or forecast to draw.</p>;
   const months = [...new Set(all.map((p) => p.month))].sort();
@@ -198,11 +208,11 @@ export function DeclineChart({ history, forecast }: { history: DeclinePoint[]; f
         <ul className="legend">
           <li>
             <i style={{ background: "var(--s1)" }} />
-            Oil, bbl/d
+            Oil, {rateUnit("oil", disp)}
           </li>
           <li>
             <i style={{ background: "var(--s2)" }} />
-            Gas, mcf/d
+            Gas, {rateUnit("gas", disp)}
           </li>
           <li className="muted">dots history, line forecast</li>
         </ul>
@@ -238,8 +248,8 @@ export function DeclineChart({ history, forecast }: { history: DeclinePoint[]; f
           <div className="tip" style={{ left: `${(x(hover) / W) * 100}%` }} role="status">
             <strong>{hover}</strong>
             {[
-              ["Oil", (hH ?? hF)?.oil ?? 0, "var(--s1)", "bbl/d"],
-              ["Gas", (hH ?? hF)?.gas ?? 0, "var(--s2)", "mcf/d"],
+              ["Oil", (hH ?? hF)?.oil ?? 0, "var(--s1)", rateUnit("oil", disp)],
+              ["Gas", (hH ?? hF)?.gas ?? 0, "var(--s2)", rateUnit("gas", disp)],
             ].map(([k, v, c, u]) => (
               <div key={k as string}>
                 <i style={{ background: c as string }} /> <b>{int(v as number)}</b> {u} {k}

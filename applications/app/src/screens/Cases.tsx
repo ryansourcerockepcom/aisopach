@@ -12,7 +12,7 @@ import {
   resourceClass,
   type StreamModel,
 } from "../engine/engine.ts";
-import { boe, int, pct, usd } from "../format.ts";
+import { boe, boeUnit, currencySymbol, getDisplay, int, oil, pct, priceFromDisplay, priceToDisplay, priceUnit, usd } from "../format.ts";
 import type { Book, CaseRun, WellCase } from "../workbench.ts";
 
 type Props = {
@@ -66,7 +66,7 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
               <th>Category</th>
               <th>WI / NRI</th>
               <th>History</th>
-              <th>Net BOE</th>
+              <th>Net {boeUnit(getDisplay())}</th>
               <th>PV10</th>
               <th>IRR</th>
             </tr>
@@ -162,6 +162,11 @@ function CaseDetail({
   const gasFit = fitted(run?.forecast?.gas);
   const rc = resourceClass(c.category);
   const set = (patch: Partial<WellCase>) => save({ ...c, ...patch });
+  // Costs are entered in the evaluator's currency and stored in US dollars.
+  const disp = getDisplay();
+  const sym = currencySymbol(disp.currency);
+  const money = (vUsd: number) => Math.round(vUsd * disp.perUsd * 100) / 100;
+  const unmoney = (v: number) => v / (disp.perUsd > 0 ? disp.perUsd : 1);
   const setOil = (k: keyof ArpsParams, v: number | null) => {
     const o = { ...(c.oilOverride ?? {}) } as Record<string, number>;
     if (v == null) delete o[k];
@@ -188,7 +193,15 @@ function CaseDetail({
           </button>
           <h1>{c.name}</h1>
           <p className="muted">
-            {[c.api, c.lease, c.operator, c.county && `${c.county} ${c.state ?? ""}`, c.source]
+            {[
+              c.api,
+              c.lease,
+              c.operator,
+              c.county && `${c.county} ${c.state ?? ""}`,
+              c.basin,
+              c.typeCurveName && `Type curve: ${c.typeCurveName}`,
+              c.source,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -196,7 +209,7 @@ function CaseDetail({
         {econ && (
           <div className="kpis compact">
             <div className="kpi">
-              <span className="label">Net BOE</span>
+              <span className="label">Net {boeUnit(getDisplay())}</span>
               <span className="num">{boe(econ.net.boe)}</span>
             </div>
             <div className="kpi">
@@ -205,7 +218,7 @@ function CaseDetail({
             </div>
             <div className="kpi">
               <span className="label">EUR oil</span>
-              <span className="num">{int(econ.eur.oil)}</span>
+              <span className="num">{oil(econ.eur.oil)}</span>
             </div>
           </div>
         )}
@@ -318,8 +331,16 @@ function CaseDetail({
 
         <section className="panel">
           <h2>Costs</h2>
-          <NumberField label="Fixed LOE, $ per month" value={c.loeFixed} onChange={(v) => set({ loeFixed: v ?? 0 })} />
-          <NumberField label="Variable LOE, $ per BOE" value={c.loeVarBoe} onChange={(v) => set({ loeVarBoe: v ?? 0 })} />
+          <NumberField
+            label={`Fixed LOE, ${sym} per month`}
+            value={money(c.loeFixed)}
+            onChange={(v) => set({ loeFixed: unmoney(v ?? 0) })}
+          />
+          <NumberField
+            label={`Variable LOE, ${priceUnit("per_boe", disp)}`}
+            value={Math.round(priceToDisplay("per_boe", c.loeVarBoe, disp) * 100) / 100}
+            onChange={(v) => set({ loeVarBoe: priceFromDisplay("per_boe", v ?? 0, disp) })}
+          />
           {c.capex.map((x, i) => (
             <div className="row" key={`${x.month}-${i}`}>
               <label className="field">
@@ -333,9 +354,9 @@ function CaseDetail({
                 />
               </label>
               <NumberField
-                label="Capital, $ (8/8)"
-                value={x.usd}
-                onChange={(v) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, usd: v ?? 0 } : y)) })}
+                label={`Capital, ${sym} (8/8)`}
+                value={money(x.usd)}
+                onChange={(v) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, usd: unmoney(v ?? 0) } : y)) })}
               />
             </div>
           ))}
