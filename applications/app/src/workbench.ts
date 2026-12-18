@@ -28,6 +28,7 @@ import {
   type ForecastParams,
   flatDeck,
   type Market,
+  type PricePoint,
   type ProdMonth,
   type ResourceCategory,
   runCase,
@@ -35,6 +36,7 @@ import {
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
 import { STATE_SEVERANCE } from "./engine/severance.ts";
+import { type CanadaSettings, type CanadaWell, canadaSettings, withCrownRoyalty } from "./canada.ts";
 import { DEFAULT_DISPLAY, type Display } from "./format.ts";
 import type { ReportSpec } from "./reports.ts";
 
@@ -84,6 +86,8 @@ export interface WellCase {
   econ?: WellEcon | null;
   /** The interest after payout or a date (a back-in, or a reversion after payout). */
   reversion?: Reversion | null;
+  /** Canadian Crown royalty inputs (province, Crown share, product type, C* drivers). */
+  canada?: CanadaWell | null;
   /** The share of the type curve's volumes this well is expected to make (a risk or spacing factor). */
   typeCurveFactor?: number | null;
   /** Which saved type curve (and percentile) set it, when one was applied from the Type curves screen. */
@@ -156,6 +160,10 @@ export interface Settings {
   market: Market;
   /** Units and currency on screen. The engine and the stored book stay in bbl, mcf and US dollars. */
   display: Display;
+  /** Reporting under NI 51-101 (Canada): COGEH categories as PRMS, reserves only, F1 tables. */
+  ni51?: boolean;
+  /** Canadian fiscal settings (exchange rate, escalation, tax). */
+  canada?: Partial<CanadaSettings>;
 }
 
 /** A type curve derived from analog wells and kept with the book, so it can be applied again. */
@@ -310,7 +318,13 @@ export function ownershipFor(c: WellCase, wi: number): CaseEconInput["ownership"
 }
 
 /** The engine's input for one case under the book's settings (flat deck from the month after the as-of). */
-export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = forecastFor(c, s)): CaseEconInput {
+/** Price and cost basis other than the book's flat deck (the NI 51-101 forecast case). */
+export interface RunBasis {
+  deck?: PricePoint[];
+  costEscPct?: number;
+}
+
+export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = forecastFor(c, s), basis: RunBasis = {}): CaseEconInput {
   const costFree = isCostFree(c);
   // A cost-free owner never pays operating costs or capital: the engine charges neither when WI is zero.
   const wi = costFree ? 0 : c.wi;
@@ -329,7 +343,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     ownership: ownershipFor(c, wi),
     forecast,
     market,
-    deck: flatDeck(addMonths(s.asOf, 1), s.wti, s.hh),
+    deck: basis.deck ?? flatDeck(addMonths(s.asOf, 1), s.wti, s.hh),
     asOf: `${s.asOf}-01`,
     loeFixed: c.loeFixed,
     loeVarBoe: c.loeVarBoe,
@@ -344,17 +358,20 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
       : null,
     severanceTable: STATE_SEVERANCE,
     tax: e.tax ? { ...DEFAULT_INCOME_TAX, ...e.tax, enabled: e.tax.enabled ?? true } : null,
-    costEscPct: s.costEscPct,
+    costEscPct: basis.costEscPct ?? s.costEscPct,
     cumOil: c.history.reduce((a, h) => a + h.oil, 0),
     cumGas: c.history.reduce((a, h) => a + h.gas, 0),
   };
 }
 
-export function runOne(c: WellCase, s: Settings): CaseRun {
+export function runOne(c: WellCase, s: Settings, basis: RunBasis = {}): CaseRun {
   let forecast: ForecastParams | null = null;
   try {
     forecast = forecastFor(c, s);
-    return { forecast, econ: runCase(inputFor(c, s, forecast)), error: null };
+    const input = inputFor(c, s, forecast, basis);
+    const econ = runCase(input);
+    // A Canadian well on Crown land pays the province's royalty, which depends on price, rate and cost recovery.
+    return { forecast, econ: c.canada ? withCrownRoyalty(c, input, econ, canadaSettings(s)) : econ, error: null };
   } catch (e) {
     const msg = e instanceof EngineRefused || e instanceof Error ? e.message : String(e);
     return { forecast, econ: null, error: msg };

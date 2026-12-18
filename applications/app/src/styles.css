@@ -1270,3 +1270,11 @@ input.cell {
   border-top: 1px solid var(--rule);
   padding-top: 12px;
 }
+.grid select {
+  background: var(--ink-0);
+  color: inherit;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 3px 6px;
+  max-width: 220px;
+}

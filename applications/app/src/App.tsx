@@ -14,6 +14,7 @@ import type { CaseSet } from "./operators.ts";
 import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
+import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
@@ -43,6 +44,7 @@ type Tab =
   | "risk"
   | "typecurves"
   | "reports"
+  | "canada"
   | "deal"
   | "bank"
   | "glossary"
@@ -70,10 +72,11 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
     ],
   },
   {
-    group: "Deals and lenders",
+    group: "Deals, lenders and filings",
     items: [
       ["deal", "Value a deal", "What to pay for wells, minerals or royalties"],
       ["bank", "Banks", "Borrowing base, what changed since last year, and the lookback"],
+      ["canada", "Canada (NI 51-101)", "Crown royalties, Canadian tax and the Form 51-101F1 tables"],
     ],
   },
 ];
@@ -128,7 +131,9 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
     localStorage.setItem(STORE, JSON.stringify(book));
   }, [book]);
   const ev = useMemo(() => evaluate(book), [book]);
-  const setMode = (mode: ReportingMode) => setBook((b) => ({ ...b, settings: { ...b.settings, mode } }));
+  // NI 51-101 reports COGEH categories, which follow PRMS; the engine runs in PRMS mode with reserves only reported.
+  const setStandard = (m: ReportingMode | "ni51") =>
+    setBook((b) => ({ ...b, settings: { ...b.settings, mode: m === "sec" ? "sec" : "prms", ni51: m === "ni51" } }));
   const openCase = (id: string) => {
     setOpen(id);
     setTab("cases");
@@ -176,20 +181,25 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
             Reporting standard
           </span>
           <fieldset className="mode" aria-label="Reporting standard">
-            {(["sec", "prms"] as const).map((m) => (
-              <label
-                key={m}
-                className={book.settings.mode === m ? "on" : ""}
-                title={
-                  m === "sec"
-                    ? "SEC: US public-company rules. Reserves only; resources are not reported."
-                    : "SPE-PRMS: the industry standard. Reserves, contingent and prospective resources."
-                }
-              >
-                <input type="radio" name="mode" checked={book.settings.mode === m} onChange={() => setMode(m)} />
-                {m === "sec" ? "SEC" : "SPE-PRMS"}
-              </label>
-            ))}
+            {(["sec", "prms", "ni51"] as const).map((m) => {
+              const on = (book.settings.ni51 ? "ni51" : book.settings.mode) === m;
+              return (
+                <label
+                  key={m}
+                  className={on ? "on" : ""}
+                  title={
+                    m === "sec"
+                      ? "SEC: US public-company rules. Reserves only; resources are not reported."
+                      : m === "prms"
+                        ? "SPE-PRMS: the industry standard. Reserves, contingent and prospective resources."
+                        : "NI 51-101: Canadian securities rules. COGEH reserves categories, Form 51-101F1 tables."
+                  }
+                >
+                  <input type="radio" name="mode" checked={on} onChange={() => setStandard(m)} />
+                  {m === "sec" ? "SEC" : m === "prms" ? "SPE-PRMS" : "NI 51-101"}
+                </label>
+              );
+            })}
           </fieldset>
           <button
             type="button"
@@ -256,6 +266,7 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "risk" && <RiskScreen book={book} set={caseSet} setSet={setCaseSet} />}
         {tab === "typecurves" && <TypeCurvesScreen book={book} setBook={setBook} runs={ev.runs} />}
         {tab === "deal" && <DealScreen book={book} runs={ev.runs} onOpen={openCase} />}
+        {tab === "canada" && <CanadaScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "bank" && <BankScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "glossary" && <GlossaryScreen />}
         {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}

@@ -177,7 +177,7 @@ export function tableSheet(t: ReportTable, d: Display, preamble: string[] = []):
 
 /** Categories reported under the book's standard: the SEC reports reserves only. */
 export const reportedCategories = (book: Book): ResourceCategory[] =>
-  RESOURCE_CATEGORIES.filter((k) => book.settings.mode !== "sec" || resourceClass(k) === "reserves");
+  RESOURCE_CATEGORIES.filter((k) => (book.settings.mode !== "sec" && !book.settings.ni51) || resourceClass(k) === "reserves");
 
 const ran = (book: Book, runs: Map<string, CaseRun>, cats?: ResourceCategory[] | null) =>
   book.cases.flatMap((c) => {
@@ -192,7 +192,7 @@ export function basisLine(book: Book): string {
   const sym = currencySymbol(d.currency);
   return [
     `Effective ${s.asOf}`,
-    s.mode === "sec" ? "SEC basis" : "SPE-PRMS basis",
+    s.ni51 ? "NI 51-101 basis (COGEH)" : s.mode === "sec" ? "SEC basis" : "SPE-PRMS basis",
     `${s.secPrices ? "SEC 12-month average" : "Flat"} prices: oil ${sym}${f2.format(priceToDisplay("per_bbl", s.wti, d))}/${d.units === "metric" ? "m³" : "bbl"}, gas ${sym}${f2.format(priceToDisplay("per_mmbtu", s.hh, d))}/${d.units === "metric" ? "GJ" : "MMBtu"}`,
     s.costEscPct ? `costs escalated ${f1.format(s.costEscPct * 100)}% a year` : "costs held flat",
     d.currency !== "USD" ? `${d.currency} at ${f4.format(d.perUsd)} per US dollar` : null,
@@ -239,7 +239,7 @@ export function reservesSummary(book: Book, runs: Map<string, CaseRun>): ReportT
     }
   }
   return {
-    title: book.settings.mode === "sec" ? "Reserves summary" : "Reserves and resources summary",
+    title: book.settings.mode === "sec" || book.settings.ni51 ? "Reserves summary" : "Reserves and resources summary",
     subtitle: basisLine(book),
     cols: [
       { key: "label", label: "Category", kind: "text" },
@@ -253,7 +253,7 @@ export function reservesSummary(book: Book, runs: Map<string, CaseRun>): ReportT
     rows,
     notes: [
       "Volumes are net to the evaluated interest. Future net revenue is before income tax, undiscounted; PV10 is discounted at 10% a year, mid-month.",
-      ...(book.settings.mode === "prms"
+      ...(book.settings.mode === "prms" && !book.settings.ni51
         ? ["Contingent and prospective resources are unrisked here and are not reserves; they are not added to reserves."]
         : []),
     ],
@@ -432,7 +432,7 @@ export function assumptions(book: Book): ReportTable {
   const m = s.market;
   const rows: Row[] = [
     { label: "Effective date", v: s.asOf },
-    { label: "Reporting standard", v: s.mode === "sec" ? "SEC (Reg S-X 4-10)" : "SPE-PRMS 2018" },
+    { label: "Reporting standard", v: s.ni51 ? "NI 51-101 and COGEH" : s.mode === "sec" ? "SEC (Reg S-X 4-10)" : "SPE-PRMS 2018" },
     { label: `Oil price (${priceUnit("per_bbl", d)})`, v: f2.format(priceToDisplay("per_bbl", s.wti, d)) },
     { label: `Gas price (${priceUnit("per_mmbtu", d)})`, v: f2.format(priceToDisplay("per_mmbtu", s.hh, d)) },
     { label: "Price basis", v: s.secPrices ? "SEC 12-month first-day-of-month average" : "Evaluator's flat deck" },

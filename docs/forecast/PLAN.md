@@ -71,7 +71,26 @@ docs/forecast/                   this plan and the decision log
    (Wells, What if, New wells, Where the value is); readable figures; percentages instead of fractions; advanced
    market inputs folded away; wells that need attention listed first; a glossary; larger text; keyboard skip link
    and focus rings; a narrow-screen layout.
-9. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+9. **Reports** (PR 8). A Reports section: reserves summary with 1P/2P/3P totals, one line per well, cash flow by
+   year and month (book, category or well), standardized measure, assumptions and printable forecast pages; a
+   report builder (rows by well or any field, any columns, own formulas, period, filters, saved with the book);
+   print to PDF, Excel with live totals (dependency-free writer), CSV; ARIES and PHDWin exports; book backup and
+   restore; company name and logo on reports.
+10. **Full per-well editing** (PR 8). Oil, gas and water each fitted, set by hand, multi-segment or a ratio to
+   oil (GOR, WOR) with trends; forced decline shape and fit window; NGL yield trend; interest changes at payout
+   or a date; overhead, plugging and salvage, economic limit, per-well market terms, state severance incentives,
+   income tax per well; cash flow table; editable history; well facts (formation, lateral, location); adding,
+   copying and bulk-editing wells.
+11. **Type curve builder** (PR 8). Analogs by any field and vintage, lateral-length normalisation, probit plot
+   of analog EURs (SPEE Monograph 5), curves by hand, edit/copy/delete saved curves, apply with a risk factor and
+   scaled to each location's lateral.
+12. **Canada** (PR 8). NI 51-101 as a third reporting standard (COGEH categories, reserves only); Alberta MRF
+   Crown royalty (C* allowance, price-sensitive rates, maturity adjustment) on every Canadian well; B.C.'s 2027
+   framework on Alberta's curves until B.C. publishes its own; a Saskatchewan model with placeholder parameters;
+   Canadian corporate tax with CEE/CDE/COGPE/Class 41 pools; the Form 51-101F1 tables under forecast and
+   constant prices, in C$ and metric. Crown royalty flows through every screen that uses the book's runs;
+   scenarios, risk and the borrowing base re-run the engine and do not yet include it.
+13. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks
