@@ -297,11 +297,26 @@ impl Runtime {
     }
     pub async fn http(&self, event: Value) -> Value {
         let parsed = serde_json::from_value::<HttpEvent>(event);
-        let Ok(e) = parsed else {
+        let Ok(mut e) = parsed else {
             return response(Err(Error::Invalid), None);
         };
         if e.version != "2.0" {
             return response(Err(Error::Invalid), None);
+        }
+        // Browsers send no Origin on a same-origin GET. An app that serves /auth/* from its own domain (CloudFront)
+        // therefore sends its GETs (/auth/destinations, /auth/profile, ...) without one. A GET changes nothing, still
+        // needs its bearer token and still passes the policy check, so it takes the origin of the application it
+        // names; every other method still needs the browser's Origin.
+        if !e.headers.contains_key("origin")
+            && matches!(e.request_context.http.method.as_str(), "GET" | "HEAD")
+        {
+            let named = e
+                .headers
+                .get("x-auth-application")
+                .and_then(|id| self.config.applications.iter().find(|app| &app.id == id));
+            if let Some(first) = named.and_then(|app| app.origins.first()) {
+                e.headers.insert("origin".to_owned(), first.clone());
+            }
         }
         let app_id = e.headers.get("x-auth-application");
         let origin = e.headers.get("origin");
