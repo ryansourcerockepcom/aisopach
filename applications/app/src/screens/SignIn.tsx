@@ -84,10 +84,13 @@ export function SignIn({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (step.at === "email") {
-      keepEmail(remember ? email.trim() : "");
-      void run(async () => after(await session.client.signIn(email.trim())));
-    }
+    if (step.at === "email")
+      void run(async () => {
+        const next = await session.client.signIn(email.trim());
+        // As Fifth Meridian: kept only once the server has started the sign-in, so a mistyped address is not.
+        keepEmail(remember ? email.trim() : "");
+        await after(next);
+      });
     else if (step.at === "code")
       void run(async () => after(await session.client.answerCode(code.trim())));
     else if (step.at === "signup")
@@ -144,6 +147,22 @@ export function SignIn({
               />
               Remember my e-mail on this device
             </label>
+            {remember && savedEmail() !== "" && email.trim() === savedEmail() && (
+              <p className="muted small">
+                Not you?{" "}
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => {
+                    keepEmail("");
+                    setRemember(false);
+                    setEmail("");
+                  }}
+                >
+                  Use another e-mail
+                </button>
+              </p>
+            )}
             <div className="row">
               <button type="submit" className="primary" disabled={busy}>
                 Continue
