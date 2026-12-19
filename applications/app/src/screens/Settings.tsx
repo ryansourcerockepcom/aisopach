@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { ProjectLook } from "../projecticons.ts";
+import { IconPicker, ProjectBadge } from "./ProjectIcon.tsx";
 import type { Market } from "../engine/engine.ts";
 import {
   CURRENCIES,
@@ -53,12 +55,17 @@ export function SettingsScreen({
   setBook,
   projectName,
   onRename,
+  look,
+  onLook,
   personal,
 }: {
   book: Book;
   setBook: (f: (b: Book) => Book) => void;
   projectName: string;
   onRename: (name: string) => void;
+  /** The project's icon and colour, and setting them (saved at once). */
+  look: ProjectLook;
+  onLook: (look: ProjectLook) => void;
   personal: Personal;
 }) {
   const s = book.settings;
@@ -105,7 +112,10 @@ export function SettingsScreen({
       <section className="head">
         <div>
           <p className="eyebrow">Project settings</p>
-          <h1>{projectName}</h1>
+          <h1 className="withbadge">
+            <ProjectBadge look={look} size={36} />
+            {projectName}
+          </h1>
           <p className="lede">
             Everything on this page belongs to this project only: each project has its own standard, jurisdiction,
             effective date, prices, units, currency and market terms. {done} of {SECTIONS.length} sections checked.
@@ -132,6 +142,10 @@ export function SettingsScreen({
               </button>
             )}
           </form>
+          <div className="field">
+            <span>Icon and colour</span>
+            <IconPicker value={look} onChange={onLook} />
+          </div>
           <p className="field">
             <span>Reporting standard</span>
           </p>

@@ -2196,6 +2196,7 @@ button.kpi.on {
   padding: 14px;
   border: 1px dashed var(--rule);
   border-radius: 10px;
+}
 /* ---------- portfolio, breadcrumb, asset tree, project builder ---------- */
 .crumbs {
   display: flex;
@@ -2348,6 +2349,7 @@ button.kpi.on {
 }
 .reqadmin td {
   vertical-align: top;
+}
 .ticks {
   border: 0;
   padding: 0;
@@ -2614,4 +2616,124 @@ button.kpi.on {
 }
 .checkrow legend {
   width: 100%;
+}
+
+/* Project icons: an oil and gas symbol on the project's colour (projecticons.ts), and the picker. */
+.projbadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: #fff;
+  vertical-align: middle;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+.badgehit {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.badgehit:hover .projbadge,
+.badgehit:focus-visible .projbadge {
+  outline: 2px solid var(--phos);
+  outline-offset: 2px;
+}
+.badgebtn {
+  position: relative;
+  display: inline-flex;
+}
+.badgepop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: 300px;
+  padding: 12px;
+  background: var(--ink-1);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+}
+.iconpick {
+  display: grid;
+  gap: 10px;
+  max-width: 320px;
+}
+.iconpick .swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px;
+}
+.iconpick .swatches button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.iconpick .swatches button.on {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+}
+.iconpick .icongrid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+.iconpick .icongrid button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--white);
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+.iconpick .icongrid button:hover {
+  border-color: var(--c);
+}
+.iconpick .icongrid button.on {
+  background: var(--c);
+  color: #fff;
+}
+.iconpick button:focus-visible {
+  outline: 2px solid var(--phos);
+  outline-offset: 2px;
+}
+.namewithbadge {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.namewithbadge .field {
+  flex: 1;
+}
+.withbadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.chip.withbadge {
+  gap: 5px;
+}
+td.projcell {
+  white-space: nowrap;
+}
+td.projcell .badgebtn {
+  margin-right: 10px;
+  vertical-align: middle;
+}
+td.projcell form.row {
+  display: inline-flex;
+}
+.crumbs .badgehit {
+  margin-right: 6px;
 }

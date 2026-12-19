@@ -6,7 +6,9 @@ import { applyFieldPlan, parseFieldList } from "../portfolio.ts";
 import { createProject, type ProjectIndex, readBook, settingsSummary, withSettingsOf } from "../projects.ts";
 import { type Book, emptyBook, withDefaults } from "../workbench.ts";
 import { newWell } from "../wells.ts";
+import { projectLook, type ProjectLook } from "../projecticons.ts";
 import type { Target } from "./Assets.tsx";
+import { IconPicker, ProjectBadge } from "./ProjectIcon.tsx";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -22,6 +24,8 @@ export function NewProjectScreen({
 }) {
   const kv = localStorage;
   const [name, setName] = useState("");
+  // A fresh colour for each new project, from a made-up id, so a row of new projects does not all look alike.
+  const [look, setLook] = useState<ProjectLook>(() => projectLook({ id: `n${projects.list.length}${Date.now()}`, icon: "pumpjack" }));
   const [from, setFrom] = useState(projects.active);
   const base = useMemo((): Book => {
     const src = from ? readBook(kv, from) : null;
@@ -80,7 +84,7 @@ export function NewProjectScreen({
       b = { ...b, cases: [...b.cases, ...made] };
       if (target) b = moveWells(b, made.map((w) => w.id), target);
     }
-    const ix = createProject(kv, name || "New project", b);
+    const ix = createProject(kv, name || "New project", b, look);
     onCreated(ix, then === "files" ? target : undefined);
   };
 
@@ -116,10 +120,17 @@ export function NewProjectScreen({
         <section className="panel">
           <h2>1 · Name and settings</h2>
           <div className="pad">
-            <label className="field">
-              <span>Project name</span>
-              <input value={name} autoFocus placeholder="e.g. West Texas acquisition" onChange={(e) => setName(e.target.value)} />
-            </label>
+            <div className="namewithbadge">
+              <ProjectBadge look={look} size={44} label="This project's icon" />
+              <label className="field">
+                <span>Project name</span>
+                <input value={name} autoFocus placeholder="e.g. West Texas acquisition" onChange={(e) => setName(e.target.value)} />
+              </label>
+            </div>
+            <div className="field">
+              <span>Icon and colour</span>
+              <IconPicker value={look} onChange={setLook} />
+            </div>
             <label className="field">
               <span>Start from the settings of</span>
               <select
