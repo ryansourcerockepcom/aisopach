@@ -1989,6 +1989,70 @@ button.kpi.on {
   display: inline;
   margin-left: 8px;
 }
+/* Dragging a forecast on the decline graph */
+.editbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.editbar.on {
+  border-color: var(--phos);
+}
+.editbar .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.editbar .seg label {
+  font-size: 12px;
+}
+.editbar .field.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.editbar .num input {
+  width: 84px;
+}
+.chart .hitline {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.chart .legsel {
+  fill: none;
+  stroke: var(--phos);
+  stroke-width: 6;
+  stroke-opacity: 0.25;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.chart .dragline {
+  fill: none;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+.chart .handle {
+  fill: var(--ink-1);
+  stroke-width: 3;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.chart .handle:hover,
+.chart .handle.held {
+  stroke-width: 4;
+  r: 9;
+}
 .bulkhead {
   display: flex;
   flex-wrap: wrap;
@@ -2048,4 +2112,478 @@ button.kpi.on {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Help panel (Help button or F1) and requests */
+.helpbtn {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+.drawer-back {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 40%);
+  z-index: 55;
+  display: flex;
+  justify-content: flex-end;
+}
+.drawer {
+  width: min(520px, 100vw);
+  height: 100%;
+  background: var(--ink-1);
+  border-left: 1px solid var(--rule);
+  box-shadow: -20px 0 60px rgb(0 0 0 / 35%);
+  display: flex;
+  flex-direction: column;
+}
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--rule);
+}
+.drawer-body {
+  padding: 16px 18px 32px;
+  overflow: auto;
+  flex: 1;
+}
+.drawer-body h2 {
+  margin-top: 4px;
+}
+.helptabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.helptabs button {
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.helptabs button.on {
+  border-color: var(--phos);
+  color: var(--phos);
+}
+.helpsteps {
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+.helphits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.helphits li {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.helphits .eyebrow {
+  margin: 0 0 2px;
+}
+.helphits p {
+  margin: 4px 0;
+}
+.helpcta {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px dashed var(--rule);
+  border-radius: 10px;
+/* ---------- portfolio, breadcrumb, asset tree, project builder ---------- */
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.crumbs .sep {
+  color: var(--dim);
+}
+.crumbs .where {
+  border-left: 0;
+  padding-left: 0;
+  font-size: 14px;
+}
+.crumbs .projectpick select {
+  max-width: 260px;
+  font-weight: 600;
+}
+.setchip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--phos-g);
+  color: var(--white);
+  border: 1px solid var(--rule);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip {
+  display: inline-block;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--fog);
+  white-space: nowrap;
+  vertical-align: middle;
+  font-weight: 400;
+}
+.chip.blue {
+  background: var(--phos-g);
+  color: var(--white);
+}
+.chip.amber {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+.chip.green {
+  color: var(--oil);
+  border-color: var(--oil);
+}
+.kpi .num.warnnum {
+  color: var(--amber);
+}
+.sharebar {
+  display: inline-block;
+  height: 9px;
+  background: var(--phos);
+  border-radius: 1px;
+  vertical-align: middle;
+}
+.pad {
+  padding: 8px 12px;
+}
+.link.strong {
+  font-weight: 600;
+  text-align: left;
+}
+.grid.portfolio tr.on td {
+  background: var(--phos-g);
+}
+.rowacts {
+  white-space: nowrap;
+}
+.rowacts .link + .link {
+  margin-left: 10px;
+}
+.copypanel {
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.helpcta p {
+  margin: 0;
+}
+.kinds {
+  border: 0;
+  padding: 0;
+  margin: 8px 0 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.kinds label {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: grid;
+  cursor: pointer;
+}
+.kinds label.on {
+  border-color: var(--phos);
+}
+.kinds input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.kinds label:has(input:focus-visible) {
+  outline: 2px solid var(--phos);
+}
+.kinds small {
+  color: var(--fog);
+  font-size: 12px;
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.pre {
+  white-space: pre-wrap;
+}
+.reply {
+  border-left: 3px solid var(--phos);
+  padding-left: 10px;
+}
+.tag.st-planned,
+.tag.st-in-progress {
+  color: var(--amber);
+}
+.tag.st-live {
+  color: var(--phos);
+  border-color: var(--phos-g);
+}
+.tag.st-declined {
+  color: var(--dim);
+}
+.reqfilters {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+  margin-bottom: 12px;
+}
+.reqadmin td {
+  vertical-align: top;
+.ticks {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.ticks legend {
+  font-size: 12px;
+  color: var(--fog);
+  margin-bottom: 4px;
+}
+.assets {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.tree {
+  position: sticky;
+  top: 52px;
+  max-height: calc(100vh - 110px);
+  overflow: auto;
+  background: var(--ink-1);
+  border: 1px solid var(--rule);
+  font-size: 13px;
+}
+.treebar {
+  padding: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.treebar input {
+  width: 100%;
+}
+.tn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px 2px 4px;
+  white-space: nowrap;
+  border: 1px dashed transparent;
+}
+.tn.d1 {
+  padding-left: 22px;
+}
+.tn.d2 {
+  padding-left: 40px;
+}
+.tree .tn button.caret,
+.tree .tn button.tlabel {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  min-height: 0;
+}
+.tn .caret {
+  width: 16px;
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--dim);
+  cursor: pointer;
+  text-align: center;
+}
+.tn .tlabel {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.tn .icon {
+  display: inline-block;
+  width: 16px;
+  color: var(--phos);
+  font-size: 10px;
+}
+.tn.field .tlabel {
+  font-weight: 600;
+}
+.tn.field .tlabel .muted {
+  font-weight: 400;
+}
+.tn.field.none .tlabel,
+.tn.field.none .icon {
+  color: var(--amber);
+}
+.tn .tv {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.tn.sel {
+  background: var(--phos);
+}
+.tn.sel .tlabel,
+.tn.sel .tv,
+.tn.sel .muted,
+.tn.sel .icon,
+.tn.sel .caret {
+  color: #fff;
+}
+.tn.over {
+  border-color: var(--phos);
+  background: var(--phos-g);
+}
+.tn.well {
+  cursor: grab;
+}
+.tn.well.ticked {
+  background: var(--phos-g);
+}
+.tn .dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--white);
+  margin: 0 6px 1px 3px;
+}
+.tn .dot.full {
+  background: var(--white);
+}
+.tn:hover:not(.sel) {
+  background: var(--phos-g);
+}
+.tree .others {
+  border-top: 1px solid var(--rule);
+  padding-top: 4px;
+}
+.tree .others .navhead {
+  padding: 4px 10px;
+}
+.assetpane {
+  min-width: 0;
+}
+.assetpane .kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.assetpane tr[draggable] {
+  cursor: grab;
+}
+.nodeacts {
+  align-items: center;
+}
+.addbar,
+.bulkbar,
+.intobar {
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.bulkbar {
+  padding: 6px 12px;
+  margin: 0;
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border-bottom: 1px solid var(--rule);
+}
+.intobar {
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  background: var(--phos-g);
+}
+.builder {
+  align-items: start;
+}
+.builder .field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.builder textarea,
+.builder input:not([type="radio"]),
+.builder select {
+  width: 100%;
+}
+@media (max-width: 900px) {
+  .assets {
+    grid-template-columns: 1fr;
+  }
+  .tree {
+    position: static;
+    max-height: 50vh;
+  }
+  .assetpane .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.viewmenu {
+  position: relative;
+}
+.viewmenu summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font-size: 13px;
+  user-select: none;
+}
+.viewmenu summary::-webkit-details-marker {
+  display: none;
+}
+.viewlist {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: grid;
+  min-width: 190px;
+  background: var(--ink-1);
+  border: 1px solid var(--rule);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+}
+.viewlist button {
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 6px 10px;
+  color: var(--white);
+}
+[data-look="classic"] .viewlist button {
+  background: none;
+  border: 0;
+}
+.viewlist button:hover {
+  background: var(--phos-g);
 }

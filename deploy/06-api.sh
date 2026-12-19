@@ -79,7 +79,8 @@ if [[ $auth == None || -z $auth ]]; then
 else ok "ais-jwt $auth"; fi
 
 for key in "GET /v1/me" "POST /v1/uploads" "POST /v1/intake" "POST /v1/billing/checkout" \
-    "POST /v1/assist/map" "POST /v1/assist/extract" "GET /v1/assist/jobs/{id}"; do
+    "POST /v1/assist/map" "POST /v1/assist/extract" "GET /v1/assist/jobs/{id}" \
+    "POST /v1/requests" "GET /v1/requests/mine" "GET /v1/admin/requests" "POST /v1/admin/requests/{id}"; do
   ensure_route "$key" "$auth"
 done
 # The admin panel's billing routes (prices, promo codes, subscribers). The JWT gets a signed-in caller this far; the

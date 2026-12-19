@@ -24,6 +24,7 @@ struct Mem {
     ledgers: Mutex<HashMap<String, Ledger>>,
     jobs: Mutex<HashMap<String, crate::assist::Job>>,
     started: Mutex<Vec<String>>,
+    requests: Mutex<Vec<crate::feedback::Request>>,
     site_plans: Mutex<Option<Vec<Plan>>>,
 }
 impl Store for Mem {
@@ -74,6 +75,25 @@ impl Store for Mem {
     }
     async fn job(&self, t: &str, id: &str) -> Result<Option<crate::assist::Job>, String> {
         Ok(self.jobs.lock().unwrap().get(&format!("{t}|{id}")).cloned())
+    }
+    async fn put_request(&self, r: &crate::feedback::Request) -> Result<(), String> {
+        let mut v = self.requests.lock().unwrap();
+        v.retain(|x| x.id != r.id);
+        v.push(r.clone());
+        v.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(())
+    }
+    async fn request(&self, id: &str) -> Result<Option<crate::feedback::Request>, String> {
+        Ok(self
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.id == id)
+            .cloned())
+    }
+    async fn requests(&self) -> Result<Vec<crate::feedback::Request>, String> {
+        Ok(self.requests.lock().unwrap().clone())
     }
 }
 impl crate::Jobs for Mem {
@@ -166,7 +186,6 @@ fn cfg(term: Term, seats: Seats) -> Config {
             starter_credit_micros: 2_000_000,
         }),
         plans: vec![],
-        admins: vec!["admin-sub".into()],
         packs: vec![CreditPack {
             id: "small".into(),
             price_cents: 2_000,
@@ -178,6 +197,7 @@ fn cfg(term: Term, seats: Seats) -> Config {
         application_id: "aisopach".into(),
         signup_company: "AIsopachUsers".into(),
         assist: None,
+        admins: vec!["admin-sub".into()],
     }
 }
 
@@ -237,6 +257,7 @@ async fn signed_out_and_unlicensed_callers_are_refused_before_anything_runs() {
     );
     let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
     assert_eq!(me.body["entitled"], false);
+    assert_eq!(me.body["isAdmin"], false);
     assert_eq!(me.body["plan"]["price_cents"], 19_900);
 }
 
@@ -652,6 +673,234 @@ async fn extraction_reads_only_the_tenants_uploads_and_a_refusal_is_reported() {
     );
 }
 
+fn as_user(mut r: Req, user: &str) -> Req {
+    if let Some(c) = r.caller.as_mut() {
+        c.user_id = user.into();
+        c.email = None;
+    }
+    r
+}
+
+#[tokio::test]
+async fn requests_are_sent_by_anyone_signed_in_seen_by_their_sender_and_answered_by_an_admin() {
+    let (c, s, o, p) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    // Signed out: refused. Unlicensed but signed in: allowed.
+    let body = r#"{"kind":"idea","title":"  Add a map of the wells ","detail":"By county","screen":"Wells","contact":"me@example.com"}"#;
+    let r = route(&c, &s, &o, &p, &s, &req("POST", "/v1/requests", body, None)).await;
+    assert_eq!(r.status, 401);
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/requests", body, Some("t1")),
+    )
+    .await;
+    assert_eq!(r.status, 201, "{}", r.body);
+    assert_eq!(r.body["title"], "Add a map of the wells");
+    assert_eq!(r.body["status"], "new");
+    assert_eq!(r.body["contact"], "me@example.com");
+    let id = r.body["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("20261217T"), "{id}");
+
+    // Too short, unknown kind: refused with a reason.
+    let bad = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/requests",
+            r#"{"kind":"idea","title":"a"}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(bad.status, 400);
+    let bad = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/requests",
+            r#"{"kind":"rant","title":"abc"}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(bad.status, 400);
+
+    // Someone else's request is not in my list.
+    let other = as_user(
+        req(
+            "POST",
+            "/v1/requests",
+            r#"{"kind":"problem","title":"Chart is blank"}"#,
+            Some("t2"),
+        ),
+        "u2",
+    );
+    assert_eq!(route(&c, &s, &o, &p, &s, &other).await.status, 201);
+    let mine = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", "/v1/requests/mine", "", Some("t1")),
+    )
+    .await;
+    assert_eq!(mine.body["requests"].as_array().unwrap().len(), 1);
+
+    // Not an admin: every /v1/admin/ path is refused.
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", "/v1/admin/requests", "", Some("t1")),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["code"].as_str()),
+        (403, Some("not_admin"))
+    );
+    let upd = format!("/v1/admin/requests/{id}");
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", &upd, r#"{"status":"live"}"#, Some("t1")),
+    )
+    .await;
+    assert_eq!(r.status, 403);
+
+    // The admin sees both, newest first, and answers one.
+    let all = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &as_user(
+            req("GET", "/v1/admin/requests", "", Some("t9")),
+            "admin-sub",
+        ),
+    )
+    .await;
+    assert_eq!(all.status, 200);
+    assert_eq!(all.body["requests"].as_array().unwrap().len(), 2);
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &as_user(
+            req(
+                "POST",
+                &upd,
+                r#"{"status":"in-progress","reply":"On it: maps are next."}"#,
+                Some("t9"),
+            ),
+            "admin-sub",
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let mine = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", "/v1/requests/mine", "", Some("t1")),
+    )
+    .await;
+    assert_eq!(mine.body["requests"][0]["status"], "in-progress");
+    assert_eq!(mine.body["requests"][0]["reply"], "On it: maps are next.");
+
+    // A bad or unknown id.
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &as_user(
+            req(
+                "POST",
+                "/v1/admin/requests/../x",
+                r#"{"status":"live"}"#,
+                Some("t9"),
+            ),
+            "admin-sub",
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 404);
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &as_user(
+            req(
+                "POST",
+                "/v1/admin/requests/20990101T000000Z-aaaaaaaa",
+                r#"{"status":"live"}"#,
+                Some("t9"),
+            ),
+            "admin-sub",
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 404);
+}
+
+#[tokio::test]
+async fn one_person_can_send_twenty_requests_a_day() {
+    let (c, s, o, p) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    for i in 0..crate::feedback::PER_DAY {
+        let mut r = req(
+            "POST",
+            "/v1/requests",
+            r#"{"kind":"question","title":"How do I?"}"#,
+            Some("t1"),
+        );
+        r.now_s += i as i64;
+        assert_eq!(route(&c, &s, &o, &p, &s, &r).await.status, 201);
+    }
+    let mut r = req(
+        "POST",
+        "/v1/requests",
+        r#"{"kind":"question","title":"How do I?"}"#,
+        Some("t1"),
+    );
+    r.now_s += 100;
+    assert_eq!(route(&c, &s, &o, &p, &s, &r).await.status, 429);
+}
+
 fn admin_req(method: &str, path: &str, body: &str) -> Req {
     let mut r = req(method, path, body, Some("admin-sub"));
     r.caller.as_mut().unwrap().user_id = "admin-sub".into();
@@ -675,14 +924,14 @@ async fn only_the_admin_reaches_the_admin_routes_and_runs_the_app_without_a_lice
         ("GET", "/v1/admin/subscribers"),
     ] {
         let r = route(&c, &s, &o, &p, &s, &req(m, path, "{}", Some("t1"))).await;
-        assert_eq!(r.status, 404, "{m} {path} must look absent to a customer");
+        assert_eq!(r.status, 403, "{m} {path} is for the admin only");
         let r = route(&c, &s, &o, &p, &s, &req(m, path, "{}", None)).await;
         assert_eq!(r.status, 401);
     }
     // A customer whose tenant id happens to equal the admin's sub is still not the admin: the user id is checked.
     let mut sneaky = req("GET", "/v1/admin/plans", "", Some("admin-sub"));
     sneaky.caller.as_mut().unwrap().user_id = "someone-else".into();
-    assert_eq!(route(&c, &s, &o, &p, &s, &sneaky).await.status, 404);
+    assert_eq!(route(&c, &s, &o, &p, &s, &sneaky).await.status, 403);
 
     let me = route(&c, &s, &o, &p, &s, &admin_req("GET", "/v1/me", "")).await;
     assert_eq!(
