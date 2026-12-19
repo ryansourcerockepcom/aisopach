@@ -25,6 +25,21 @@ Run order for sign-in: 07, 08, 07 again (so the configuration names his API), 08
 | `11-dns.sh` | Custom domains for both APIs and the A/AAAA aliases; `aisopach.com` itself (GitHub Pages) is never touched |
 | `12-app.sh` | Uploads a built `applications/app/dist` (with `VITE_API_BASE=https://api.aisopach.com`) to the app bucket and refreshes CloudFront |
 
+`14-admin.sh` finds the sign-in account for `ADMIN_EMAIL` (names.env) and writes its Cognito sub into `/ais/config` as
+`admins`: that account alone sees the Admin panel (prices, promo codes, subscribers). Sign up with that email first.
+
+### Stripe, once
+
+1. Put the secret key: `aws ssm put-parameter --region us-east-2 --name /ais/stripe/secret-key --type SecureString --value 'sk_live_...'`
+   (a restricted key needs write on Checkout Sessions, Products, Coupons and Promotion Codes, read on Subscriptions and Customers).
+2. In Stripe, add a webhook endpoint `https://api.aisopach.com/v1/billing/webhook` for `checkout.session.completed`,
+   `invoice.paid`, `customer.subscription.deleted` and `charge.refunded`, and put its signing secret at
+   `/ais/stripe/webhook-secret` the same way.
+3. In the app's Admin panel, set the monthly and annual prices. Licences go on sale the moment a price is saved.
+4. Make promo codes in the Admin panel. Each is a Stripe coupon (100% off, repeating for N months, monthly plan only) with
+   a promotion code people type on the Stripe checkout page. Nothing is charged and no card is asked for while it is free;
+   when it ends Stripe asks for a card, and without one the subscription and the licence end.
+
 `13-ses.sh` creates the SES identity for aisopach.com (Easy DKIM in Route 53) and asks AWS for production access.
 Run order: 00, 01-04, 07, 08, 07, 08, 09 (wait for ISSUED), 05, 06, 10, 11, 13, then 12 with the built app.
 

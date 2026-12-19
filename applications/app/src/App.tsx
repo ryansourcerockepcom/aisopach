@@ -4,6 +4,7 @@ import type { ReportingMode } from "./engine/classification.ts";
 import { LIVE, intake, me, proposeExtraction, proposeMapping } from "./live/api.ts";
 import { Session } from "./live/auth.ts";
 import { Account } from "./screens/Account.tsx";
+import { Admin } from "./screens/Admin.tsx";
 import { Cases } from "./screens/Cases.tsx";
 import { demoPriorBooking } from "./banks.ts";
 import { BankScreen } from "./screens/Bank.tsx";
@@ -75,7 +76,8 @@ type Tab =
   | "glossary"
   | "settings"
   | "account"
-  | "requests";
+  | "requests"
+  | "admin";
 
 /**
  * The sections in the order the work goes: the project and its assets, then forecasting, then understanding the
@@ -125,8 +127,11 @@ const MENU_NAV: [Tab, string, string][] = [
   ["glossary", "Words explained", "Plain meanings of every industry term used here"],
   ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
 ];
-/** Shown to admins only. */
-const ADMIN_NAV: [Tab, string, string][] = [["requests", "Requests (admin)", "Ideas, changes, problems and questions users sent from Help"]];
+/** Shown to admins only; the server checks again on every admin call. */
+const ADMIN_NAV: [Tab, string, string][] = [
+  ["admin", "Admin", "Prices, promo codes for free months, and subscribers"],
+  ["requests", "Requests (admin)", "Ideas, changes, problems and questions users sent from Help"],
+];
 // Opened from a well or from "Edit them together", not from the menu: the tree holds the list of wells.
 const HIDDEN: [Tab, string, string][] = [["cases", "Wells", "Every well: its forecast, costs and interest"]];
 const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV, ...MENU_NAV, ...HIDDEN, ...ADMIN_NAV].map(([k, l]) => [k, l])) as Record<
@@ -541,7 +546,12 @@ function Workbench({
       { id: "do:demo", group: "Do", label: "Load the demo book", hint: "Replaces the book; the change is in History", run: loadDemo },
       ...standard,
     ];
-    const admin: PaletteItem[] = isAdmin ? ADMIN_NAV.map(([k, label, hint]) => ({ id: `go:${k}`, group: "Go to", label, hint, run: () => go(k) })) : [];
+    const admin: PaletteItem[] = isAdmin
+      ? [
+          ...ADMIN_NAV.map(([k, label, hint]) => ({ id: `go:${k}`, group: "Go to", label, hint, run: () => go(k) })),
+          { id: "do:promo", group: "Do", label: "Make a promo code (free months)", hint: "Admin", run: () => go("admin") },
+        ]
+      : [];
     return [...screens, ...views, ...actions, ...admin, ...org, ...wells];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book, large, projects, isAdmin]);
@@ -802,7 +812,10 @@ function Workbench({
             personal={{ who, setWho, large, setLarge, look, setLook }}
           />
         )}
-        {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
+        {tab === "account" && session && (
+          <Account session={session} onSignOut={onSignOut} onAdmin={isAdmin ? () => go("admin") : undefined} />
+        )}
+        {tab === "admin" && session && isAdmin && <Admin session={session} />}
         {tab === "requests" && session && isAdmin && <FeedbackAdmin session={session} />}
       </main>
       <footer className="foot">

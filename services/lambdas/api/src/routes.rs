@@ -4,19 +4,20 @@ use account::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::admin::{self, plans_on_sale};
 use crate::assist::{self, Input, Job, Status};
 use crate::feedback;
 use crate::{
     Caller, CheckoutItem, Claude, Config, Jobs, Objects, Payments, Req, Resp, Store, is_admin,
 };
 
-fn resp(status: u16, body: Value) -> Resp {
+pub(crate) fn resp(status: u16, body: Value) -> Resp {
     Resp { status, body }
 }
-fn refused(status: u16, code: &str, message: &str) -> Resp {
+pub(crate) fn refused(status: u16, code: &str, message: &str) -> Resp {
     resp(status, json!({ "code": code, "message": message }))
 }
-fn internal(e: String) -> Resp {
+pub(crate) fn internal(e: String) -> Resp {
     // The detail goes to the log, never the caller.
     eprintln!("ais-api internal error: {e}");
     refused(
@@ -47,17 +48,17 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     }
     match (req.method.as_str(), path) {
         ("GET", "/v1/me") => me(cfg, store, caller, req).await,
-        ("POST", "/v1/uploads") => match gate(store, caller, req).await {
+        ("POST", "/v1/uploads") => match gate(cfg, store, caller, req).await {
             Ok(()) => uploads(cfg, objects, caller, req).await,
             Err(r) => r,
         },
-        ("POST", "/v1/intake") => match gate(store, caller, req).await {
+        ("POST", "/v1/intake") => match gate(cfg, store, caller, req).await {
             Ok(()) => intake_route(cfg, objects, caller, req).await,
             Err(r) => r,
         },
-        ("POST", "/v1/billing/checkout") => checkout(cfg, pay, caller, req).await,
+        ("POST", "/v1/billing/checkout") => checkout(cfg, store, pay, caller, req).await,
         ("POST", "/v1/assist/map") | ("POST", "/v1/assist/extract") => {
-            match gate(store, caller, req).await {
+            match gate(cfg, store, caller, req).await {
                 Ok(()) => assist_start(cfg, store, jobs, caller, req, path.ends_with("map")).await,
                 Err(r) => r,
             }
@@ -71,6 +72,8 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
         ("POST", p) if p.starts_with("/v1/admin/requests/") => {
             update_request(store, req, &p["/v1/admin/requests/".len()..]).await
         }
+        // Prices, promo codes and subscribers.
+        (_, p) if p.starts_with("/v1/admin/") => admin::route(cfg, store, pay, req, p).await,
         _ => refused(404, "not_found", "No such route."),
     }
 }
@@ -181,7 +184,11 @@ async fn update_request<S: Store>(store: &S, req: &Req, id: &str) -> Resp {
     }
 }
 
-async fn gate<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<(), Resp> {
+async fn gate<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Result<(), Resp> {
+    // The admin runs the app without buying a licence of their own.
+    if is_admin(cfg, caller) {
+        return Ok(());
+    }
     let lic = store.licence(&caller.tenant_id).await.map_err(internal)?;
     let users = store.users(&caller.tenant_id).await.map_err(internal)?;
     entitled(lic.as_ref(), &req.today, users).map_err(|r| refused(402, r.code, &r.message))
@@ -200,7 +207,16 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
         Ok(l) => l,
         Err(e) => return internal(e),
     };
-    let ent = entitled(lic.as_ref(), &req.today, users);
+    let plans = match plans_on_sale(cfg, store).await {
+        Ok(p) => p,
+        Err(e) => return internal(e),
+    };
+    let admin = is_admin(cfg, caller);
+    let ent = if admin {
+        Ok(())
+    } else {
+        entitled(lic.as_ref(), &req.today, users)
+    };
     resp(
         200,
         json!({
@@ -212,7 +228,10 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
             "licence": lic,
             "users": users,
             "creditMicros": ledger.balance(),
-            "plan": cfg.plan,
+            "isAdmin": admin,
+            "plans": plans,
+            // The first plan, for an app from before monthly and annual plans.
+            "plan": plans.first(),
             "packs": cfg.packs,
         }),
     )
@@ -368,19 +387,54 @@ pub fn intake_report(name: &str, bytes: &[u8], max_bytes: u64) -> Value {
 struct CheckoutReq {
     /// "licence" or a credit pack id.
     product: String,
+    /// For a licence: `monthly` or `annual`. Absent: the first plan on sale.
+    #[serde(default)]
+    plan: Option<String>,
     #[serde(default)]
     seats: Option<u32>,
 }
 
-async fn checkout<P: Payments>(cfg: &Config, pay: &P, caller: &Caller, req: &Req) -> Resp {
+async fn checkout<S: Store, P: Payments>(
+    cfg: &Config,
+    store: &S,
+    pay: &P,
+    caller: &Caller,
+    req: &Req,
+) -> Resp {
     let Ok(r) = serde_json::from_slice::<CheckoutReq>(&req.body) else {
         return refused(400, "bad_request", "Say what to buy.");
     };
     let back = |what: &str| format!("{}/?checkout={what}", cfg.app_url.trim_end_matches('/'));
     let item = if r.product == "licence" {
-        let Some(plan) = &cfg.plan else {
+        let plans = match plans_on_sale(cfg, store).await {
+            Ok(p) => p,
+            Err(e) => return internal(e),
+        };
+        let plan = match &r.plan {
+            Some(id) => plans.iter().find(|p| &p.id == id),
+            None => plans.first(),
+        };
+        let Some(plan) = plan else {
             return refused(503, "no_plan", "Licences are not on sale yet.");
         };
+        // A second subscription on top of a running one would charge twice.
+        let lic = match store.licence(&caller.tenant_id).await {
+            Ok(l) => l,
+            Err(e) => return internal(e),
+        };
+        if let Some(l) = &lic
+            && l.plan.term != Term::OneTime
+            && matches!(l.status, LicenceStatus::Active | LicenceStatus::PastDue)
+            && l.paid_through
+                .as_deref()
+                .is_some_and(|end| end >= req.today.as_str())
+        {
+            return refused(
+                409,
+                "already_licensed",
+                "This account already has a running subscription.",
+            );
+        }
         let quantity = match plan.seats {
             account::Seats::PerCompany => 1,
             account::Seats::PerUser => r.seats.unwrap_or(1).clamp(1, 500),
@@ -390,6 +444,8 @@ async fn checkout<P: Payments>(cfg: &Config, pay: &P, caller: &Caller, req: &Req
             user_id: caller.user_id.clone(),
             email: caller.email.clone(),
             product: "licence".into(),
+            plan_id: plan.id.clone(),
+            stripe_product: (plan.term != Term::OneTime).then(|| admin::stripe_product(&plan.id)),
             name: plan.name.clone(),
             price_cents: plan.price_cents,
             quantity,
@@ -410,6 +466,8 @@ async fn checkout<P: Payments>(cfg: &Config, pay: &P, caller: &Caller, req: &Req
             user_id: caller.user_id.clone(),
             email: caller.email.clone(),
             product: format!("pack:{}", pack.id),
+            plan_id: String::new(),
+            stripe_product: None,
             name: format!("AI credit ({})", pack.id),
             price_cents: pack.price_cents,
             quantity: 1,
@@ -481,9 +539,11 @@ async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &
     let result: Result<Value, String> = async {
         match (kind, product) {
             ("checkout.session.completed", "licence") => {
-                let plan = cfg
-                    .plan
-                    .as_ref()
+                let plans = plans_on_sale(cfg, store).await?;
+                let plan = meta["plan"]
+                    .as_str()
+                    .and_then(|id| plans.iter().find(|p| p.id == id))
+                    .or(plans.first())
                     .ok_or("a licence sold with no plan configured")?;
                 let seats = meta["seats"]
                     .as_str()
