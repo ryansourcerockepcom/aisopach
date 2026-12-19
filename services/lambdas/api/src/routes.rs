@@ -527,6 +527,10 @@ async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &
     let Some(sig) = &req.stripe_signature else {
         return refused(400, "unsigned", "Missing signature.");
     };
+    // No webhook secret yet: refuse rather than check a signature against an empty key.
+    if pay.webhook_secret().is_empty() {
+        return refused(503, "stripe_not_set_up", "Stripe is not set up yet.");
+    }
     if let Err(r) = verify_stripe(
         sig,
         &req.body,

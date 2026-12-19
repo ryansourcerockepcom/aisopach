@@ -23,8 +23,8 @@ pub async fn load_config(sdk: &aws_config::SdkConfig) -> Result<Config, String> 
         .map_err(|e| format!("config: {e}"))
 }
 
-/// Reads `/<prefix>/config` (JSON, a `Config`) and the two Stripe secrets (SecureString). A missing Stripe secret
-/// comes back empty rather than stopping the API from starting.
+/// Reads `/<prefix>/config` (JSON, a `Config`) and the two Stripe secrets (SecureString). A Stripe secret
+/// that is not set comes back empty rather than stopping the API from starting.
 pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String), String> {
     let ssm = aws_sdk_ssm::Client::new(sdk);
     let get = |name: String| {
@@ -44,22 +44,32 @@ pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String
     let prefix = env("AIS_SSM_PREFIX")?;
     let cfg: Config = serde_json::from_str(&get(format!("{prefix}/config")).await?)
         .map_err(|e| format!("config: {e}"))?;
-    // The Stripe secrets are optional: until Ryan puts them, the API still starts and payments stay off
-    // (`Payments::ready`), so the account page, intake and the admin panel work without them.
+    // Stripe is optional until Ryan puts the keys: without them the API still serves licences, credits and teams,
+    // and only the Stripe calls (checkout, promo codes, the webhook) refuse. Any other SSM error still stops it.
     let optional = |name: String| {
-        let got = get(name.clone());
+        let ssm = ssm.clone();
         async move {
-            match got.await {
-                Ok(v) => v,
-                Err(e) => {
-                    eprintln!("ais-api: payments off, {name} not readable: {e}");
-                    String::new()
+            match ssm
+                .get_parameter()
+                .name(&name)
+                .with_decryption(true)
+                .send()
+                .await
+            {
+                Ok(out) => Ok(out.parameter.and_then(|p| p.value).unwrap_or_default()),
+                Err(e)
+                    if e.as_service_error()
+                        .is_some_and(|se| se.is_parameter_not_found()) =>
+                {
+                    eprintln!("ssm {name} is not set: Stripe calls will refuse until it is");
+                    Ok(String::new())
                 }
+                Err(e) => Err(format!("ssm {name}: {e}")),
             }
         }
     };
-    let key = optional(format!("{prefix}/stripe/secret-key")).await;
-    let hook = optional(format!("{prefix}/stripe/webhook-secret")).await;
+    let key = optional(format!("{prefix}/stripe/secret-key")).await?;
+    let hook = optional(format!("{prefix}/stripe/webhook-secret")).await?;
     Ok((cfg, key, hook))
 }
 
@@ -571,6 +581,9 @@ impl Stripe {
         path: &str,
         form: &[(String, String)],
     ) -> Result<serde_json::Value, String> {
+        if self.secret_key.is_empty() {
+            return Err("Stripe is not set up yet (no /ais/stripe/secret-key)".into());
+        }
         let base = format!("https://api.stripe.com/v1/{path}");
         let url = if method == reqwest::Method::GET {
             reqwest::Url::parse_with_params(&base, form).map_err(|e| format!("stripe url: {e}"))?
