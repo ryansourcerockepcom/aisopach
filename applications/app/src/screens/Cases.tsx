@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { IRR_CEILING, RESOURCE_CATEGORIES, RESOURCE_CATEGORY_LABEL } from "../engine/engine.ts";
-import { boe, boeUnit, currencySymbol, getDisplay, pct, priceFromDisplay, priceUnit, usd } from "../format.ts";
+import { boe, boeUnit, currencySymbol, getDisplay, pct, priceFromDisplay, priceText, priceUnit, usd } from "../format.ts";
 import { Term } from "../help.tsx";
-import { BULK_FIELDS, bulkEdit, copyWell, newWell } from "../wells.ts";
-import { type Book, type CaseRun, isCostFree } from "../workbench.ts";
+import { BULK_FIELDS, BULK_GROUPS, type BulkField, bulkEditMany, copyWell, newWell, sharedValue } from "../wells.ts";
+import { type Book, type CaseRun, isCostFree, type WellCase } from "../workbench.ts";
 import { addZone, removeZone, wellOf } from "../zones.ts";
 import { WellDetail } from "./WellDetail.tsx";
 
@@ -110,12 +110,12 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
               Clear selection
             </button>
           )}
-          <span className="muted small grow">Tick wells to change one input across all of them at once.</span>
+          <span className="muted small grow">Tick wells to change any of their inputs, one or many, across all of them at once.</span>
         </div>
         {picked.size > 0 && (
           <BulkEdit
-            count={picked.size}
-            apply={(key, v) => setBook((b) => bulkEdit(b, [...picked], key, v))}
+            wells={book.cases.filter((x) => picked.has(x.id))}
+            apply={(changes) => setBook((b) => bulkEditMany(b, [...picked], changes))}
             remove={() => {
               if (!confirm(`Delete ${picked.size} wells? This cannot be undone.`)) return;
               setBook((b) => ({ ...b, cases: b.cases.filter((x) => !picked.has(x.id)) }));
@@ -196,85 +196,164 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
   );
 }
 
-/** One input set across every selected well. Money and prices are typed in the evaluator's currency and units. */
-function BulkEdit({ count, apply, remove }: { count: number; apply: (key: string, v: string | number | null) => void; remove: () => void }) {
+/** Every input that can be set across many wells, on one panel. Tick a field (typing in it ticks it), give it a
+ * value, and Apply sets every ticked field on every selected well in one step. Money and prices are typed in the
+ * evaluator's currency and units; each field shows what the selected wells hold now. */
+const NEEDS_VALUE = new Set(["category", "wi", "nri", "dmin", "delay"]);
+
+function BulkEdit({
+  wells,
+  apply,
+  remove,
+}: {
+  wells: WellCase[];
+  apply: (changes: Record<string, string | number | null>) => void;
+  remove: () => void;
+}) {
   const d = getDisplay();
-  const [key, setKey] = useState(BULK_FIELDS[0]?.key ?? "category");
-  const [val, setVal] = useState("");
+  const count = wells.length;
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [on, setOn] = useState<Set<string>>(new Set());
   const [done, setDone] = useState<string | null>(null);
-  const f = BULK_FIELDS.find((x) => x.key === key);
-  if (!f) return null;
-  const stored = (): string | number | null => {
+  const [shut, setShut] = useState(false);
+  const rate = (key: string) => (key === "gas_diff" ? "per_mmbtu" : key === "loeVarBoe" ? "per_boe" : "per_bbl");
+  const unitOf = (f: BulkField) =>
+    f.kind === "pct" ? "%" : f.kind === "money" ? currencySymbol(d.currency) : f.kind === "moneyRate" ? priceUnit(rate(f.key), d) : "";
+  const stored = (f: BulkField, val: string): string | number | null => {
     if (f.kind === "text" || f.kind === "category" || f.kind === "month" || f.kind === "form") return val;
     if (val === "") return null;
     const n = Number(val);
     if (f.kind === "pct") return n / 100;
     if (f.kind === "money") return n / (d.perUsd > 0 ? d.perUsd : 1);
-    if (f.kind === "moneyRate") return priceFromDisplay(key === "gas_diff" ? "per_mmbtu" : key === "loeVarBoe" ? "per_boe" : "per_bbl", n, d);
+    if (f.kind === "moneyRate") return priceFromDisplay(rate(f.key), n, d);
     return n;
   };
-  const unit =
-    f.kind === "pct" ? "%" : f.kind === "money" ? currencySymbol(d.currency) : f.kind === "moneyRate" ? priceUnit(key === "gas_diff" ? "per_mmbtu" : key === "loeVarBoe" ? "per_boe" : "per_bbl", d) : "";
-  return (
-    <div className="bulk">
-      <b>{count} selected.</b>
-      <label className="field inline">
-        <span>Change</span>
-        <select
-          value={key}
-          onChange={(e) => {
-            setKey(e.target.value);
-            setVal("");
-            setDone(null);
-          }}
-        >
-          {BULK_FIELDS.map((x) => (
-            <option key={x.key} value={x.key}>
-              {x.label}
+  const shown = (f: BulkField, v: string | number | null): string => {
+    if (v == null || v === "") return "blank";
+    if (typeof v === "string") return v;
+    if (f.kind === "pct") return `${+(v * 100).toFixed(4)}%`;
+    if (f.kind === "money") return usd(v);
+    if (f.kind === "moneyRate") return priceText(rate(f.key), v, d);
+    return String(v);
+  };
+  // Blank clears a field (text, a lease end, a cost or market term back to the project's) except where a well
+  // must have a value: those need one before Apply.
+  const missing = (f: BulkField) => NEEDS_VALUE.has(f.key) && !(vals[f.key] ?? "");
+  const ticked = BULK_FIELDS.filter((f) => on.has(f.key));
+  const bad = ticked.filter(missing);
+  const set = (key: string, v: string) => {
+    setVals((x) => ({ ...x, [key]: v }));
+    setOn((x) => new Set(x).add(key));
+    setDone(null);
+  };
+  const toggle = (key: string) => {
+    setOn((x) => {
+      const n = new Set(x);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+    setDone(null);
+  };
+  const go = () => {
+    const changes: Record<string, string | number | null> = {};
+    for (const f of ticked) changes[f.key] = stored(f, vals[f.key] ?? "");
+    apply(changes);
+    setDone(`${ticked.map((f) => f.label).join(", ")} set on ${count} well${count === 1 ? "" : "s"}.`);
+    setOn(new Set());
+    setVals({});
+  };
+  const input = (f: BulkField) => {
+    const val = vals[f.key] ?? "";
+    const label = `New ${f.label.toLowerCase()}`;
+    if (f.kind === "category")
+      return (
+        <select aria-label={label} value={val} onChange={(e) => set(f.key, e.target.value)}>
+          <option value="">Choose…</option>
+          {RESOURCE_CATEGORIES.map((k) => (
+            <option key={k} value={k}>
+              {k}: {RESOURCE_CATEGORY_LABEL[k]}
             </option>
           ))}
         </select>
-      </label>
-      <label className="field inline">
-        <span>To{unit ? ` (${unit})` : ""}</span>
-        {f.kind === "category" ? (
-          <select value={val} onChange={(e) => setVal(e.target.value)}>
-            <option value="">Choose…</option>
-            {RESOURCE_CATEGORIES.map((k) => (
-              <option key={k} value={k}>
-                {k}: {RESOURCE_CATEGORY_LABEL[k]}
-              </option>
-            ))}
-          </select>
-        ) : f.kind === "form" ? (
-          <select value={val} onChange={(e) => setVal(e.target.value)}>
-            <option value="">Let the fit choose</option>
-            <option value="exponential">Exponential</option>
-            <option value="hyperbolic">Hyperbolic</option>
-            <option value="harmonic">Harmonic</option>
-          </select>
-        ) : (
-          <input type={f.kind === "text" ? "text" : f.kind === "month" ? "month" : "number"} step="any" value={val} onChange={(e) => setVal(e.target.value)} />
+      );
+    if (f.kind === "form")
+      return (
+        <select aria-label={label} value={val} onChange={(e) => set(f.key, e.target.value)}>
+          <option value="">Let the fit choose</option>
+          <option value="exponential">Exponential</option>
+          <option value="hyperbolic">Hyperbolic</option>
+          <option value="harmonic">Harmonic</option>
+        </select>
+      );
+    return (
+      <input
+        aria-label={label}
+        type={f.kind === "text" ? "text" : f.kind === "month" ? "month" : "number"}
+        step="any"
+        value={val}
+        onChange={(e) => set(f.key, e.target.value)}
+      />
+    );
+  };
+  return (
+    <div className="bulk">
+      <div className="bulkhead">
+        <b>
+          {count} well{count === 1 ? "" : "s"} selected.
+        </b>
+        <span className="muted small grow">Tick each field to change and give it a value, then apply them all at once.</span>
+        <button type="button" className="primary" disabled={!ticked.length || bad.length > 0} onClick={go}>
+          {ticked.length ? `Apply ${ticked.length} change${ticked.length === 1 ? "" : "s"} to ${count} well${count === 1 ? "" : "s"}` : "Tick a field to apply"}
+        </button>
+        {ticked.length > 0 && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setOn(new Set());
+              setVals({});
+            }}
+          >
+            Clear changes
+          </button>
         )}
-      </label>
-      <button
-        type="button"
-        className="primary"
-        disabled={f.kind === "category" && !val}
-        onClick={() => {
-          apply(key, stored());
-          setDone(`${f.label} set on ${count} well${count === 1 ? "" : "s"}.`);
-        }}
-      >
-        Apply to {count}
-      </button>
-      <button type="button" className="danger" onClick={remove}>
-        Delete selected
-      </button>
+        <button type="button" className="link" onClick={() => setShut((x) => !x)} aria-expanded={!shut}>
+          {shut ? "Show fields" : "Hide fields"}
+        </button>
+        <button type="button" className="danger" onClick={remove}>
+          Delete selected
+        </button>
+      </div>
       {done && (
-        <span className="muted small" role="status">
+        <p className="muted small" role="status">
           {done}
-        </span>
+        </p>
+      )}
+      {bad.length > 0 && <p className="warn small">Give a value for {bad.map((f) => f.label.toLowerCase()).join(", ")}, or untick it.</p>}
+      {!shut && (
+        <div className="bulkgroups">
+          {BULK_GROUPS.map((g) => (
+            <fieldset key={g} className="bulkgroup">
+              <legend>{g}</legend>
+              {BULK_FIELDS.filter((f) => f.group === g).map((f) => {
+                const now = sharedValue(wells, f.key);
+                const unit = unitOf(f);
+                return (
+                  <div key={f.key} className={`bulkrow${on.has(f.key) ? " on" : ""}`}>
+                    <input type="checkbox" aria-label={`Change ${f.label.toLowerCase()}`} checked={on.has(f.key)} onChange={() => toggle(f.key)} />
+                    <span className="name" title={f.label}>
+                      {f.label}
+                      {unit ? <span className="muted"> ({unit})</span> : null}
+                    </span>
+                    {input(f)}
+                    <span className="muted small now" title={now === null ? undefined : now === "mixed" ? "The selected wells differ" : shown(f, now.value)}>{now === null ? "" : now === "mixed" ? "now: mixed" : `now: ${shown(f, now.value)}`}</span>
+                  </div>
+                );
+              })}
+            </fieldset>
+          ))}
+        </div>
       )}
     </div>
   );
