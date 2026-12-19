@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
 import { type CurveEdit, DeclineChart } from "../charts.tsx";
+import { GraphSaver } from "../graphexport.tsx";
 import { fromStart } from "../curveedit.ts";
 import {
   addMonths,
@@ -213,7 +214,9 @@ export function WellDetail({
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
-        <DeclineChart history={history} forecast={forecast} edit={curveEdit(c, run, set, chain.length > 1)} />
+        <GraphSaver name={`${c.name} graph`}>
+          <DeclineChart history={history} forecast={forecast} edit={curveEdit(c, run, set, chain.length > 1)} />
+        </GraphSaver>
         {run?.forecast?.notes.length ? (
           <ul className="notes">
             {run.forecast.notes.map((n) => (

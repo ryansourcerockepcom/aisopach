@@ -2,6 +2,7 @@
 // classify under SEC or SPE-PRMS and build the dashboard. Every number comes from src/engine (the twin of the
 // Rust engine); this file only wires it together. Until sign-in and the API land (phase 3) the book lives in
 // the browser.
+import type { ExportSpec, ReportFlags, ReportGroup, SavedRun } from "./exportsuite.ts";
 import {
   type CaseClassMeta,
   type Dashboard,
@@ -105,6 +106,8 @@ export interface WellCase {
   typeCurveName?: string | null;
   /** First production month for a case with no history. */
   startMonth?: string | null;
+  /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
+  report?: ReportFlags | null;
   capex: { month: string; usd: number; note?: string }[];
   loeFixed: number;
   loeVarBoe: number;
@@ -268,6 +271,10 @@ export interface Book {
   bank?: BankTerms;
   /** Reports the evaluator built and saved (Reports screen). */
   reports?: ReportSpec[];
+  /** Export formats the evaluator saved (Export screen), groups of wells to report on, and runs kept with their numbers. */
+  exportFormats?: ExportSpec[];
+  reportGroups?: ReportGroup[];
+  exportRuns?: SavedRun[];
   /** Company name and logo printed on reports. */
   brand?: { company: string; logo: string | null };
   /** Every change to the book, oldest first (audit.ts). */

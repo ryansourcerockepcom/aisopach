@@ -2587,3 +2587,31 @@ button.kpi.on {
 .viewlist button:hover {
   background: var(--phos-g);
 }
+
+/* Export screen: ordered column lists, graph save bar */
+.collist {
+  margin: 0.4rem 0;
+  padding-left: 1.4rem;
+  max-height: 16rem;
+  overflow: auto;
+}
+.collist li {
+  padding: 0.1rem 0;
+}
+.collist li button {
+  padding: 0 0.3rem;
+}
+.graphsaver-bar {
+  justify-content: flex-end;
+  gap: 0.8rem;
+  font-size: 0.85rem;
+  margin-top: 0.3rem;
+}
+.checkrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.2rem;
+}
+.checkrow legend {
+  width: 100%;
+}

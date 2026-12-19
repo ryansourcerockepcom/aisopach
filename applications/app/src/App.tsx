@@ -16,6 +16,7 @@ import type { CaseSet } from "./operators.ts";
 import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
+import { ExportScreen } from "./screens/Export.tsx";
 import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
@@ -67,6 +68,7 @@ type Tab =
   | "risk"
   | "typecurves"
   | "reports"
+  | "export"
   | "decks"
   | "checks"
   | "history"
@@ -112,6 +114,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
     group: "Deliver",
     items: [
       ["reports", "Reports", "Print, export to Excel, ARIES or PHDWin, or build your own"],
+      ["export", "Export", "Pick the wells, years, totals, columns and layout, then get PDF, Excel, CSV or a ZIP"],
       ["deal", "Value a deal", "What to pay for wells, minerals or royalties"],
       ["bank", "Banks and bookings", "Borrowing base, bookings, what changed since last year, the lookback"],
       ["canada", "Canada (NI 51-101)", "Crown royalties, Canadian tax and the Form 51-101F1 tables"],
@@ -538,6 +541,7 @@ function Workbench({
       },
       { id: "do:booking", group: "Do", label: "Save and lock a booking", hint: "Banks and bookings", run: () => go("bank", "roll") },
       { id: "do:package", group: "Do", label: "Download the full report package (Excel)", hint: "Reports", run: () => go("reports") },
+      { id: "do:export", group: "Do", label: "Export reports: PDF, Excel, CSV or ZIP, your way", hint: "Export", run: () => go("export") },
       { id: "do:backup", group: "Do", label: "Download a backup of the book", hint: "Everything, to restore later", run: () => download(`aisopach-book-${book.settings.asOf}.json`, backupJson(book), "application/json") },
       { id: "do:deck", group: "Do", label: "Paste a futures strip as a price deck", hint: "Prices and differentials", run: () => go("decks") },
       { id: "do:nymex", group: "Do", label: "Pull today's NYMEX strip (WTI and Henry Hub)", hint: "Prices and differentials", run: () => go("decks") },
@@ -766,6 +770,7 @@ function Workbench({
           />
         )}
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
+        {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "assets" && (
           <AssetsScreen
             key={sub ?? "assets"}
