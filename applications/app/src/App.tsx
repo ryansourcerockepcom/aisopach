@@ -39,7 +39,9 @@ import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
 import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
-import { createProject, loadIndex, openProject, type ProjectIndex, readBook, renameProject, writeBook } from "./projects.ts";
+import { projectLook } from "./projecticons.ts";
+import { createProject, loadIndex, openProject, type ProjectIndex, readBook, renameProject, setProjectLook, writeBook } from "./projects.ts";
+import { ProjectBadge } from "./screens/ProjectIcon.tsx";
 import { AssetsScreen, type Target } from "./screens/Assets.tsx";
 import { PortfolioScreen } from "./screens/Portfolio.tsx";
 import { NewProjectScreen } from "./screens/NewProject.tsx";
@@ -374,6 +376,7 @@ function Workbench({
 }) {
   const projectId = projects.active;
   const projectName = projects.list.find((p) => p.id === projectId)?.name ?? "Project";
+  const badge = projectLook(projects.list.find((p) => p.id === projectId) ?? { id: projectId });
   const [book, setRaw] = useState<Book>(() => load(projectId));
   // Who is making changes, for the change history; set on the History screen, kept in this browser.
   const [who, setWho] = useState(() => localStorage.getItem(WHO) || "You");
@@ -627,6 +630,10 @@ function Workbench({
           <span className="sep" aria-hidden="true">
             ›
           </span>
+          <button type="button" className="badgehit" title="Change this project's icon and colour in Project settings" onClick={() => go("settings")}>
+            <ProjectBadge look={badge} size={22} />
+            <span className="sr">Project icon</span>
+          </button>
           <label className="projectpick" title="The project open now. Each project has its own fields, leases, wells, prices and reports.">
             <span className="sr">Project</span>
             <select value={projectId} onChange={(e) => (e.target.value === "+" ? onNew() : switchTo(e.target.value))}>
@@ -843,6 +850,8 @@ function Workbench({
             setBook={setBook}
             projectName={projectName}
             onRename={(n) => setProjects(renameProject(localStorage, projectId, n))}
+            look={badge}
+            onLook={(l) => setProjects(setProjectLook(localStorage, projectId, l))}
             personal={{ who, setWho, large, setLarge, look, setLook }}
           />
         )}
