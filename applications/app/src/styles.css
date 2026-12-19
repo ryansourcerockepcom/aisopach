@@ -2794,3 +2794,10 @@ td.projcell form.row {
 .crumbs .badgehit {
   margin-right: 6px;
 }
+.chart .handle.end {
+  cursor: move;
+}
+.chart .handletip {
+  font-weight: 600;
+  pointer-events: none;
+}
