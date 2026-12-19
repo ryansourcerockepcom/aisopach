@@ -27,6 +27,8 @@ import {
   subscribe as subscribeGraphs,
   templates,
 } from "./graphs.ts";
+import { type ArpsParams, rateAt } from "./engine/engine.ts";
+import { dragStart, endIndex, previewRate, solveDi } from "./curveedit.ts";
 
 export const GROUPS = [
   { key: "proved", label: "Proved", color: "var(--s1)", cats: ["PDP", "PDNP", "PUD"] },
@@ -188,9 +190,35 @@ export interface DeclinePoint {
 
 /** Production on the graph setup in use (see graphs.ts): semi-log, log-log or Cartesian, against date, months on
  * production or cumulative volume, each curve in its own style. The toolbar picks or saves a template. */
-export function DeclineChart({ history: hist, forecast: fc }: { history: DeclinePoint[]; forecast: DeclinePoint[] }) {
+export type EditStream = "oil" | "gas" | "water";
+
+/** Lets the person drag a well's forecast. `params` are each stream's Arps numbers measured from the forecast start
+ * (month 0 is the first forecast month); null where the stream can't be dragged (segments, a ratio, no fit).
+ * `off` says why nothing can be dragged at all. */
+export interface CurveEdit {
+  params: Partial<Record<EditStream, ArpsParams | null>>;
+  commit: (stream: EditStream, p: ArpsParams) => void;
+  off?: string;
+}
+
+const STREAM_NAME: Record<EditStream, string> = { oil: "Oil", gas: "Gas", water: "Water" };
+
+export function DeclineChart({
+  history: hist,
+  forecast: fc,
+  edit,
+}: {
+  history: DeclinePoint[];
+  forecast: DeclinePoint[];
+  edit?: CurveEdit;
+}) {
   const setup = useSyncExternalStore(subscribeGraphs, currentSetup);
   const [hover, setHover] = useState<number | null>(null);
+  const [sel, setSel] = useState<EditStream | null>(null);
+  const [drag, setDrag] = useState<{ which: "start" | "end"; p: ArpsParams } | null>(null);
+  // While a curve is being adjusted the rate axis holds still, so a dropped handle stays where it was let go.
+  const [lock, setLock] = useState<[number, number] | null>(null);
+  const clip = `clip${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const disp = getDisplay();
   const ko = volumeScale("oil", disp);
   const kg = volumeScale("gas", disp);
@@ -206,7 +234,8 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
   const valueOf = (r: Plotted, k: CurveKey, stream: "oil" | "gas" | "water") => (k.endsWith("Hist") ? r.hist : r.fc)?.[stream] ?? 0;
   const ys = rows.flatMap((r) => shown.map((c) => valueOf(r, c.key, c.stream))).filter((v) => v > 0);
   if (!ys.length) return <p className="muted">No production or forecast to draw.</p>;
-  const [ylo, yhi] = axisRange(ys, logY);
+  const auto = axisRange(ys, logY);
+  const [ylo, yhi] = sel && lock ? lock : auto;
   const xs = rows.map((r) => r.at);
   const [xlo, xhi] = logX ? axisRange(xs, true) : setup.x === "date" ? [0, Math.max(1, rows.length - 1)] : axisRange(xs, false);
   const iw = W - pad.l - pad.r;
@@ -226,6 +255,60 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
       : axisTicks(xlo, xhi, logX).map((v) => ({ v, label: tick(v) }));
   const series = (k: CurveKey, stream: "oil" | "gas" | "water") =>
     rows.filter((r) => valueOf(r, k, stream) > 0 && (!logX || r.at > 0)).map((r) => ({ px: x(r.at), py: y(valueOf(r, k, stream)) }));
+  // ---- dragging a forecast ----
+  const editable = (k: EditStream) => !!edit && !edit.off && !!edit.params[k];
+  const axisOk = setup.x === "date" || setup.x === "months";
+  const canEdit = !!edit && !edit.off && axisOk && (["oil", "gas", "water"] as const).some(editable);
+  const active = canEdit && sel && editable(sel) ? sel : null;
+  const base = active ? (edit?.params[active] ?? null) : null;
+  const live = drag?.p ?? base;
+  // The forecast months in order; month j of the forecast is t = j + 0.5 on the curve.
+  const fcRows = rows.filter((r) => r.fc && !r.hist);
+  const drawnAt = (j: number) => (active ? (fcRows[j]?.fc?.[active] ?? 0) : 0);
+  const lastPos = (() => {
+    let k = -1;
+    fcRows.forEach((_, j) => {
+      if (drawnAt(j) > 0) k = j;
+    });
+    return k;
+  })();
+  const endJ = Math.min(endIndex(fcRows.length), lastPos);
+  const shownAt = (j: number) => (base && live ? previewRate(drawnAt(j), base, live, j + 0.5) : drawnAt(j));
+  const yInv = (py: number) => {
+    const f = 1 - (Math.min(Math.max(py, pad.t - 40), H - pad.b + 40) - pad.t) / ih;
+    return logY ? 10 ** (Math.log10(ylo) + f * (Math.log10(yhi) - Math.log10(ylo))) : ylo + f * (yhi - ylo);
+  };
+  const toward = (which: "start" | "end", target: number): ArpsParams | null => {
+    if (!base || !(target > 0)) return null;
+    if (which === "start") return dragStart(base, drawnAt(0), target);
+    // The drawn curve carries interest, risk and the limit, so the dropped point is turned back into an Arps rate.
+    const t = endJ + 0.5;
+    return solveDi(base, t, (rateAt(base, t) * target) / drawnAt(endJ));
+  };
+  const svgY = (e: PointerEvent<SVGElement>) => {
+    const svg = (e.currentTarget as SVGElement).ownerSVGElement ?? (e.currentTarget as SVGSVGElement);
+    const m = svg.getScreenCTM();
+    if (m) return new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()).y;
+    const b = svg.getBoundingClientRect();
+    return ((e.clientY - b.top) / b.height) * H;
+  };
+  const grab = (which: "start" | "end") => (e: PointerEvent<SVGCircleElement>) => {
+    if (!base) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!lock) setLock([ylo, yhi]);
+    setDrag({ which, p: base });
+  };
+  const pull = (e: PointerEvent<SVGCircleElement>) => {
+    if (!drag) return;
+    const next = toward(drag.which, yInv(svgY(e)));
+    if (next) setDrag({ ...drag, p: next });
+  };
+  const drop = () => {
+    if (drag && active) edit?.commit(active, drag.p);
+    setDrag(null);
+  };
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const b = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - b.left) / b.width) * W;
@@ -246,6 +329,76 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
   return (
     <figure className="chart">
       <GraphToolbar setup={setup} />
+      {edit && (
+        <div className={`editbar${active ? " on" : ""}`}>
+          {edit.off ? (
+            <span className="muted small">{edit.off}</span>
+          ) : !axisOk ? (
+            <span className="muted small">To drag a forecast, pick Date or Months along the bottom.</span>
+          ) : !canEdit ? (
+            <span className="muted small">No fitted oil, gas or water decline to drag on this well.</span>
+          ) : (
+            <>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={!!active}
+                  onChange={(e) => {
+                    setSel(e.target.checked ? ((["oil", "gas", "water"] as const).find(editable) ?? null) : null);
+                    if (!e.target.checked) setLock(null);
+                  }}
+                />
+                Adjust by hand
+              </label>
+              {active && (
+                <fieldset className="seg" aria-label="Curve to adjust">
+                  {(["oil", "gas", "water"] as const).filter(editable).map((k) => (
+                    <label key={k} className={active === k ? "on" : ""}>
+                      <input type="radio" checked={active === k} onChange={() => setSel(k)} />
+                      {STREAM_NAME[k]}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {active && live ? (
+                <>
+                  <NumBox
+                    label={`qi, ${rateUnit(active === "gas" ? "gas" : "oil", disp)}`}
+                    value={live.qi * (active === "gas" ? kg : ko)}
+                    digits={1}
+                    step={1}
+                    min={0.01}
+                    onCommit={(v) => edit.commit(active, { ...live, qi: v / (active === "gas" ? kg : ko) })}
+                  />
+                  <NumBox
+                    label="Di, %/yr"
+                    title="Initial decline, nominal per year"
+                    value={live.di * 100}
+                    digits={1}
+                    step={1}
+                    min={0.1}
+                    onCommit={(v) => edit.commit(active, { ...live, di: v / 100 })}
+                  />
+                  <NumBox
+                    label="b"
+                    value={live.b}
+                    digits={2}
+                    step={0.05}
+                    min={0}
+                    max={2}
+                    onCommit={(v) => edit.commit(active, { ...live, b: v, form: undefined })}
+                  />
+                  <span className="muted small">
+                    Drag the left handle to move the start rate, the right one to change the decline. Click a curve to switch.
+                  </span>
+                </>
+              ) : (
+                <span className="muted small">Or click the oil or gas forecast line.</span>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <div className="chart-head">
         <ul className="legend">
           {shown.map((c) => (
@@ -280,11 +433,16 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
           <text x={pad.l + iw / 2} y={H - 4} textAnchor="middle" className="tick">
             {xTitle}
           </text>
+          <defs>
+            <clipPath id={clip}>
+              <rect x={pad.l} y={pad.t - 4} width={iw + 8} height={ih + 8} />
+            </clipPath>
+          </defs>
           {[...shown].reverse().map((c) => {
             const st = setup.curves[c.key];
             const pts = series(c.key, c.stream);
             return (
-              <g key={c.key}>
+              <g key={c.key} clipPath={`url(#${clip})`}>
                 {st.mark !== "points" && pts.length > 1 && (
                   <path
                     d={pts.map((p, i) => `${i ? "L" : "M"}${p.px.toFixed(1)},${p.py.toFixed(1)}`).join("")}
@@ -299,9 +457,56 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
               </g>
             );
           })}
-          {hr && <line x1={x(hr.at)} x2={x(hr.at)} y1={pad.t} y2={H - pad.b} className="cross" />}
+          {hr && !drag && <line x1={x(hr.at)} x2={x(hr.at)} y1={pad.t} y2={H - pad.b} className="cross" />}
+          {canEdit &&
+            (["water", "gas", "oil"] as const).filter(editable).map((k) => {
+              const pts = series(`${k}Fc` as CurveKey, k);
+              if (pts.length < 2) return null;
+              const d = pts.map((p, i) => `${i ? "L" : "M"}${p.px.toFixed(1)},${p.py.toFixed(1)}`).join("");
+              return (
+                <g key={`hit-${k}`}>
+                  {active === k && <path d={d} className="legsel" />}
+                  <path d={d} className="hitline" onClick={() => setSel(k)}>
+                    <title>{`Adjust the ${k} forecast by hand`}</title>
+                  </path>
+                </g>
+              );
+            })}
+          {active && base && drag && (
+            <path
+              clipPath={`url(#${clip})`}
+              className="dragline"
+              stroke={setup.curves[`${active}Fc` as CurveKey].color}
+              d={fcRows
+                .map((r, j) => ({ r, v: shownAt(j) }))
+                .filter(({ v }) => v > 0)
+                .map(({ r, v }, i) => `${i ? "L" : "M"}${x(r.at).toFixed(1)},${y(v).toFixed(1)}`)
+                .join("")}
+            />
+          )}
+          {active &&
+            base &&
+            fcRows.length > 0 &&
+            ([["start", 0] as const, ["end", endJ] as const])
+              .filter(([w, j]) => drawnAt(j) > 0 && (w === "start" || j > 0))
+              .map(([w, j]) => (
+                <circle
+                  key={w}
+                  cx={x(fcRows[j]!.at)}
+                  cy={y(shownAt(j))}
+                  r={7}
+                  className={`handle${drag?.which === w ? " held" : ""}`}
+                  stroke={setup.curves[`${active}Fc` as CurveKey].color}
+                  onPointerDown={grab(w)}
+                  onPointerMove={pull}
+                  onPointerUp={drop}
+                  onPointerCancel={() => setDrag(null)}
+                >
+                  <title>{w === "start" ? "Drag up or down to set the starting rate (qi)" : "Drag up or down to set the decline (Di)"}</title>
+                </circle>
+              ))}
         </svg>
-        {hr && (
+        {hr && !drag && (
           <div className="tip" style={{ left: `${(x(hr.at) / W) * 100}%` }} role="status">
             <strong>{hr.month}</strong>
             {(["oil", "gas", "water"] as const).map((s) => {
@@ -323,6 +528,61 @@ export function DeclineChart({ history: hist, forecast: fc }: { history: Decline
         )}
       </div>
     </figure>
+  );
+}
+
+/** A number box that only sends a value once it is a whole number, so typing "1." does not jump the curve. */
+function NumBox({
+  label,
+  title,
+  value,
+  digits,
+  step,
+  min,
+  max,
+  onCommit,
+}: {
+  label: string;
+  title?: string;
+  value: number;
+  digits: number;
+  step: number;
+  min: number;
+  max?: number;
+  onCommit: (v: number) => void;
+}) {
+  const shown = value.toFixed(digits);
+  const [text, setText] = useState(shown);
+  const [was, setWas] = useState(shown);
+  if (shown !== was) {
+    setWas(shown);
+    setText(shown);
+  }
+  const send = (t: string) => {
+    const v = Number(t);
+    if (t.trim() === "" || !Number.isFinite(v) || v < min || (max != null && v > max)) return;
+    if (v.toFixed(digits) !== shown) onCommit(v);
+  };
+  return (
+    <label className="field inline num" title={title}>
+      <span>{label}</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        value={text}
+        step={step}
+        min={min}
+        max={max}
+        onChange={(e) => {
+          setText(e.target.value);
+          if ((e.nativeEvent as InputEvent).inputType == null) send(e.target.value);
+        }}
+        onBlur={(e) => send(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") send(e.currentTarget.value);
+        }}
+      />
+    </label>
   );
 }
 

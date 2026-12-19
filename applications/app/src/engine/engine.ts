@@ -121,7 +121,7 @@ export const formOf = (p: { b: number; form?: ArpsForm }): ArpsForm =>
       ? "harmonic"
       : "hyperbolic");
 
-const effectiveB = (p: { b: number; form?: ArpsForm }) =>
+export const effectiveB = (p: { b: number; form?: ArpsForm }) =>
   p.form === "exponential" ? 0 : p.form === "harmonic" ? 1 : p.b;
 
 export function rateAt(p: ArpsParams, tMonths: number): number {
