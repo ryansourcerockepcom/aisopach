@@ -78,6 +78,11 @@ export interface ImportedWell {
   field: string;
   operator: string;
   formation: string;
+  /** Surface and bottom hole, decimal degrees (as the file gives them; read as WGS84/NAD83). */
+  lat: number | null;
+  lon: number | null;
+  bhLat: number | null;
+  bhLon: number | null;
   category: string;
   startMonth: string | null;
   wi: number | null;
@@ -113,6 +118,10 @@ const blankWell = (key: string): ImportedWell => ({
   field: "",
   operator: "",
   formation: "",
+  lat: null,
+  lon: null,
+  bhLat: null,
+  bhLon: null,
   category: "PDP",
   startMonth: null,
   wi: null,
@@ -449,6 +458,10 @@ export function readAries(sources: Source[], asOf: string, qualifier?: string | 
       field: col(s, "FIELD"),
       op: col(s, "OPERATOR", "OPNAME", "OPERATOR_NAME"),
       form: col(s, "RESERVOIR", "FORMATION", "ZONE"),
+      lat: col(s, "LATITUDE", "SURFACE_LATITUDE", "SURF_LAT", "SHL_LATITUDE", "LAT"),
+      lon: col(s, "LONGITUDE", "SURFACE_LONGITUDE", "SURF_LONG", "SURF_LON", "SHL_LONGITUDE", "LONG", "LON"),
+      bhLat: col(s, "BH_LATITUDE", "BHL_LATITUDE", "BOTTOM_HOLE_LATITUDE", "BHL_LAT", "BH_LAT"),
+      bhLon: col(s, "BH_LONGITUDE", "BHL_LONGITUDE", "BOTTOM_HOLE_LONGITUDE", "BHL_LONG", "BH_LONG", "BH_LON"),
       cat: col(s, "RSV_CAT", "RES_CAT", "RESCAT", "RSVCAT", "CATEGORY", "RESERVE_CATEGORY"),
       wi: col(s, "WI", "WORKING_INTEREST"),
       nri: col(s, "NRI", "NET_REVENUE_INTEREST"),
@@ -466,6 +479,7 @@ export function readAries(sources: Source[], asOf: string, qualifier?: string | 
       w.field = at(ix.field);
       w.operator = at(ix.op);
       w.formation = at(ix.form);
+      readLatLon(w, at(ix.lat), at(ix.lon), at(ix.bhLat), at(ix.bhLon));
       w.category = normalizeCategory(at(ix.cat)) ?? "PDP";
       if (at(ix.wi)) w.wi = frac(cellNum(at(ix.wi)), "");
       if (at(ix.nri)) w.nri = frac(cellNum(at(ix.nri)), "");
@@ -516,6 +530,20 @@ export function readAries(sources: Source[], asOf: string, qualifier?: string | 
   return { wells: [...wells.values()], qualifiers };
 }
 
+/** Latitude and longitude cells, when they read as a place on the earth. */
+function readLatLon(w: ImportedWell, lat: string, lon: string, bhLat: string, bhLon: string) {
+  const pair = (a: string, b: string): [number, number] | null => {
+    if (!a || !b) return null;
+    const y = Number(a);
+    const x = Number(b);
+    return Number.isFinite(y) && Number.isFinite(x) && Math.abs(y) <= 90 && Math.abs(x) <= 180 && (x !== 0 || y !== 0) ? [y, x] : null;
+  };
+  const s = pair(lat, lon);
+  if (s) [w.lat, w.lon] = s;
+  const b = pair(bhLat, bhLon);
+  if (b) [w.bhLat, w.bhLon] = b;
+}
+
 /** A case table (one row a well): PHDWin's case export, this app's PHDWin export, or a similar sheet. */
 export function readCaseTable(s: Source): ImportedWell[] {
   const c = (...n: string[]) => col(s, ...n);
@@ -528,6 +556,10 @@ export function readCaseTable(s: Source): ImportedWell[] {
     basin: c("Basin"),
     field: c("Field"),
     op: c("Operator"),
+    lat: c("Latitude", "Surface Latitude", "Lat"),
+    lon: c("Longitude", "Surface Longitude", "Long", "Lon"),
+    bhLat: c("Bottom Hole Latitude", "BH Latitude", "BHL Latitude"),
+    bhLon: c("Bottom Hole Longitude", "BH Longitude", "BHL Longitude"),
     cat: c("Reserve Category", "Category", "Reserve Cat", "Rsv Cat"),
     interest: c("Interest Type", "Interest"),
     wi: c("WI", "Working Interest"),
@@ -564,6 +596,7 @@ export function readCaseTable(s: Source): ImportedWell[] {
     w.county = at(r, ix.county);
     w.field = at(r, ix.field) || at(r, ix.basin);
     w.operator = at(r, ix.op);
+    readLatLon(w, at(r, ix.lat), at(r, ix.lon), at(r, ix.bhLat), at(r, ix.bhLon));
     w.category = normalizeCategory(at(r, ix.cat)) ?? "PDP";
     w.wi = pct(at(r, ix.wi));
     w.nri = pct(at(r, ix.nri));
@@ -659,6 +692,10 @@ export function toWellCase(w: ImportedWell, match: WellCase | null, file: string
     ...(w.state ? { state: w.state } : {}),
     ...(w.field ? { field: w.field } : {}),
     ...(w.formation ? { formation: w.formation } : {}),
+    ...(w.lat != null && w.lon != null && base.lat == null
+      ? { lat: w.lat, lon: w.lon, location: { ...(base.location ?? {}), system: "EPSG:4326", x: w.lon, y: w.lat, bhX: w.bhLon, bhY: w.bhLat } }
+      : {}),
+    ...(w.bhLat != null && w.bhLon != null && base.bhLat == null ? { bhLat: w.bhLat, bhLon: w.bhLon } : {}),
     category: (match ? base.category : (w.category as WellCase["category"])) ?? "PDP",
     ...(interest ? { interest } : {}),
     wi: w.wi ?? base.wi,

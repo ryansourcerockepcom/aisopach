@@ -2,6 +2,7 @@
 // Every change is to the book's inputs; the engine re-runs from them.
 import { addMonths, type ArpsForm, RESOURCE_CATEGORIES, type ResourceCategory } from "./engine/engine.ts";
 import { type Book, newId, type WellCase } from "./workbench.ts";
+import { changeSystem, findSystem } from "./coords.ts";
 
 export type BulkKind = "category" | "num" | "pct" | "money" | "moneyRate" | "text" | "month" | "form" | "months";
 export type BulkGroup = "Category and interest" | "Costs" | "Market and taxes" | "Forecast" | "Location and lease";
@@ -83,6 +84,14 @@ export const BULK_FIELDS: BulkField[] = [
   { key: "lease", group: "Location and lease", get: (c) => c.lease, label: "Lease", kind: "text", apply: (c, v) => ({ ...c, lease: String(v ?? "") }) },
   { key: "county", group: "Location and lease", get: (c) => c.county, label: "County", kind: "text", apply: (c, v) => ({ ...c, county: String(v ?? "") }) },
   { key: "state", group: "Location and lease", get: (c) => c.state, label: "State or province", kind: "text", apply: (c, v) => ({ ...c, state: String(v ?? "") }) },
+  {
+    key: "coordSystem", group: "Location and lease", label: "Coordinate system (EPSG code or name)", kind: "text",
+    get: (c) => c.location?.system ?? "",
+    apply: (c, v) => {
+      const sys = findSystem(String(v ?? ""));
+      return sys ? changeSystem(c, sys.id) : c;
+    },
+  },
   { key: "leaseEnd", group: "Location and lease", get: (c) => c.leaseEnd, label: "Lease ends", kind: "month", apply: (c, v) => ({ ...c, leaseEnd: v ? String(v) : null }) },
 ];
 

@@ -4,6 +4,8 @@ import type { CanadaWell } from "./canada.ts";
 import { demoBook, type Book, type WellCase } from "./workbench.ts";
 
 const AREAS = ["Kakwa", "Kaybob", "Pembina", "Karr"];
+/** Roughly where each area is (WGS84), for the map. */
+const AREA_SITE: Record<string, [number, number]> = { Kakwa: [54.42, -118.62], Kaybob: [54.18, -116.68], Pembina: [53.05, -115.1], Karr: [54.6, -118.25] };
 
 export function demoCanadaBook(asOf: string): Book {
   const us = demoBook(asOf);
@@ -31,6 +33,13 @@ export function demoCanadaBook(asOf: string): Book {
         country: "CA",
         basin: "Western Canada Sedimentary Basin",
         formation: gasWell ? "Montney" : i % 2 ? "Duvernay" : "Montney",
+        ...(() => {
+          const [lat0, lon0] = AREA_SITE[area] ?? [54.42, -118.62];
+          const lat = Math.round((lat0 + Math.floor(i / 4) * 0.012) * 1e6) / 1e6;
+          const lon = lon0;
+          const bhLat = Math.round((lat - 0.025) * 1e6) / 1e6;
+          return { lat, lon, bhLat, bhLon: lon, location: { system: "EPSG:4326", x: lon, y: lat, bhX: lon, bhY: bhLat } };
+        })(),
         canada: c.interest && c.interest !== "wi" ? null : canada,
         // Freehold royalty on the freehold wells; Crown wells' NRI is the WI before the Crown royalty.
         nri: c.interest && c.interest !== "wi" ? c.nri : canada.crownShare ? c.wi : c.wi * 0.85,
