@@ -1,8 +1,32 @@
 // Two charts, drawn as SVG from the engine's numbers: yearly production stacked by resource group, and a
 // well's decline (history and forecast) on a log axis. Colours are the validated dark categorical slots
 // (dataviz palette, checked against the panel surface); every value is also in a table.
-import { type PointerEvent, useState } from "react";
+import { type PointerEvent, useId, useState, useSyncExternalStore } from "react";
 import { boeUnit, getDisplay, int, rateUnit, tick, volumeScale } from "./format.ts";
+import {
+  CURVES,
+  type CurveKey,
+  type CurveStyle,
+  DASH_ARRAY,
+  DEFAULT_CURVES,
+  type Dash,
+  type GraphSetup,
+  type Mark,
+  type Plotted,
+  SCALE_LABEL,
+  type Scale,
+  X_LABEL,
+  type XAxis,
+  applySetup,
+  axisRange,
+  axisTicks,
+  currentSetup,
+  deleteTemplate,
+  plotted,
+  saveTemplate,
+  subscribe as subscribeGraphs,
+  templates,
+} from "./graphs.ts";
 
 export const GROUPS = [
   { key: "proved", label: "Proved", color: "var(--s1)", cats: ["PDP", "PDNP", "PUD"] },
@@ -162,114 +186,290 @@ export interface DeclinePoint {
   water?: number;
 }
 
-/** History (dots) and forecast (line), oil and gas, as daily rates on a log axis. */
+/** Production on the graph setup in use (see graphs.ts): semi-log, log-log or Cartesian, against date, months on
+ * production or cumulative volume, each curve in its own style. The toolbar picks or saves a template. */
 export function DeclineChart({ history: hist, forecast: fc }: { history: DeclinePoint[]; forecast: DeclinePoint[] }) {
-  const [hover, setHover] = useState<string | null>(null);
+  const setup = useSyncExternalStore(subscribeGraphs, currentSetup);
+  const [hover, setHover] = useState<number | null>(null);
   const disp = getDisplay();
   const ko = volumeScale("oil", disp);
   const kg = volumeScale("gas", disp);
   const scale = (p: DeclinePoint) => ({ month: p.month, oil: p.oil * ko, gas: p.gas * kg, water: (p.water ?? 0) * ko });
-  const history = hist.map(scale);
-  const forecast = fc.map(scale);
-  const all = [...history, ...forecast].sort((a, b) => a.month.localeCompare(b.month));
-  if (!all.length) return <p className="muted">No production or forecast to draw.</p>;
-  const months = [...new Set(all.map((p) => p.month))].sort();
+  const rows = plotted(hist.map(scale), fc.map(scale), setup.x);
+  if (!rows.length) return <p className="muted">No production or forecast to draw.</p>;
   const W = 760;
-  const H = 280;
-  const pad = { l: 56, r: 12, t: 12, b: 28 };
-  const showWater = all.some((p) => p.water > 0);
-  const vals = all.flatMap((p) => [p.oil, p.gas, ...(showWater ? [p.water] : [])]).filter((v) => v > 0);
-  const lo = 10 ** Math.floor(Math.log10(Math.max(1, Math.min(...vals))));
-  const hi = 10 ** Math.ceil(Math.log10(Math.max(10, ...vals)));
-  const xi = new Map(months.map((m, i) => [m, i]));
-  const x = (m: string) => pad.l + ((xi.get(m) ?? 0) / Math.max(1, months.length - 1)) * (W - pad.l - pad.r);
+  const H = 300;
+  const pad = { l: 58, r: 14, t: 12, b: 34 };
+  const logY = setup.scale !== "cartesian";
+  const logX = setup.scale === "loglog";
+  const shown = CURVES.filter((c) => setup.curves[c.key].show);
+  const valueOf = (r: Plotted, k: CurveKey, stream: "oil" | "gas" | "water") => (k.endsWith("Hist") ? r.hist : r.fc)?.[stream] ?? 0;
+  const ys = rows.flatMap((r) => shown.map((c) => valueOf(r, c.key, c.stream))).filter((v) => v > 0);
+  if (!ys.length) return <p className="muted">No production or forecast to draw.</p>;
+  const [ylo, yhi] = axisRange(ys, logY);
+  const xs = rows.map((r) => r.at);
+  const [xlo, xhi] = logX ? axisRange(xs, true) : setup.x === "date" ? [0, Math.max(1, rows.length - 1)] : axisRange(xs, false);
+  const iw = W - pad.l - pad.r;
+  const ih = H - pad.t - pad.b;
+  const x = (v: number) =>
+    pad.l + iw * (logX ? (Math.log10(Math.max(v, xlo)) - Math.log10(xlo)) / (Math.log10(xhi) - Math.log10(xlo)) : (v - xlo) / (xhi - xlo || 1));
   const y = (v: number) =>
-    pad.t + (H - pad.t - pad.b) * (1 - (Math.log10(Math.max(v, lo)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)));
-  const decades: number[] = [];
-  for (let d = lo; d <= hi; d *= 10) decades.push(d);
-  const path = (k: "oil" | "gas" | "water") =>
-    forecast
-      .filter((p) => p[k] > 0)
-      .map((p, i) => `${i ? "L" : "M"}${x(p.month).toFixed(1)},${y(p[k]).toFixed(1)}`)
-      .join("");
+    pad.t + ih * (1 - (logY ? (Math.log10(Math.max(v, ylo)) - Math.log10(ylo)) / (Math.log10(yhi) - Math.log10(ylo)) : (v - ylo) / (yhi - ylo || 1)));
+  const yTicks = axisTicks(ylo, yhi, logY);
+  const xTicks: { v: number; label: string }[] =
+    setup.x === "date"
+      ? (() => {
+          const years = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.month.endsWith("-01"));
+          const step = Math.ceil(years.length / 10) || 1;
+          return years.filter((_, i) => i % step === 0).map(({ r, i }) => ({ v: i, label: r.month.slice(0, 4) }));
+        })()
+      : axisTicks(xlo, xhi, logX).map((v) => ({ v, label: tick(v) }));
+  const series = (k: CurveKey, stream: "oil" | "gas" | "water") =>
+    rows.filter((r) => valueOf(r, k, stream) > 0 && (!logX || r.at > 0)).map((r) => ({ px: x(r.at), py: y(valueOf(r, k, stream)) }));
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const px = ((e.clientX - r.left) / r.width) * W;
-    const f = (px - pad.l) / (W - pad.l - pad.r);
-    const i = Math.round(f * (months.length - 1));
-    setHover(months[Math.max(0, Math.min(months.length - 1, i))] ?? null);
+    const b = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - b.left) / b.width) * W;
+    let best = 0;
+    let gap = Infinity;
+    rows.forEach((r, i) => {
+      const d = Math.abs(x(r.at) - px);
+      if (d < gap) {
+        gap = d;
+        best = i;
+      }
+    });
+    setHover(best);
   };
-  const at = (list: DeclinePoint[]) => list.find((p) => p.month === hover);
-  const hH = at(history);
-  const hF = at(forecast);
-  const yearTicks = months.filter((m) => m.endsWith("-01"));
-  const step = Math.ceil(yearTicks.length / 10);
+  const hr = hover == null ? undefined : rows[hover];
+  const volUnit = (s: "oil" | "gas") => `thousand ${rateUnit(s, disp).replace("/d", "")}`;
+  const xTitle = setup.x === "cumOil" ? `Cumulative oil, ${volUnit("oil")}` : setup.x === "cumGas" ? `Cumulative gas, ${volUnit("gas")}` : X_LABEL[setup.x];
   return (
     <figure className="chart">
+      <GraphToolbar setup={setup} />
       <div className="chart-head">
         <ul className="legend">
-          <li>
-            <i style={{ background: "var(--s1)" }} />
-            Oil, {rateUnit("oil", disp)}
-          </li>
-          <li>
-            <i style={{ background: "var(--s2)" }} />
-            Gas, {rateUnit("gas", disp)}
-          </li>
-          {showWater && (
-            <li>
-              <i style={{ background: "var(--s3)" }} />
-              Water, {rateUnit("oil", disp)}
+          {shown.map((c) => (
+            <li key={c.key}>
+              <CurveSwatch style={setup.curves[c.key]} />
+              {c.label}
             </li>
-          )}
-          <li className="muted">dots history, line forecast</li>
+          ))}
+          <li className="muted">
+            Oil and water {rateUnit("oil", disp)}, gas {rateUnit("gas", disp)}
+          </li>
         </ul>
       </div>
       <div className="plot" onPointerLeave={() => setHover(null)}>
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Decline curve, log scale" onPointerMove={onMove}>
-          {decades.map((d) => (
-            <g key={d}>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${setup.name}: production rates, ${SCALE_LABEL[setup.scale]}`} onPointerMove={onMove}>
+          {yTicks.map((d) => (
+            <g key={`y${d}`}>
               <line x1={pad.l} x2={W - pad.r} y1={y(d)} y2={y(d)} className="gridline" />
               <text x={pad.l - 8} y={y(d) + 4} textAnchor="end" className="tick">
-                {int(d)}
+                {tick(d)}
               </text>
             </g>
           ))}
-          {yearTicks
-            .filter((_, i) => i % step === 0)
-            .map((m) => (
-              <text key={m} x={x(m)} y={H - 8} textAnchor="middle" className="tick">
-                {m.slice(0, 4)}
+          {xTicks.map((t) => (
+            <g key={`x${t.v}`}>
+              <line x1={x(t.v)} x2={x(t.v)} y1={pad.t} y2={H - pad.b} className="gridline" />
+              <text x={x(t.v)} y={H - pad.b + 14} textAnchor="middle" className="tick">
+                {t.label}
               </text>
-            ))}
-          {showWater && <path d={path("water")} className="fline" stroke="var(--s3)" />}
-          <path d={path("gas")} className="fline" stroke="var(--s2)" />
-          <path d={path("oil")} className="fline" stroke="var(--s1)" />
-          {history.map((p) => (
-            <g key={p.month}>
-              {showWater && p.water > 0 && <circle cx={x(p.month)} cy={y(p.water)} r={2.5} fill="var(--s3)" className="dot" />}
-              {p.gas > 0 && <circle cx={x(p.month)} cy={y(p.gas)} r={3} fill="var(--s2)" className="dot" />}
-              {p.oil > 0 && <circle cx={x(p.month)} cy={y(p.oil)} r={3} fill="var(--s1)" className="dot" />}
             </g>
           ))}
-          {hover && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} className="cross" />}
+          <text x={pad.l + iw / 2} y={H - 4} textAnchor="middle" className="tick">
+            {xTitle}
+          </text>
+          {[...shown].reverse().map((c) => {
+            const st = setup.curves[c.key];
+            const pts = series(c.key, c.stream);
+            return (
+              <g key={c.key}>
+                {st.mark !== "points" && pts.length > 1 && (
+                  <path
+                    d={pts.map((p, i) => `${i ? "L" : "M"}${p.px.toFixed(1)},${p.py.toFixed(1)}`).join("")}
+                    className="fline"
+                    stroke={st.color}
+                    strokeWidth={st.width}
+                    strokeDasharray={DASH_ARRAY[st.dash]}
+                  />
+                )}
+                {st.mark !== "line" &&
+                  pts.map((p, i) => <circle key={i} cx={p.px} cy={p.py} r={1 + st.width} fill={st.color} className="dot" />)}
+              </g>
+            );
+          })}
+          {hr && <line x1={x(hr.at)} x2={x(hr.at)} y1={pad.t} y2={H - pad.b} className="cross" />}
         </svg>
-        {hover && (hH || hF) && (
-          <div className="tip" style={{ left: `${(x(hover) / W) * 100}%` }} role="status">
-            <strong>{hover}</strong>
-            {[
-              ["Oil", (hH ?? hF)?.oil ?? 0, "var(--s1)", rateUnit("oil", disp)],
-              ["Gas", (hH ?? hF)?.gas ?? 0, "var(--s2)", rateUnit("gas", disp)],
-              ...(showWater ? [["Water", (hH ?? hF)?.water ?? 0, "var(--s3)", rateUnit("oil", disp)]] : []),
-            ].map(([k, v, c, u]) => (
-              <div key={k as string}>
-                <i style={{ background: c as string }} /> <b>{int(v as number)}</b> {u} {k}
-              </div>
-            ))}
-            <div className="muted">{hH ? "history" : "forecast"}</div>
+        {hr && (
+          <div className="tip" style={{ left: `${(x(hr.at) / W) * 100}%` }} role="status">
+            <strong>{hr.month}</strong>
+            {(["oil", "gas", "water"] as const).map((s) => {
+              const p = hr.hist ?? hr.fc;
+              const v = p?.[s] ?? 0;
+              if (!v) return null;
+              return (
+                <div key={s}>
+                  <i style={{ background: setup.curves[`${s}${hr.hist ? "Hist" : "Fc"}` as CurveKey].color }} /> <b>{int(v)}</b>{" "}
+                  {rateUnit(s === "gas" ? "gas" : "oil", disp)} {s}
+                </div>
+              );
+            })}
+            <div className="muted">
+              {hr.hist ? "history" : "forecast"}
+              {setup.x === "cumOil" || setup.x === "cumGas" ? `, cumulative ${tick(hr.at)}` : ""}
+            </div>
           </div>
         )}
       </div>
     </figure>
+  );
+}
+
+function CurveSwatch({ style }: { style: CurveStyle }) {
+  return (
+    <svg width="22" height="10" aria-hidden="true" className="swatch">
+      {style.mark !== "points" && (
+        <line x1="1" x2="21" y1="5" y2="5" stroke={style.color} strokeWidth={style.width} strokeDasharray={DASH_ARRAY[style.dash]} />
+      )}
+      {style.mark !== "line" && <circle cx="11" cy="5" r={1 + style.width} fill={style.color} />}
+    </svg>
+  );
+}
+
+/** Pick a graph template, change its scale, bottom axis and curve styles, and save it under a name. */
+function GraphToolbar({ setup }: { setup: GraphSetup }) {
+  const list = useSyncExternalStore(subscribeGraphs, templates);
+  const gid = useId();
+  const [styling, setStyling] = useState(false);
+  const [name, setName] = useState("");
+  const set = (patch: Partial<GraphSetup>) => applySetup({ ...setup, ...patch, id: "custom", name: "Custom", builtIn: undefined });
+  const setCurve = (k: CurveKey, patch: Partial<CurveStyle>) => set({ curves: { ...setup.curves, [k]: { ...setup.curves[k], ...patch } } });
+  const known = list.some((t) => t.id === setup.id);
+  return (
+    <div className="graphbar">
+      <div className="row">
+        <label className="field inline">
+          <span>Graph template</span>
+          <select
+            value={known ? setup.id : ""}
+            onChange={(e) => {
+              const t = list.find((x) => x.id === e.target.value);
+              if (t) applySetup(t);
+            }}
+          >
+            {!known && <option value="">Custom (not saved)</option>}
+            {list.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+                {t.builtIn ? "" : " (yours)"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <fieldset className="seg" aria-label="Scale">
+          {(Object.keys(SCALE_LABEL) as Scale[]).map((s) => (
+            <label key={s} className={setup.scale === s ? "on" : ""}>
+              <input type="radio" name={`scale-${gid}`} checked={setup.scale === s} onChange={() => set({ scale: s })} />
+              {SCALE_LABEL[s]}
+            </label>
+          ))}
+        </fieldset>
+        <label className="field inline">
+          <span>Along the bottom</span>
+          <select value={setup.x} onChange={(e) => set({ x: e.target.value as XAxis })}>
+            {(Object.keys(X_LABEL) as XAxis[]).map((k) => (
+              <option key={k} value={k}>
+                {X_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" aria-expanded={styling} onClick={() => setStyling((v) => !v)}>
+          Curve styles
+        </button>
+      </div>
+      {styling && (
+        <div className="curvestyles">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>Curve</th>
+                <th>Show</th>
+                <th>Colour</th>
+                <th>Draw as</th>
+                <th>Line</th>
+                <th>Width</th>
+              </tr>
+            </thead>
+            <tbody>
+              {CURVES.map((c) => {
+                const st = setup.curves[c.key];
+                return (
+                  <tr key={c.key}>
+                    <td>
+                      <CurveSwatch style={st} /> {c.label}
+                    </td>
+                    <td>
+                      <input type="checkbox" aria-label={`Show ${c.label}`} checked={st.show} onChange={(e) => setCurve(c.key, { show: e.target.checked })} />
+                    </td>
+                    <td>
+                      <input type="color" aria-label={`${c.label} colour`} value={st.color} onChange={(e) => setCurve(c.key, { color: e.target.value })} />
+                    </td>
+                    <td>
+                      <select aria-label={`${c.label} drawn as`} value={st.mark} onChange={(e) => setCurve(c.key, { mark: e.target.value as Mark })}>
+                        <option value="points">Points</option>
+                        <option value="line">Line</option>
+                        <option value="both">Line and points</option>
+                      </select>
+                    </td>
+                    <td>
+                      <select aria-label={`${c.label} line`} value={st.dash} onChange={(e) => setCurve(c.key, { dash: e.target.value as Dash })}>
+                        <option value="solid">Solid</option>
+                        <option value="dash">Dashed</option>
+                        <option value="dot">Dotted</option>
+                      </select>
+                    </td>
+                    <td>
+                      <select aria-label={`${c.label} width`} value={st.width} onChange={(e) => setCurve(c.key, { width: Number(e.target.value) })}>
+                        {[1, 1.5, 2, 3, 4].map((w) => (
+                          <option key={w} value={w}>
+                            {w}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="row">
+            <label className="field inline">
+              <span>Save this setup as</span>
+              <input value={name} placeholder={setup.builtIn ? "My semi-log" : setup.name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                saveTemplate(name || (setup.builtIn ? "My graph" : setup.name));
+                setName("");
+              }}
+            >
+              Save template
+            </button>
+            {!setup.builtIn && known && (
+              <button type="button" className="danger" onClick={() => deleteTemplate(setup.id)}>
+                Delete "{setup.name}"
+              </button>
+            )}
+            <button type="button" className="link" onClick={() => set({ curves: DEFAULT_CURVES })}>
+              Reset curve styles
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

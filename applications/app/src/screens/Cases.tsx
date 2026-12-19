@@ -32,6 +32,9 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
       if (n) setOpen(n.id);
     };
     return (
+      <div className="wellsplit">
+        <WellPane wells={shown.length ? shown : book.cases} runs={runs} open={c.id} setOpen={setOpen} filter={filter} setFilter={setFilter} />
+        <div>
       <WellDetail
         key={c.id}
         book={book}
@@ -61,6 +64,8 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
           setOpen(c.zone ? c.zone.parentId : null);
         }}
       />
+        </div>
+      </div>
     );
   }
   const failing = book.cases.filter((x) => runs.get(x.id)?.error).length;
@@ -272,5 +277,49 @@ function BulkEdit({ count, apply, remove }: { count: number; apply: (key: string
         </span>
       )}
     </div>
+  );
+}
+
+/** The well list kept beside an open well, as desktop evaluation tools do: filter, see each well's category and
+ * value, click to switch. Hidden on narrow screens, where Previous and Next do the same job. */
+function WellPane({
+  wells,
+  runs,
+  open,
+  setOpen,
+  filter,
+  setFilter,
+}: {
+  wells: Book["cases"];
+  runs: Map<string, CaseRun>;
+  open: string;
+  setOpen: (id: string) => void;
+  filter: string;
+  setFilter: (v: string) => void;
+}) {
+  return (
+    <aside className="panel wellpane" aria-label="Wells">
+      <input className="search" placeholder="Filter wells" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter wells" />
+      <div className="list">
+        <table>
+          <tbody>
+            {wells.map((x) => {
+              const r = runs.get(x.id);
+              return (
+                <tr key={x.id} className={x.id === open ? "on" : ""} onClick={() => setOpen(x.id)} aria-current={x.id === open ? "true" : undefined}>
+                  <td className="n" title={x.name}>
+                    {x.zone ? "\u2514 " : ""}
+                    {x.name}
+                  </td>
+                  <td>{x.category}</td>
+                  <td className="num">{r?.econ ? usd(r.econ.pv["10"] ?? 0) : r?.error ? "!" : ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="count">{wells.length} wells, PV10 shown</p>
+    </aside>
   );
 }

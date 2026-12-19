@@ -111,6 +111,7 @@ const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV].m
 >;
 
 const LARGE = "aisopach-forecast/large-text";
+const LOOK = "aisopach-forecast/look";
 const WHO = "aisopach-forecast/who";
 
 /** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
@@ -145,6 +146,12 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
   useEffect(() => {
     localStorage.setItem(LARGE, large ? "1" : "0");
   }, [large]);
+  // Classic (light, dense, desktop) is the default; dark is kept for those who prefer it.
+  const [look, setLook] = useState<"classic" | "dark">(() => (localStorage.getItem(LOOK) === "dark" ? "dark" : "classic"));
+  useEffect(() => {
+    localStorage.setItem(LOOK, look);
+    document.documentElement.dataset.look = look;
+  }, [look]);
   const [chosenSet, setCaseSet] = useState<CaseSet>("1P");
   // Under the SEC only reserves exist, so a resource class picked under PRMS falls back to proved.
   const caseSet: CaseSet =
@@ -311,6 +318,14 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
           </fieldset>
           <button
             type="button"
+            className="lookbtn"
+            title={look === "classic" ? "Switch to the dark look" : "Switch to the classic light look"}
+            onClick={() => setLook((x) => (x === "classic" ? "dark" : "classic"))}
+          >
+            {look === "classic" ? "Dark" : "Classic"}
+          </button>
+          <button
+            type="button"
             className={`textsize${large ? " on" : ""}`}
             aria-pressed={large}
             title="Larger text"
@@ -389,8 +404,17 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
       </main>
       <footer className="foot">
-        Evaluator's analysis, computed by the AIsopach engine. Not a reserves report until signed by a qualified
-        reserves evaluator.
+        <span className="cell">{book.cases.length} wells</span>
+        <span className="cell">Effective {book.settings.asOf}</span>
+        <span className="cell">{book.settings.ni51 ? "NI 51-101" : book.settings.mode === "sec" ? "SEC" : "SPE-PRMS"}</span>
+        <span className="cell">
+          {(book.settings.priceDecks ?? []).find((d) => d.id === book.settings.deckId)?.name ?? "Flat prices"}
+        </span>
+        {toFix ? <span className="cell warn">{toFix} to check</span> : null}
+        <span className="cell grow">
+          Evaluator's analysis, computed by the AIsopach engine. Not a reserves report until signed by a qualified
+          reserves evaluator.
+        </span>
       </footer>
         </div>
       </div>
