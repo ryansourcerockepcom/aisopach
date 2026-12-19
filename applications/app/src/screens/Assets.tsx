@@ -344,6 +344,52 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
                 </select>
               </label>
             )}
+            {lease && (
+              <label className="check" title="The lease's wells stop together when their combined cash flow stays negative">
+                <input
+                  type="checkbox"
+                  checked={!!lease.limit?.on}
+                  onChange={(e) =>
+                    tryEdit((b) =>
+                      editLease(b, lease.id, { limit: { consecutiveMonths: 3, sharedFixedPerMonth: 0, aroUsd: 0, ...(lease.limit ?? {}), on: e.target.checked } }),
+                    )
+                  }
+                />
+                Lease economic limit
+              </label>
+            )}
+            {lease?.limit?.on && (
+              <>
+                <label className="field inline">
+                  <span>Months in a row</span>
+                  <input
+                    type="number"
+                    min={1}
+                    style={{ width: "4rem" }}
+                    value={lease.limit.consecutiveMonths}
+                    onChange={(e) => tryEdit((b) => editLease(b, lease.id, { limit: { ...lease.limit!, consecutiveMonths: Math.max(1, Number(e.target.value) || 1) } }))}
+                  />
+                </label>
+                <label className="field inline">
+                  <span>Lease costs a month ($)</span>
+                  <input
+                    type="number"
+                    style={{ width: "7rem" }}
+                    value={lease.limit.sharedFixedPerMonth}
+                    onChange={(e) => tryEdit((b) => editLease(b, lease.id, { limit: { ...lease.limit!, sharedFixedPerMonth: Number(e.target.value) || 0 } }))}
+                  />
+                </label>
+                <label className="field inline">
+                  <span>Lease plugging ($)</span>
+                  <input
+                    type="number"
+                    style={{ width: "7rem" }}
+                    value={lease.limit.aroUsd}
+                    onChange={(e) => tryEdit((b) => editLease(b, lease.id, { limit: { ...lease.limit!, aroUsd: Number(e.target.value) || 0 } }))}
+                  />
+                </label>
+              </>
+            )}
             <button
               type="button"
               className="primary"

@@ -5,7 +5,7 @@ import type { Book, Settings } from "./workbench.ts";
 /** What each settings section holds, so a check can tell when it has changed since. */
 export const SECTIONS: [string, string, (s: Settings, b: Book) => unknown][] = [
   ["project", "Standard and jurisdiction", (s, b) => [s.mode, s.ni51, s.jurisdiction, b.job]],
-  ["evaluation", "Effective date and prices", (s) => [s.asOf, s.wti, s.hh, s.secPrices, s.costEscPct, s.deckId, ...(s.capexEscPct != null || s.escStart ? [s.capexEscPct ?? null, s.escStart ?? null] : [])]],
+  ["evaluation", "Effective date and prices", (s) => [s.asOf, s.wti, s.hh, s.secPrices, s.costEscPct, s.deckId, ...(s.capexEscPct != null || s.escStart ? [s.capexEscPct ?? null, s.escStart ?? null] : []), ...(s.econLimit ? [s.econLimit] : [])]],
   ["units", "Units and currency", (s) => s.display],
   ["market", "Market and taxes", (s) => s.market],
 ];

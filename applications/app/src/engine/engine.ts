@@ -1696,6 +1696,15 @@ export interface EconLimit {
   maxLifeMonths: number;
   /** The limit is not tested before this many months from the first forecast month (0: from the second month). */
   minLifeMonths?: number;
+  /** Minimum gross oil (bbl/d) and gas (mcf/d) rates; with the BOE rate, the case ends when every minimum set is missed. */
+  minOilPerDay?: number;
+  minGasPerDay?: number;
+  /** Leave overhead out of the cash flow the limit tests (it is still charged). */
+  excludeOverhead?: boolean;
+  /** "first": end at the first run of losing months. "last": run on to the last month that clears the limit. */
+  cut?: "first" | "last";
+  /** YYYY-MM the case stops whatever its cash flow, with plugging that month. */
+  stopMonth?: string | null;
 }
 export const DEFAULT_ECON_LIMIT: EconLimit = {
   mode: "cashflow",
@@ -2107,6 +2116,41 @@ function validateStreams(c: CaseEconInput, knobs: ReserveKnobs) {
       );
 }
 
+/** The minimum rates set, as words: "5 BOE/d", "2 bbl/d oil and 20 mcf/d gas". */
+function rateMinText(lim: EconLimit): string {
+  const xs: string[] = [];
+  if (lim.minRateBoePerDay > 0) xs.push(`${lim.minRateBoePerDay} BOE/d`);
+  if ((lim.minOilPerDay ?? 0) > 0) xs.push(`${lim.minOilPerDay} bbl/d oil`);
+  if ((lim.minGasPerDay ?? 0) > 0) xs.push(`${lim.minGasPerDay} mcf/d gas`);
+  return xs.join(" and ");
+}
+
+/**
+ * The limit cut at the last month that clears it: run with no cash-flow test (rate, stop date and lease end still
+ * apply), find the last producing month whose operating cash flow clears the limit, and stop the month after it.
+ */
+function runToLastProfit(c: CaseEconInput, lim: EconLimit): CaseEcon {
+  const rest: EconLimit = { ...lim, cut: "first", mode: lim.mode === "both" ? "rate" : "none" };
+  const free = runCase({ ...c, econLimit: rest });
+  const minLife = lim.minLifeMonths ?? 0;
+  let last = -1;
+  let producedAfter = false;
+  free.rows.forEach((r, i) => {
+    if (!(r.oil > 0 || r.gas > 0)) return;
+    const op = opCfOf(r) + (lim.excludeOverhead ? r.overhead : 0);
+    if (op >= -lim.lossUsd || i < Math.max(1, minLife)) {
+      last = i;
+      producedAfter = false;
+    } else producedAfter = true;
+  });
+  const isWI = free.rows.some((r) => r.wi > 0);
+  if (!isWI || !producedAfter || last < 0) return free;
+  const stop = at(free.rows, last + 1).month;
+  if (lim.stopMonth && lim.stopMonth <= stop) return free;
+  const out = runCase({ ...c, econLimit: { ...rest, stopMonth: stop } });
+  return { ...out, limitReason: `the last month that clears the cash-flow limit is ${at(free.rows, last).month}` };
+}
+
 export function runCase(c: CaseEconInput): CaseEcon {
   const knobs = c.knobs ?? DEFAULT_KNOBS;
   validateStreams(c, knobs);
@@ -2115,6 +2159,8 @@ export function runCase(c: CaseEconInput): CaseEcon {
     lossUsd: c.econLimitUsd ?? 0,
     ...(c.econLimit ?? {}),
   };
+  if (lim.cut === "last" && (lim.mode === "cashflow" || lim.mode === "both"))
+    return runToLastProfit(c, lim);
   const n = Math.min(
     c.months ?? FORECAST_HORIZON_MONTHS,
     lim.maxLifeMonths || FORECAST_HORIZON_MONTHS,
@@ -2272,6 +2318,12 @@ export function runCase(c: CaseEconInput): CaseEcon {
       dead = true;
       hit = true;
       limitReason = `the lease ends ${leaseEnd}`;
+      bookAro = isWI;
+    }
+    if (!dead && lim.stopMonth && m >= lim.stopMonth) {
+      dead = true;
+      hit = true;
+      limitReason = `stopped at ${lim.stopMonth}`;
       bookAro = isWI;
     }
 
@@ -2439,11 +2491,17 @@ export function runCase(c: CaseEconInput): CaseEcon {
       const cashDead =
         isWI &&
         (lim.mode === "cashflow" || lim.mode === "both") &&
-        opCf < -lim.lossUsd;
+        opCf + (lim.excludeOverhead ? overhead : 0) < -lim.lossUsd;
+      // Every minimum set must be missed: an oil well's gas does not keep it alive past its oil minimum only if
+      // a gas minimum is set and also missed.
+      const mins: boolean[] = [];
+      if (lim.minRateBoePerDay > 0) mins.push(boed < lim.minRateBoePerDay);
+      if ((lim.minOilPerDay ?? 0) > 0) mins.push(oil / days < (lim.minOilPerDay ?? 0));
+      if ((lim.minGasPerDay ?? 0) > 0) mins.push(gas / days < (lim.minGasPerDay ?? 0));
       const rateDead =
         (lim.mode === "rate" || lim.mode === "both") &&
-        lim.minRateBoePerDay > 0 &&
-        boed < lim.minRateBoePerDay;
+        mins.length > 0 &&
+        mins.every(Boolean);
       if (cashDead || rateDead) {
         negRun++;
         if (negRun >= (rateDead && !cashDead ? 1 : lim.consecutiveMonths)) {
@@ -2451,7 +2509,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
           hit = true;
           limitReason =
             rateDead && !cashDead
-              ? `rate below ${lim.minRateBoePerDay} BOE/d`
+              ? `rate below ${rateMinText(lim)}`
               : `${lim.consecutiveMonths} consecutive months below the cash-flow limit`;
           bookAro = isWI;
         }

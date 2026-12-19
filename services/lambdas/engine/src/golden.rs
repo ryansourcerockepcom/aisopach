@@ -336,6 +336,17 @@ fn input(v: &Value, deck: &Arc<Vec<PricePoint>>) -> CaseEconInput {
                 min_rate_boe_per_day: f(l, "minRateBoePerDay"),
                 max_life_months: f(l, "maxLifeMonths").map(|x| x as i32),
                 min_life_months: f(l, "minLifeMonths").map(|x| x as i32),
+                min_oil_per_day: f(l, "minOilPerDay"),
+                min_gas_per_day: f(l, "minGasPerDay"),
+                exclude_overhead: l["excludeOverhead"].as_bool(),
+                cut: l["cut"].as_str().map(|x| {
+                    if x == "last" {
+                        LimitCut::Last
+                    } else {
+                        LimitCut::First
+                    }
+                }),
+                stop_month: l["stopMonth"].as_str().map(to_index),
             }
         }),
         cost_esc_pct: f(v, "costEscPct"),

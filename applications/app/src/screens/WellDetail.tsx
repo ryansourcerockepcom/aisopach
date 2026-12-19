@@ -14,7 +14,6 @@ import {
   arpsOf,
   DEFAULT_ECON_LIMIT,
   DEFAULT_INCOME_TAX,
-  type EconLimit,
   IRR_CEILING,
   isSegmented,
   type Market,
@@ -64,6 +63,7 @@ import {
   marketFor,
   runOne,
 } from "../workbench.ts";
+import { EconLimitFields } from "./EconLimitFields.tsx";
 import { ReportView } from "./Reports.tsx";
 import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
@@ -1103,7 +1103,6 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
   const unmoney = (v: number | null) => (v == null ? null : v / (disp.perUsd > 0 ? disp.perUsd : 1));
   const e: WellEcon = c.econ ?? {};
   const setE = (patch: Partial<WellEcon>) => set({ econ: { ...e, ...patch } });
-  const lim: EconLimit = { ...DEFAULT_ECON_LIMIT, ...(e.econLimit ?? {}) };
   const sev = e.severance;
   const stateRow = sev?.state ? STATE_SEVERANCE[sev.state] : null;
   const costFree = isCostFree(c);
@@ -1175,45 +1174,18 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         )}
         <section className="panel">
           <h2>When the well stops</h2>
-          <label className="field">
-            <span>Economic limit</span>
-            <select value={lim.mode} onChange={(ev) => setE({ econLimit: { ...(e.econLimit ?? {}), mode: ev.target.value as EconLimit["mode"] } })}>
-              <option value="cashflow">When cash flow turns negative</option>
-              <option value="rate">Below a minimum rate</option>
-              <option value="both">Either</option>
-              <option value="none">Never (run to the end of the forecast)</option>
-            </select>
-          </label>
-          {(lim.mode === "cashflow" || lim.mode === "both") && (
-            <div className="row">
-              <NumberField
-                label={`Loss allowed, ${sym} per month`}
-                value={money(lim.lossUsd)}
-                onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), lossUsd: unmoney(v) ?? 0 } })}
-              />
-              <NumberField
-                label="For how many months in a row"
-                value={lim.consecutiveMonths}
-                onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), consecutiveMonths: v ?? 3 } })}
-              />
-            </div>
-          )}
-          {(lim.mode === "rate" || lim.mode === "both") && (
-            <NumberField
-              label="Minimum rate, BOE per day"
-              value={lim.minRateBoePerDay}
-              onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), minRateBoePerDay: v ?? 0 } })}
-            />
-          )}
-          <NumberField
-            label="Longest life, months"
-            value={lim.maxLifeMonths}
-            onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), maxLifeMonths: v ?? DEFAULT_ECON_LIMIT.maxLifeMonths } })}
-          />
-          <NumberField
-            label="Keep producing at least, months (limit not tested before)"
-            value={lim.minLifeMonths ?? null}
-            onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), minLifeMonths: v ?? undefined } })}
+          <p className="muted small">
+            {e.econLimit ? "This well has its own limit." : "This well uses the project's limit (Project settings)."}{" "}
+            {e.econLimit && (
+              <button type="button" className="link" onClick={() => setE({ econLimit: null })}>
+                Use the project's limit
+              </button>
+            )}
+          </p>
+          <EconLimitFields
+            value={e.econLimit}
+            base={{ ...DEFAULT_ECON_LIMIT, ...(book.settings.econLimit ?? {}) }}
+            onChange={(v) => setE({ econLimit: v })}
           />
           <h3>Income tax</h3>
           <label className="check">

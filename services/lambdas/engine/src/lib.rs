@@ -2233,6 +2233,22 @@ pub struct EconLimit {
     pub max_life_months: Option<i32>,
     /// The limit is not tested before this many months from the first forecast month.
     pub min_life_months: Option<i32>,
+    /// Minimum gross oil (bbl/d) and gas (mcf/d) rates; with the BOE rate, the case ends when every minimum set is missed.
+    pub min_oil_per_day: Option<f64>,
+    pub min_gas_per_day: Option<f64>,
+    /// Leave overhead out of the cash flow the limit tests (it is still charged).
+    pub exclude_overhead: Option<bool>,
+    /// First run of losing months, or on to the last month that clears the limit.
+    pub cut: Option<LimitCut>,
+    /// The month (as a month index, see `to_index`) the case stops whatever its cash flow.
+    pub stop_month: Option<i32>,
+}
+/// Where a cash-flow limit cuts the case.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LimitCut {
+    #[default]
+    First,
+    Last,
 }
 /// Ruling 63: all fifteen knobs, each neutral by default. Scenarios never touch the case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -2885,12 +2901,93 @@ pub struct FinishMeta {
     pub decline_partial: bool,
 }
 
+/// The minimum rates set, as words: "5 BOE/d", "2 bbl/d oil and 20 mcf/d gas".
+fn rate_min_text(min_boe: f64, min_oil: f64, min_gas: f64) -> String {
+    let mut xs: Vec<String> = Vec::new();
+    if min_boe > 0.0 {
+        xs.push(format!("{} BOE/d", js_string(min_boe)));
+    }
+    if min_oil > 0.0 {
+        xs.push(format!("{} bbl/d oil", js_string(min_oil)));
+    }
+    if min_gas > 0.0 {
+        xs.push(format!("{} mcf/d gas", js_string(min_gas)));
+    }
+    xs.join(" and ")
+}
+
+/// The limit cut at the last month that clears it: run with no cash-flow test (rate, stop date and lease end still
+/// apply), find the last producing month whose operating cash flow clears the limit, and stop the month after it.
+fn run_to_last_profit(
+    c: &CaseEconInput,
+    over: EconLimit,
+    mode: LimitMode,
+    loss: f64,
+) -> EResult<CaseEcon> {
+    let rest = EconLimit {
+        cut: Some(LimitCut::First),
+        mode: Some(if mode == LimitMode::Both {
+            LimitMode::Rate
+        } else {
+            LimitMode::None
+        }),
+        ..over
+    };
+    let mut free_in = c.clone();
+    free_in.econ_limit = Some(rest);
+    let free = run_case(&free_in)?;
+    let min_life = over.min_life_months.unwrap_or(0).max(1) as usize;
+    let excl = over.exclude_overhead.unwrap_or(false);
+    let mut last: Option<usize> = None;
+    let mut produced_after = false;
+    for (i, r) in free.rows.iter().enumerate() {
+        if !(r.oil > 0.0 || r.gas > 0.0) {
+            continue;
+        }
+        let op = op_cf_of(r) + if excl { r.overhead } else { 0.0 };
+        if op >= -loss || i < min_life {
+            last = Some(i);
+            produced_after = false;
+        } else {
+            produced_after = true;
+        }
+    }
+    let is_wi = free.rows.iter().any(|r| r.wi > 0.0);
+    let Some(last) = last else { return Ok(free) };
+    if !is_wi || !produced_after {
+        return Ok(free);
+    }
+    let stop = free.rows[last + 1].month.clone();
+    let stop_idx = to_index(&stop);
+    if over.stop_month.is_some_and(|s| s <= stop_idx) {
+        return Ok(free);
+    }
+    let mut again = c.clone();
+    again.econ_limit = Some(EconLimit {
+        stop_month: Some(stop_idx),
+        ..rest
+    });
+    let mut out = run_case(&again)?;
+    out.limit_reason = Some(format!(
+        "the last month that clears the cash-flow limit is {}",
+        free.rows[last].month
+    ));
+    Ok(out)
+}
+
 pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
     let knobs = c.knobs.unwrap_or(DEFAULT_KNOBS);
     validate_streams(c, &knobs)?;
     let over = c.econ_limit.unwrap_or_default();
     let lim_mode = over.mode.unwrap_or(LimitMode::Cashflow);
     let lim_loss = over.loss_usd.unwrap_or(c.econ_limit_usd);
+    if over.cut == Some(LimitCut::Last) && matches!(lim_mode, LimitMode::Cashflow | LimitMode::Both)
+    {
+        return run_to_last_profit(c, over, lim_mode, lim_loss);
+    }
+    let lim_min_oil = over.min_oil_per_day.unwrap_or(0.0);
+    let lim_min_gas = over.min_gas_per_day.unwrap_or(0.0);
+    let lim_excl_oh = over.exclude_overhead.unwrap_or(false);
     let lim_consecutive = over.consecutive_months.unwrap_or(3);
     let lim_min_rate = over.min_rate_boe_per_day.unwrap_or(0.0);
     let lim_max_life = over.max_life_months.unwrap_or(FORECAST_HORIZON_MONTHS);
@@ -3165,6 +3262,15 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             limit_reason = Some(format!("the lease ends {end}"));
             book_aro = is_wi;
         }
+        if !dead
+            && let Some(stop) = over.stop_month
+            && mi >= stop
+        {
+            dead = true;
+            hit = true;
+            limit_reason = Some(format!("stopped at {}", from_index(stop)));
+            book_aro = is_wi;
+        }
 
         let mut oil = 0.0;
         let mut gas = 0.0;
@@ -3335,10 +3441,21 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             let boed = boe8 / days;
             let cash_dead = is_wi
                 && matches!(lim_mode, LimitMode::Cashflow | LimitMode::Both)
-                && op_cf < -lim_loss;
+                && op_cf + if lim_excl_oh { overhead } else { 0.0 } < -lim_loss;
+            // Every minimum set must be missed.
+            let mut mins: Vec<bool> = Vec::new();
+            if lim_min_rate > 0.0 {
+                mins.push(boed < lim_min_rate);
+            }
+            if lim_min_oil > 0.0 {
+                mins.push(oil / days < lim_min_oil);
+            }
+            if lim_min_gas > 0.0 {
+                mins.push(gas / days < lim_min_gas);
+            }
             let rate_dead = matches!(lim_mode, LimitMode::Rate | LimitMode::Both)
-                && lim_min_rate > 0.0
-                && boed < lim_min_rate;
+                && !mins.is_empty()
+                && mins.iter().all(|x| *x);
             if cash_dead || rate_dead {
                 neg_run += 1;
                 let need = if rate_dead && !cash_dead {
@@ -3350,7 +3467,10 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
                     dead = true;
                     hit = true;
                     limit_reason = Some(if rate_dead && !cash_dead {
-                        format!("rate below {} BOE/d", js_string(lim_min_rate))
+                        format!(
+                            "rate below {}",
+                            rate_min_text(lim_min_rate, lim_min_oil, lim_min_gas)
+                        )
                     } else {
                         format!("{lim_consecutive} consecutive months below the cash-flow limit")
                     });

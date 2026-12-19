@@ -42,6 +42,7 @@ import {
   type ProdMonth,
   type ResourceCategory,
   runCase,
+  runGroup,
 } from "./engine/engine.ts";
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
@@ -221,6 +222,8 @@ export interface Settings {
   capexEscPct?: number | null;
   /** Escalation starts in this month (missing: the first forecast month). */
   escStart?: string | null;
+  /** The economic limit every well uses unless it has its own (missing: stop when cash flow turns negative). */
+  econLimit?: Partial<EconLimit> | null;
   /** Versions of well inputs (qualifiers) and which each section runs on. */
   qualifiers?: QualifierUse | null;
   market: Market;
@@ -294,10 +297,21 @@ export interface Field {
   /** Made because a well named it (not added by hand); goes again when no well uses it. */
   auto?: boolean;
 }
+export interface LeaseLimit {
+  on: boolean;
+  /** Months in a row of combined operating loss before every well stops. */
+  consecutiveMonths: number;
+  /** Lease costs not on any well (compressor, battery), a month, shared by BOE. */
+  sharedFixedPerMonth: number;
+  /** Plugging and abandonment of the lease's own facilities, when it stops. */
+  aroUsd: number;
+}
 /** A lease or unit: holds wells, and may sit in a field. */
 export interface Lease {
   id: string;
   name: string;
+  /** The lease's own economic limit: its wells stop together when their combined cash flow stays negative. */
+  limit?: LeaseLimit | null;
   fieldId?: string | null;
   /** The lease or unit number, a lessor or a contract reference. */
   number?: string;
@@ -514,7 +528,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     aroUsd: costFree ? 0 : (e.aroUsd ?? 0),
     salvageUsd: costFree ? 0 : (e.salvageUsd ?? 0),
     econLimitUsd: 0,
-    econLimit: e.econLimit ?? null,
+    econLimit: s.econLimit || e.econLimit ? { ...(s.econLimit ?? {}), ...(e.econLimit ?? {}) } : null,
     severance: e.severance?.state
       ? { source: "state", state: e.severance.state, incentive: e.severance.incentive ?? null, incentiveUntil: e.severance.until ?? null }
       : null,
@@ -570,7 +584,41 @@ export interface Evaluation {
 export function evaluate(book: Book): Evaluation {
   // Behind-pipe zones start when the zone above stops, so cases run in that order (zones.ts).
   const { runs } = zoneReady(book);
-  return { runs, dashboard: dashboardOf(book, runs) };
+  const out = leaseLimits(book, runs);
+  return { runs: out, dashboard: dashboardOf(book, out) };
+}
+
+/**
+ * Leases with their own limit: their wells (not behind-pipe zones) run together, with the lease's shared costs, and
+ * all stop when the combined operating cash flow stays negative (engine runGroup). Other wells keep their own runs.
+ */
+export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string, CaseRun> {
+  const leases = (book.leases ?? []).filter((l) => l.limit?.on);
+  if (!leases.length) return runs;
+  const out = new Map(runs);
+  for (const l of leases) {
+    const members = book.cases.filter((c) => c.leaseId === l.id && !c.zone && runs.get(c.id)?.econ && runs.get(c.id)?.forecast);
+    if (!members.length) continue;
+    try {
+      const inputs = members.map((c) => inputFor(resolveWell(c, book.settings.qualifiers), book.settings, runs.get(c.id)!.forecast!));
+      const g = runGroup(inputs, {
+        id: l.id,
+        name: l.name,
+        sharedFixedPerMonth: l.limit!.sharedFixedPerMonth,
+        allocation: "boe",
+        consecutiveMonths: Math.max(1, l.limit!.consecutiveMonths),
+        aroUsd: l.limit!.aroUsd,
+        costEscPct: book.settings.costEscPct,
+      });
+      members.forEach((c, i) => {
+        const econ = g.members[i];
+        if (econ) out.set(c.id, { ...runs.get(c.id)!, econ });
+      });
+    } catch {
+      // A lease that cannot run together keeps each well's own run.
+    }
+  }
+  return out;
 }
 
 /** The dashboard for some of the book's wells (a field, a lease, one well), or all of them. */

@@ -1,3 +1,4 @@
+import { EconLimitFields } from "./EconLimitFields.tsx";
 import { useState } from "react";
 import type { Market } from "../engine/engine.ts";
 import {
@@ -254,6 +255,9 @@ export function SettingsScreen({
             </select>
           </label>
           <p className="muted small">Build or paste price decks on Prices and differentials.</p>
+          <h3>Economic limit</h3>
+          <p className="muted small">Every well stops here unless it has its own limit on its Costs tab.</p>
+          <EconLimitFields value={s.econLimit} onChange={(v) => set({ econLimit: v })} />
           {check("evaluation")}
         </section>
         <section className="panel">
