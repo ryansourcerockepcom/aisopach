@@ -33,7 +33,12 @@ export function DashboardScreen({
   setBook,
   issues,
   onStep,
+  fields = [],
+  onField,
 }: {
+  /** The project's fields by proved PV10, to open one in the tree. */
+  fields?: { id: string | null; name: string; wells: number; pv1p: number }[];
+  onField?: (id: string | null) => void;
   book: Book;
   setBook: (f: (b: Book) => Book) => void;
   issues: Issue[];
@@ -112,6 +117,30 @@ export function DashboardScreen({
           </button>
         ))}
       </section>
+
+      {fields.length > 0 && (
+        <section className="panel">
+          <h2>Fields in this project (proved PV10)</h2>
+          <table className="grid">
+            <tbody>
+              {fields.map((f) => (
+                <tr key={f.id ?? "none"}>
+                  <td>
+                    <button type="button" className="link" onClick={() => onField?.(f.id)}>
+                      {f.id ? f.name : "Not in a field yet"}
+                    </button>
+                  </td>
+                  <td style={{ width: "45%" }}>
+                    <span className="sharebar" style={{ width: `${Math.max(1, (f.pv1p / Math.max(1, ...fields.map((x) => x.pv1p))) * 100)}%` }} />
+                  </td>
+                  <td className="num">{f.wells} wells</td>
+                  <td className="num">{usd(f.pv1p)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="panel">
         <h2>Net production by year</h2>

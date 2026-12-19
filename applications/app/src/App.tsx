@@ -32,8 +32,13 @@ import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
 import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
 import { loadIndex, openProject, type ProjectIndex, readBook, renameProject, writeBook } from "./projects.ts";
-import { ProjectsScreen } from "./screens/Projects.tsx";
-import { ProjectsHome } from "./screens/ProjectsHome.tsx";
+import { AssetsScreen, type Target } from "./screens/Assets.tsx";
+import { PortfolioScreen } from "./screens/Portfolio.tsx";
+import { NewProjectScreen } from "./screens/NewProject.tsx";
+import { moveWells } from "./org.ts";
+import { saveSummary, summarize } from "./portfolio.ts";
+import { PROVED } from "./engine/engine.ts";
+import { DEFAULT_DISPLAY } from "./format.ts";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -52,7 +57,7 @@ type Tab =
   | "dashboard"
   | "import"
   | "cases"
-  | "projects"
+  | "assets"
   | "groups"
   | "scenarios"
   | "risk"
@@ -75,8 +80,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
     items: [
       ["dashboard", "Home", "What your reserves are worth, and the next step of the job in hand"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
-      ["cases", "Wells", "Every well: its forecast, costs and interest"],
-      ["projects", "Fields, leases and wells", "This project's fields, the leases in them and their wells; arrange them here"],
+      ["assets", "Fields and wells", "The project's fields, leases and wells as a tree, each with its own dashboard; drag wells to move them"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
     ],
   },
@@ -111,7 +115,9 @@ const FOOT_NAV: [Tab, string, string][] = [
   ["settings", "Project settings", "This project's standard, jurisdiction, effective date, prices, units and currency"],
   ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
 ];
-const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV].map(([k, l]) => [k, l])) as Record<
+// Opened from a well or from "Edit them together", not from the menu: the tree holds the list of wells.
+const HIDDEN: [Tab, string, string][] = [["cases", "Wells", "Every well: its forecast, costs and interest"]];
+const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV, ...HIDDEN].map(([k, l]) => [k, l])) as Record<
   Tab,
   string
 >;
@@ -135,11 +141,16 @@ export function App() {
 /** Each project is its own book; switching project opens the workbench afresh on that book. */
 function Projects({ session, onSignOut }: { session: Session | null; onSignOut: () => void }) {
   const [projects, setProjects] = useState<ProjectIndex>(() => loadIndex(localStorage));
-  // The app opens on the list of projects (back from a payment, it goes straight to the account page).
-  const [home, setHome] = useState(() => !new URLSearchParams(location.search).has("checkout"));
-  // Going into a project from the list lands on its fields and wells.
-  const [entered, setEntered] = useState(false);
-  if (home)
+  // The app opens on the portfolio (back from a payment, it goes straight to the account page).
+  const [page, setPage] = useState<"portfolio" | "new" | "project">(() =>
+    new URLSearchParams(location.search).has("checkout") ? "project" : "portfolio",
+  );
+  // Where a project opens: its fields and wells (on a field when one was picked), or Add data into a field.
+  const [entry, setEntry] = useState<{ tab?: Tab; sub?: string; importInto?: Target | null }>({});
+  const who = localStorage.getItem(WHO) || "You";
+  if (page !== "project") {
+    // The portfolio totals in US dollars and BOE, as the engine runs.
+    setDisplay(DEFAULT_DISPLAY);
     return (
       <div className="shell">
         <header className="top">
@@ -150,49 +161,90 @@ function Projects({ session, onSignOut }: { session: Session | null; onSignOut: 
             </span>
             <span className="product">Forecast</span>
           </div>
-          <span className="where">All projects</span>
+          <nav className="crumbs" aria-label="Where you are">
+            {page === "new" ? (
+              <>
+                <button type="button" className="link" onClick={() => setPage("portfolio")}>
+                  Portfolio
+                </button>
+                <span className="sep" aria-hidden="true">
+                  ›
+                </span>
+                <b>New project</b>
+              </>
+            ) : (
+              <b>Portfolio</b>
+            )}
+          </nav>
         </header>
         <div className="main">
           <main className="page" id="content" tabIndex={-1}>
-            <ProjectsHome
-              projects={projects}
-              setProjects={setProjects}
-              onOpen={() => {
-                setEntered(true);
-                setHome(false);
-                window.scrollTo(0, 0);
-              }}
-            />
+            {page === "portfolio" ? (
+              <PortfolioScreen
+                projects={projects}
+                setProjects={setProjects}
+                who={who}
+                onNew={() => {
+                  setPage("new");
+                  window.scrollTo(0, 0);
+                }}
+                onOpen={(id, focus) => {
+                  setProjects(openProject(localStorage, id));
+                  setEntry({ tab: "assets", sub: focus });
+                  setPage("project");
+                  window.scrollTo(0, 0);
+                }}
+              />
+            ) : (
+              <NewProjectScreen
+                projects={projects}
+                onCancel={() => setPage("portfolio")}
+                onCreated={(ix, importInto) => {
+                  setProjects(ix);
+                  setEntry(importInto === undefined ? { tab: "assets" } : { tab: "import", importInto });
+                  setPage("project");
+                  window.scrollTo(0, 0);
+                }}
+              />
+            )}
           </main>
         </div>
       </div>
     );
+  }
   return (
     <Workbench
       key={projects.active}
-      startTab={entered ? "projects" : undefined}
+      entry={entry}
       onHome={() => {
         setProjects(loadIndex(localStorage));
-        setHome(true);
+        setEntry({});
+        setPage("portfolio");
       }}
+      onNew={() => setPage("new")}
       session={session}
       onSignOut={onSignOut}
       projects={projects}
-      setProjects={setProjects}
+      setProjects={(ix) => {
+        setEntry({});
+        setProjects(ix);
+      }}
     />
   );
 }
 
 function Workbench({
-  startTab,
+  entry,
   onHome,
+  onNew,
   session,
   onSignOut,
   projects,
   setProjects,
 }: {
-  startTab?: Tab;
+  entry: { tab?: Tab; sub?: string; importInto?: Target | null };
   onHome: () => void;
+  onNew: () => void;
   session: Session | null;
   onSignOut: () => void;
   projects: ProjectIndex;
@@ -213,7 +265,8 @@ function Workbench({
     [who],
   );
   const [tab, setTab] = useState<Tab>(() =>
-    new URLSearchParams(location.search).has("checkout") ? "account" : book.cases.length ? (startTab ?? "dashboard") : "import",
+    new URLSearchParams(location.search).has("checkout") ? "account" : // An empty project (no wells, no fields) opens on Add data.
+        (book.cases.length || book.fields?.length ? (entry.tab ?? "dashboard") : entry.tab === "assets" ? "import" : (entry.tab ?? "import")),
   );
   const [open, setOpen] = useState<string | null>(null);
   const [large, setLarge] = useState(() => localStorage.getItem(LARGE) === "1");
@@ -245,6 +298,23 @@ function Workbench({
   const ev = useMemo(() => evaluate(book), [book]);
   const issues = useMemo(() => checkBook(book, ev.runs), [book, ev]);
   const toFix = issues.filter((i) => i.severity !== "info").length;
+  // Each field's proved PV10, for Home.
+  const fieldFigures = useMemo(() => {
+    const m = new Map<string | null, { id: string | null; name: string; wells: number; pv1p: number }>();
+    for (const c of book.cases) {
+      const id = c.fieldId ?? null;
+      const f = m.get(id) ?? { id, name: c.field || "", wells: 0, pv1p: 0 };
+      f.wells++;
+      if ((PROVED as string[]).includes(c.category)) f.pv1p += ev.runs.get(c.id)?.econ?.pv["10"] ?? 0;
+      m.set(id, f);
+    }
+    return (book.fields?.length ? [...m.values()] : []).sort((a, b) => b.pv1p - a.pv1p);
+  }, [book, ev]);
+  // The portfolio's figures for this project, kept up to date while it is open.
+  useEffect(() => {
+    const t = setTimeout(() => saveSummary(localStorage, projectId, summarize(book, ev.runs, ev.dashboard, toFix)), 400);
+    return () => clearTimeout(t);
+  }, [book, ev, toFix, projectId]);
   // NI 51-101 reports COGEH categories, which follow PRMS; the engine runs in PRMS mode with reserves only reported.
   const setStandard = (m: ReportingMode | "ni51") =>
     setBook((b) => ({ ...b, settings: { ...b.settings, mode: m === "sec" ? "sec" : "prms", ni51: m === "ni51" } }));
@@ -254,10 +324,15 @@ function Workbench({
   };
 
   // A sub-view (Banks: borrowing base, rollforward or lookback) that a workflow step or search opens.
-  const [sub, setSub] = useState<string | undefined>(undefined);
+  const [sub, setSub] = useState<string | undefined>(entry.sub);
+  // Where wells from Add data go (a field or lease picked in the tree or the project builder); null: as named in the files.
+  const [importInto, setImportInto] = useState<Target | null>(entry.importInto ?? null);
+  // Wells ticked in the tree for "Edit them together", ticked again on the well list.
+  const [together, setTogether] = useState<string[] | undefined>(undefined);
   const go = (k: Tab, view?: string) => {
     setTab(k);
     setSub(view);
+    setTogether(undefined);
     if (k !== "cases") setOpen(null);
     window.scrollTo(0, 0);
   };
@@ -303,14 +378,14 @@ function Workbench({
         group: "Field",
         label: f.name,
         hint: `${book.cases.filter((c) => c.fieldId === f.id).length} wells · ${projectName}`,
-        run: () => go("projects", `field:${f.id}`),
+        run: () => go("assets", `field:${f.id}`),
       })),
       ...(book.leases ?? []).map((l) => ({
         id: `lease:${l.id}`,
         group: "Lease",
         label: l.name,
         hint: [`${book.cases.filter((c) => c.leaseId === l.id).length} wells`, (book.fields ?? []).find((f) => f.id === l.fieldId)?.name].filter(Boolean).join(" · "),
-        run: () => go("projects", `lease:${l.id}`),
+        run: () => go("assets", `lease:${l.id}`),
       })),
     ];
     const standard = (["sec", "prms", "ni51"] as const).map((m) => ({
@@ -321,9 +396,10 @@ function Workbench({
       run: () => setStandard(m),
     }));
     const actions: PaletteItem[] = [
-      { id: "do:project", group: "Do", label: "New project", hint: "All projects", run: onHome },
-      { id: "go:home", group: "Go to", label: "All projects", hint: "Every project, to open or start one", run: onHome },
-      { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields, leases and wells", run: () => go("projects") },
+      { id: "do:project", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: onNew },
+      { id: "go:home", group: "Go to", label: "Portfolio", hint: "Every project: what each is worth, settings side by side", run: onHome },
+      { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields and wells", run: () => go("assets") },
+      { id: "go:wells", group: "Go to", label: "Well list", hint: "Every well in one table, to edit many at once", run: () => go("cases") },
       {
         id: "do:addwell",
         group: "Do",
@@ -359,7 +435,7 @@ function Workbench({
         onClick={() => go(k)}
       >
         <span>{label}</span>
-        {k === "cases" && book.cases.length ? <span className="count">{book.cases.length}</span> : null}
+        {k === "assets" && book.cases.length ? <span className="count">{book.cases.length}</span> : null}
         {k === "checks" && toFix ? <span className="count warn">{toFix}</span> : null}
         <small>{hint}</small>
       </button>
@@ -373,63 +449,50 @@ function Workbench({
         Skip to the page
       </a>
       <header className="top">
-        <button type="button" className="brand" title="All projects" onClick={onHome} style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}>
+        <div className="brand">
           <img src="/mark.svg" alt="" width={28} height={28} />
           <span className="word">
             <b>AI</b>sopach
           </span>
           <span className="product">Forecast</span>
-        </button>
-        <button type="button" className="link" onClick={onHome} title="See every project">
-          All projects
-        </button>
-        <label className="projectpick" title="The project open now. Each project has its own fields, leases, wells, prices and reports.">
-          <span className="sr">Project</span>
-          <select
-            value={projectId}
-            onChange={(e) => (e.target.value === "+" ? onHome() : setProjects(openProject(localStorage, e.target.value)))}
-          >
-            {projects.list.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-            <option value="+">New project…</option>
-          </select>
-        </label>
-        <span className="where" aria-hidden="true">
-          {LABEL[tab]}
-        </span>
+        </div>
+        <nav className="crumbs" aria-label="Where you are">
+          <button type="button" className="link" onClick={onHome} title="Every project: what each is worth, settings side by side">
+            Portfolio
+          </button>
+          <span className="sep" aria-hidden="true">
+            ›
+          </span>
+          <label className="projectpick" title="The project open now. Each project has its own fields, leases, wells, prices and reports.">
+            <span className="sr">Project</span>
+            <select value={projectId} onChange={(e) => (e.target.value === "+" ? onNew() : setProjects(openProject(localStorage, e.target.value)))}>
+              {projects.list.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+              <option value="+">Build a new project…</option>
+            </select>
+          </label>
+          <span className="sep" aria-hidden="true">
+            ›
+          </span>
+          <b className="where">{LABEL[tab]}</b>
+        </nav>
         <button type="button" className="findbtn" onClick={() => setFinding(true)} title="Find a well, a screen or an action (Ctrl+K)">
           <span aria-hidden="true">⌕</span>
           <span className="findtext">Find a well, screen or action</span>
           <kbd>Ctrl K</kbd>
         </button>
         <div className="topright">
-          <span className="modelabel" title="Which rules this project's reserves are reported under (each project has its own)">
-            Reporting standard
-          </span>
-          <fieldset className="mode" aria-label="Reporting standard">
-            {(["sec", "prms", "ni51"] as const).map((m) => {
-              const on = (book.settings.ni51 ? "ni51" : book.settings.mode) === m;
-              return (
-                <label
-                  key={m}
-                  className={on ? "on" : ""}
-                  title={
-                    m === "sec"
-                      ? "SEC: US public-company rules. Reserves only; resources are not reported."
-                      : m === "prms"
-                        ? "SPE-PRMS: the industry standard. Reserves, contingent and prospective resources."
-                        : "NI 51-101: Canadian securities rules. COGEH reserves categories, Form 51-101F1 tables."
-                  }
-                >
-                  <input type="radio" name="mode" checked={on} onChange={() => setStandard(m)} />
-                  {m === "sec" ? "SEC" : m === "prms" ? "SPE-PRMS" : "NI 51-101"}
-                </label>
-              );
-            })}
-          </fieldset>
+          <button
+            type="button"
+            className="setchip"
+            title="This project's reporting standard, currency and effective date. Change them in Project settings."
+            onClick={() => go("settings")}
+          >
+            {book.settings.ni51 ? "NI 51-101" : book.settings.mode === "sec" ? "SEC" : "SPE-PRMS"} · {book.settings.display.currency} · {book.settings.asOf}
+          </button>
           <button
             type="button"
             className="lookbtn"
@@ -475,13 +538,59 @@ function Workbench({
             onGo={(k) => go(k as Tab)}
             setBook={setBook}
             issues={issues}
-            onStep={(t) => go(t.tab as Tab, t.sub)}
+            onStep={(t) => go((t.tab === "cases" ? "assets" : t.tab) as Tab, t.sub)}
+            fields={fieldFigures}
+            onField={(id) => go("assets", id ? `field:${id}` : "field:")}
           />
         )}
+        {tab === "import" && (book.fields?.length || book.leases?.length) ? (
+          <div className="intobar row">
+            <label className="field inline">
+              <span>Put the new wells in</span>
+              <select
+                value={importInto ? ("leaseId" in importInto ? `l:${importInto.leaseId}` : `f:${importInto.fieldId ?? ""}`) : ""}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setImportInto(!v ? null : v.startsWith("l:") ? { leaseId: v.slice(2) } : { fieldId: v.slice(2) });
+                }}
+              >
+                <option value="">The field and lease named in the files</option>
+                {[...(book.fields ?? [])].sort((a, b) => a.name.localeCompare(b.name)).flatMap((f) => [
+                  <option key={f.id} value={`f:${f.id}`}>
+                    {f.name}
+                  </option>,
+                  ...(book.leases ?? [])
+                    .filter((l) => l.fieldId === f.id)
+                    .map((l) => (
+                      <option key={l.id} value={`l:${l.id}`}>
+                        {f.name} › {l.name}
+                      </option>
+                    )),
+                ])}
+                {(book.leases ?? [])
+                  .filter((l) => !l.fieldId)
+                  .map((l) => (
+                    <option key={l.id} value={`l:${l.id}`}>
+                      {l.name} (lease, no field)
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <span className="muted small">Wells already in the project keep their place; only new wells go here.</span>
+          </div>
+        ) : null}
         {tab === "import" && (
           <Import
             book={book}
-            setBook={setBook}
+            setBook={(next) =>
+              setBook((b) => {
+                if (!importInto) return next;
+                // New wells from this import go to the field or lease picked above.
+                const before = new Set(b.cases.map((c) => c.id));
+                const added = next.cases.filter((c) => !before.has(c.id)).map((c) => c.id);
+                return added.length ? moveWells(next, added, importInto) : next;
+              })
+            }
             onDemo={() => {
               loadDemo();
               setTab("dashboard");
@@ -498,19 +607,31 @@ function Workbench({
           />
         )}
         {tab === "cases" && (
-          <Cases book={book} setBook={setBook} runs={ev.runs} open={open} setOpen={setOpen} />
+          <Cases key={together?.join(",") ?? "all"} book={book} setBook={setBook} runs={ev.runs} open={open} setOpen={setOpen} startPicked={together} />
         )}
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
-        {tab === "projects" && (
-          <ProjectsScreen
-            key={sub ?? "projects"}
+        {tab === "assets" && (
+          <AssetsScreen
+            key={sub ?? "assets"}
             book={book}
             setBook={setBook}
             runs={ev.runs}
+            issues={issues}
             projects={projects}
-            onOpen={openCase}
-            onHome={onHome}
+            projectName={projectName}
             focus={sub}
+            onOpenWell={openCase}
+            onOpenProject={(id) => setProjects(openProject(localStorage, id))}
+            onEditTogether={(ids) => {
+              setOpen(null);
+              setTab("cases");
+              setTogether(ids);
+              window.scrollTo(0, 0);
+            }}
+            onImportInto={(to) => {
+              setImportInto(to);
+              go("import");
+            }}
           />
         )}
         {tab === "groups" && <GroupsScreen book={book} runs={ev.runs} onOpen={openCase} />}

@@ -2,6 +2,7 @@
 // leases, wells, prices and reports. Each project's book is stored on its own; a short list of the projects
 // says which one is open. A book from before projects becomes the first project, unchanged.
 import { type Book, emptyBook } from "./workbench.ts";
+import type { ProjectSummary } from "./portfolio.ts";
 
 /** The settings that make a project what it is, in words: its reporting standard, currency and units. */
 export function settingsSummary(book: Book): Pick<ProjectInfo, "standard" | "currency" | "units"> {
@@ -38,6 +39,8 @@ export interface ProjectInfo {
   standard?: string;
   currency?: string;
   units?: string;
+  /** What it is worth and holds, saved whenever it is open (portfolio.ts). */
+  summary?: ProjectSummary;
 }
 export interface ProjectIndex {
   active: string;

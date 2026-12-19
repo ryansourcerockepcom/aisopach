@@ -76,3 +76,23 @@ test("the change history names fields and leases added", () => {
   const b = addField(a, "West");
   assert.ok(diffBooks(a, b).some((d) => d.what === "Field added" && d.to === "West"));
 });
+
+test("moving wells into a field takes them off a lease in another field", async () => {
+  const { moveWells } = await import("./org.ts");
+  const { demoBook, withDefaults } = await import("./workbench.ts");
+  let b = withDefaults(demoBook("2026-11"));
+  b = addField(b, "A");
+  b = addField(b, "B");
+  const A = b.fields!.find((f) => f.name === "A")!.id;
+  const B = b.fields!.find((f) => f.name === "B")!.id;
+  const lease = b.leases![0]!;
+  b = editLease(b, lease.id, { fieldId: A });
+  const w = b.cases.find((c) => c.leaseId === lease.id)!;
+  assert.equal(w.fieldId, A);
+  b = moveWells(b, [w.id], { fieldId: B });
+  const moved = b.cases.find((c) => c.id === w.id)!;
+  assert.equal(moved.fieldId, B);
+  assert.equal(moved.leaseId, null);
+  b = moveWells(b, [w.id], { leaseId: lease.id });
+  assert.equal(b.cases.find((c) => c.id === w.id)!.fieldId, A, "onto a lease, into its field");
+});

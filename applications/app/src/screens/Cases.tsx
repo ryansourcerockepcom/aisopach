@@ -13,11 +13,13 @@ type Props = {
   runs: Map<string, CaseRun>;
   open: string | null;
   setOpen: (id: string | null) => void;
+  /** Wells already ticked on arrival (from the tree's "Edit together"). */
+  startPicked?: string[];
 };
 
-export function Cases({ book, setBook, runs, open, setOpen }: Props) {
+export function Cases({ book, setBook, runs, open, setOpen, startPicked }: Props) {
   const [filter, setFilter] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(startPicked ?? []));
   const c = book.cases.find((x) => x.id === open);
   // Wells the engine could not run come first, so nothing that needs attention hides at the bottom.
   const shown = book.cases
