@@ -226,6 +226,77 @@ impl Store for Dynamo {
         // The caller is a user even before sign-up has written their row.
         Ok(u32::try_from(out.count).unwrap_or(0).max(1))
     }
+
+    async fn put_request(&self, r: &crate::feedback::Request) -> Result<(), String> {
+        let json = serde_json::to_string(r).map_err(|e| e.to_string())?;
+        self.client
+            .put_item()
+            .table_name(&self.table)
+            .item("TenantId", s(crate::feedback::PARTITION))
+            .item("Key", s(&format!("REQ#{}", r.id)))
+            .item("Data", s(&json))
+            .send()
+            .await
+            .map_err(|e| format!("put request: {e}"))?;
+        Ok(())
+    }
+
+    async fn request(&self, id: &str) -> Result<Option<crate::feedback::Request>, String> {
+        let out = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .key("TenantId", s(crate::feedback::PARTITION))
+            .key("Key", s(&format!("REQ#{id}")))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(|e| format!("get request: {e}"))?;
+        match out
+            .item
+            .as_ref()
+            .and_then(|i| i.get("Data"))
+            .and_then(|d| d.as_s().ok())
+        {
+            Some(json) => serde_json::from_str(json)
+                .map(Some)
+                .map_err(|e| format!("request json: {e}")),
+            None => Ok(None),
+        }
+    }
+
+    async fn requests(&self) -> Result<Vec<crate::feedback::Request>, String> {
+        let mut all = Vec::new();
+        let mut start = None;
+        loop {
+            let out = self
+                .client
+                .query()
+                .table_name(&self.table)
+                .key_condition_expression("TenantId = :t AND begins_with(#k, :p)")
+                .expression_attribute_names("#k", "Key")
+                .expression_attribute_values(":t", s(crate::feedback::PARTITION))
+                .expression_attribute_values(":p", s("REQ#"))
+                .set_exclusive_start_key(start)
+                .send()
+                .await
+                .map_err(|e| format!("query requests: {e}"))?;
+            for item in out.items() {
+                if let Some(json) = item.get("Data").and_then(|d| d.as_s().ok()) {
+                    // One unreadable record is skipped rather than hiding all the others.
+                    match serde_json::from_str(json) {
+                        Ok(r) => all.push(r),
+                        Err(e) => eprintln!("request json skipped: {e}"),
+                    }
+                }
+            }
+            start = out.last_evaluated_key;
+            if start.is_none() {
+                break;
+            }
+        }
+        Ok(all)
+    }
 }
 
 // ---------- S3 ----------
