@@ -956,6 +956,9 @@ const flattened = (c: ExportCase) =>
 const ARIES_MONTHLY_CAP = 600;
 const ariesDe = (s: StreamFit, rate: number) =>
   n(effectiveAnnualDecline({ ...s, qi: rate }, 0) * 100, 2);
+/** The decline over the next year from the forecast start, not from first production: the line starts at today's rate. */
+const ariesDeNow = (s: StreamFit, t: number) =>
+  n(effectiveAnnualDecline(s, t + 0.5) * 100, 2);
 function ariesLines(
   kw: "OIL" | "GAS",
   s: StreamModel,
@@ -998,8 +1001,8 @@ function ariesLines(
   if (rate <= 0) return [];
   return [
     s.b === 0
-      ? `${kw} ${n(rate, 3)} X ${unit} TO LIFE EXP ${ariesDe(s, rate)}`
-      : `${kw} ${n(rate, 3)} X ${unit} TO LIFE B/${n(s.b, 2)} ${ariesDe(s, rate)} EXP ${n((s.dmin ?? 0.06) * 100, 2)}`,
+      ? `${kw} ${n(rate, 3)} X ${unit} TO LIFE EXP ${ariesDeNow(s, t)}`
+      : `${kw} ${n(rate, 3)} X ${unit} TO LIFE B/${n(s.b, 2)} ${ariesDeNow(s, t)} EXP ${n((s.dmin ?? 0.06) * 100, 2)}`,
   ];
 }
 export function ariesExport(

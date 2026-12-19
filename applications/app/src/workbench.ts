@@ -7,6 +7,7 @@ import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
 import { addsOf, type WellProject } from "./wellprojects.ts";
 import type { DrillSchedule } from "./schedule.ts";
 import type { Lookup } from "./massedit.ts";
+import { fromVendor } from "./vendors.ts";
 import {
   type CaseClassMeta,
   type Dashboard,
@@ -625,8 +626,10 @@ export function importText(
   book: Book,
   confirmed?: ConfirmedMapping,
 ): { book: Book; result: ImportResult } {
-  const a = analyzeText(text, IMPORT_LIMITS, confirmed ? () => confirmed : undefined);
-  const base = { file, added: 0, merged: 0, wells: 0, months: 0, vendor: a.vendor };
+  // A vendor's or regulator's download is put into plain columns first (vendors.ts).
+  const v = confirmed ? null : fromVendor(text);
+  const a = analyzeText(v?.text ?? text, IMPORT_LIMITS, confirmed ? () => confirmed : undefined);
+  const base = { file, added: 0, merged: 0, wells: 0, months: 0, vendor: v?.vendor ?? a.vendor };
   if (a.status === "failed")
     return { book, result: { ...base, status: "failed", message: a.reason ?? "The file could not be read." } };
   if (!a.extracted)

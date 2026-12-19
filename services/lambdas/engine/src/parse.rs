@@ -1314,6 +1314,10 @@ fn aries_de(p: &ArpsParams, rate: f64) -> String {
     let at = ArpsParams { qi: rate, ..*p };
     sn(effective_annual_decline(&at, 0.0) * 100.0, 2)
 }
+/// The decline over the next year from the forecast start, not from first production: the line starts at today's rate.
+fn aries_de_now(p: &ArpsParams, tf: f64) -> String {
+    sn(effective_annual_decline(p, tf) * 100.0, 2)
+}
 fn aries_lines(kw: &str, s: &StreamModel, t: i32, unit: &str) -> Vec<String> {
     let tf = f64::from(t) + 0.5;
     // Ruling 67, defect 28: segments leave as sequential forecast lines, never as their last Arps.
@@ -1394,14 +1398,14 @@ fn aries_lines(kw: &str, s: &StreamModel, t: i32, unit: &str) -> Vec<String> {
         format!(
             "{kw} {} X {unit} TO LIFE EXP {}",
             sn(rate, 3),
-            aries_de(&p, rate)
+            aries_de_now(&p, tf)
         )
     } else {
         format!(
             "{kw} {} X {unit} TO LIFE B/{} {} EXP {}",
             sn(rate, 3),
             sn(p.b, 2),
-            aries_de(&p, rate),
+            aries_de_now(&p, tf),
             sn(p.dmin * 100.0, 2)
         )
     }]

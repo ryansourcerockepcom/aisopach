@@ -1,4 +1,6 @@
 import { type DragEvent, useState } from "react";
+import { readSource, type Source } from "../ariesimport.ts";
+import { ProjectImport } from "./ProjectImport.tsx";
 import { FIELD_LABEL, type Field, parseCsv } from "../engine/parse.ts";
 import type { ExtractProposal, MapProposal } from "../live/api.ts";
 import {
@@ -46,6 +48,8 @@ export function Import({
   server?: Server;
 }) {
   const [results, setResults] = useState<Row[]>([]);
+  // ARIES tables and case tables wait here to be read in together (an ARIES project is several files).
+  const [staged, setStaged] = useState<Source[]>([]);
   const [over, setOver] = useState(false);
   const patch = (id: number, p: Partial<Row>) => setResults((rs) => rs.map((r) => (r.id === id ? { ...r, ...p } : r)));
 
@@ -58,6 +62,11 @@ export function Import({
       const base = { file: f.name, added: 0, merged: 0, wells: 0, months: 0, vendor: null };
       if (route === "text") {
         const text = await f.text();
+        const src = readSource(f.name, text);
+        if (src) {
+          setStaged((xs) => [...xs.filter((x) => x.file !== f.name), src]);
+          continue;
+        }
         const r = importText(f.name, text, next);
         next = r.book;
         const ask: Ask | undefined =
@@ -147,9 +156,11 @@ export function Import({
         <input type="file" multiple onChange={(e) => e.target.files && void take(e.target.files)} />
         <span className="big">Drop files here or click to choose</span>
         <span className="muted">
-          CSV and TSV production, ARIES and PHDWin flat exports, Excel, Word, PDF, PHZ, MDB and ACCDB, ZIP bundles
+          CSV and TSV production; ARIES economic lines with properties and production (AC_ECONOMIC, AC_PROPERTY, AC_PRODUCT); PHDWin
+          case tables; Enverus, S&amp;P Global (IHS), Texas RRC and North Dakota downloads; Excel, Word, PDF, PHZ, MDB and ACCDB, ZIP bundles
         </span>
       </label>
+      <ProjectImport book={book} setBook={setBook} sources={staged} clear={() => setStaged([])} />
       {!book.cases.length && (
         <p className="row">
           <button type="button" onClick={onDemo}>
