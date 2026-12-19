@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addMonths } from "./engine/engine.ts";
-import { BULK_FIELDS, bulkEdit, copyWell, newWell } from "./wells.ts";
+import { BULK_FIELDS, BULK_GROUPS, bulkEdit, bulkEditMany, copyWell, newWell, sharedValue } from "./wells.ts";
 import { demoBook, runOne, type WellCase } from "./workbench.ts";
 
 const book = demoBook("2026-11");
@@ -91,6 +91,27 @@ test("bulk edit sets one input across the chosen wells only", () => {
   const o = bulkEdit(book, ids, "oil_diff", -5);
   assert.equal(o.cases[0]?.econ?.market?.oil_diff, -5);
   assert.ok(BULK_FIELDS.every((f) => f.label));
+});
+
+test("bulk edit sets many inputs across the chosen wells in one step", () => {
+  const ids = ["demo-1", "demo-2"];
+  const b = bulkEditMany(book, ids, { category: "PDNP", wi: 0.5, nri: 0.4, leaseEnd: "2030-06", oil_diff: -3, nonsense: 1 });
+  for (const id of ids) {
+    const c = b.cases.find((x) => x.id === id);
+    assert.equal(c?.category, "PDNP");
+    assert.equal(c?.wi, 0.5);
+    assert.equal(c?.nri, 0.4);
+    assert.equal(c?.leaseEnd, "2030-06");
+    assert.equal(c?.econ?.market?.oil_diff, -3);
+  }
+  const other = book.cases.find((x) => x.id === "demo-3");
+  assert.deepEqual(b.cases.find((x) => x.id === "demo-3"), other);
+  assert.equal(bulkEditMany(book, ids, {}), book);
+  // Every field sits in a group the panel shows, and the panel can say what the wells hold now.
+  assert.ok(BULK_FIELDS.every((f) => BULK_GROUPS.includes(f.group)));
+  const picked = b.cases.filter((x) => ids.includes(x.id));
+  assert.deepEqual(sharedValue(picked, "wi"), { value: 0.5 });
+  assert.equal(sharedValue([...picked, ...b.cases.filter((x) => x.id === "demo-3")], "category") === "mixed" || other?.category === "PDNP", true);
 });
 
 test("a well added by hand and a copy both run", () => {
