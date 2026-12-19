@@ -43,8 +43,23 @@ pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String
     let prefix = env("AIS_SSM_PREFIX")?;
     let cfg: Config = serde_json::from_str(&get(format!("{prefix}/config")).await?)
         .map_err(|e| format!("config: {e}"))?;
-    let key = get(format!("{prefix}/stripe/secret-key")).await?;
-    let hook = get(format!("{prefix}/stripe/webhook-secret")).await?;
+    // Stripe is optional until Ryan puts the keys: without them the API still serves licences, credits and teams,
+    // and only the Stripe calls (checkout, promo codes, the webhook) refuse. Any other SSM error still stops it.
+    let optional = |name: String| {
+        let ssm = ssm.clone();
+        async move {
+            match ssm.get_parameter().name(&name).with_decryption(true).send().await {
+                Ok(out) => Ok(out.parameter.and_then(|p| p.value).unwrap_or_default()),
+                Err(e) if e.as_service_error().is_some_and(|se| se.is_parameter_not_found()) => {
+                    eprintln!("ssm {name} is not set: Stripe calls will refuse until it is");
+                    Ok(String::new())
+                }
+                Err(e) => Err(format!("ssm {name}: {e}")),
+            }
+        }
+    };
+    let key = optional(format!("{prefix}/stripe/secret-key")).await?;
+    let hook = optional(format!("{prefix}/stripe/webhook-secret")).await?;
     Ok((cfg, key, hook))
 }
 
@@ -556,6 +571,9 @@ impl Stripe {
         path: &str,
         form: &[(String, String)],
     ) -> Result<serde_json::Value, String> {
+        if self.secret_key.is_empty() {
+            return Err("Stripe is not set up yet (no /ais/stripe/secret-key)".into());
+        }
         let base = format!("https://api.stripe.com/v1/{path}");
         let url = if method == reqwest::Method::GET {
             reqwest::Url::parse_with_params(&base, form).map_err(|e| format!("stripe url: {e}"))?
