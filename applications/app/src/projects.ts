@@ -1,7 +1,29 @@
 // Projects, as in PHDWin: separate books (an acquisition, a year-end, a client) that each hold their own fields,
 // leases, wells, prices and reports. Each project's book is stored on its own; a short list of the projects
 // says which one is open. A book from before projects becomes the first project, unchanged.
-import type { Book } from "./workbench.ts";
+import { type Book, emptyBook } from "./workbench.ts";
+
+/** The settings that make a project what it is, in words: its reporting standard, currency and units. */
+export function settingsSummary(book: Book): Pick<ProjectInfo, "standard" | "currency" | "units"> {
+  const s = book.settings;
+  return {
+    standard: s?.ni51 ? "NI 51-101" : s?.mode === "sec" ? "SEC" : "SPE-PRMS",
+    currency: s?.display?.currency ?? "USD",
+    units: s?.display?.units === "metric" ? "Metric" : "Field (bbl, mcf)",
+  };
+}
+
+/**
+ * A new project with no wells that starts from another's settings: reporting standard, effective date, prices and
+ * price decks, differentials and areas, currency and units, Canadian settings, bank terms and report branding.
+ * Its sections start unchecked: the new project gets checked on its own.
+ */
+export function withSettingsOf(book: Book): Book {
+  const fresh = emptyBook(book.settings.asOf);
+  return JSON.parse(
+    JSON.stringify({ ...fresh, settings: { ...book.settings, checked: {} }, bank: book.bank, brand: book.brand, reports: book.reports, job: book.job }),
+  ) as Book;
+}
 
 export interface ProjectInfo {
   id: string;
@@ -12,6 +34,10 @@ export interface ProjectInfo {
   /** How many wells it held when last saved, for the list. */
   wells: number;
   notes?: string;
+  /** The project's own reporting standard, currency and units when last saved, for the list. */
+  standard?: string;
+  currency?: string;
+  units?: string;
 }
 export interface ProjectIndex {
   active: string;
@@ -78,7 +104,7 @@ export function writeBook(kv: KV, id: string, book: Book): void {
   const ix = loadIndex(kv);
   saveIndex(kv, {
     ...ix,
-    list: ix.list.map((p) => (p.id === id ? { ...p, updated: now(), wells: book.cases.length } : p)),
+    list: ix.list.map((p) => (p.id === id ? { ...p, updated: now(), wells: book.cases.length, ...settingsSummary(book) } : p)),
   });
 }
 
@@ -96,7 +122,10 @@ export function createProject(kv: KV, name: string, book?: Book): ProjectIndex {
   if (book) kv.setItem(bookKey(id), JSON.stringify(book));
   const next: ProjectIndex = {
     active: id,
-    list: [...ix.list, { id, name: cleanName(ix, name), created: now(), updated: now(), wells: book?.cases.length ?? 0 }],
+    list: [
+      ...ix.list,
+      { id, name: cleanName(ix, name), created: now(), updated: now(), wells: book?.cases.length ?? 0, ...(book ? settingsSummary(book) : {}) },
+    ],
   };
   saveIndex(kv, next);
   return next;

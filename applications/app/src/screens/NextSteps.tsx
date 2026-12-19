@@ -1,6 +1,5 @@
 // Home's guide to the job in hand: pick the job, see its steps in order with what is done, and go straight
 // to the next one with a single button.
-import { useState } from "react";
 import type { Issue } from "../checks.ts";
 import type { Book } from "../workbench.ts";
 import { type Job, JOBS, nextStep, steps, type Target, tick } from "../workflow.ts";
@@ -18,10 +17,13 @@ export function NextSteps({
   issues: Issue[];
   onGo: (t: Target) => void;
 }) {
-  const [job, setJobState] = useState<Job>(() => (localStorage.getItem(JOB_KEY) as Job | null) ?? "yearend");
+  // Each project keeps its own job; a project from before that takes the last job picked in this browser.
+  const known = (j: string | null | undefined): j is Job => !!j && JOBS.some(([k]) => k === j);
+  const fallback = localStorage.getItem(JOB_KEY);
+  const job: Job = known(book.job) ? book.job : known(fallback) ? fallback : "yearend";
   const setJob = (j: Job) => {
     localStorage.setItem(JOB_KEY, j);
-    setJobState(j);
+    setBook((b) => ({ ...b, job: j }));
   };
   const list = steps(job, book, issues);
   const next = nextStep(list);

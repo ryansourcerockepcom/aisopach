@@ -31,7 +31,7 @@ import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
 import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
-import { loadIndex, openProject, type ProjectIndex, readBook, writeBook } from "./projects.ts";
+import { loadIndex, openProject, type ProjectIndex, readBook, renameProject, writeBook } from "./projects.ts";
 import { ProjectsScreen } from "./screens/Projects.tsx";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -107,7 +107,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
 const FOOT_NAV: [Tab, string, string][] = [
   ["history", "History", "Every change to the book: who, what, from and to, and when"],
   ["glossary", "Words explained", "Plain meanings of every industry term used here"],
-  ["settings", "Settings", "Effective date, prices, costs, units and currency"],
+  ["settings", "Project settings", "This project's standard, jurisdiction, effective date, prices, units and currency"],
   ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
 ];
 const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV].map(([k, l]) => [k, l])) as Record<
@@ -360,7 +360,7 @@ function Workbench({
           <kbd>Ctrl K</kbd>
         </button>
         <div className="topright">
-          <span className="modelabel" title="Which rules the reserves are reported under">
+          <span className="modelabel" title="Which rules this project's reserves are reported under (each project has its own)">
             Reporting standard
           </span>
           <fieldset className="mode" aria-label="Reporting standard">
@@ -480,7 +480,15 @@ function Workbench({
         {tab === "history" && <HistoryScreen book={book} who={who} setWho={setWho} onOpen={openCase} />}
         {tab === "checks" && <ChecksScreen book={book} setBook={setBook} issues={issues} onOpen={openCase} />}
         {tab === "decks" && <DecksScreen book={book} setBook={setBook} />}
-        {tab === "settings" && <SettingsScreen book={book} setBook={setBook} />}
+        {tab === "settings" && (
+          <SettingsScreen
+            book={book}
+            setBook={setBook}
+            projectName={projectName}
+            onRename={(n) => setProjects(renameProject(localStorage, projectId, n))}
+            personal={{ who, setWho, large, setLarge, look, setLook }}
+          />
+        )}
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
       </main>
       <footer className="foot">

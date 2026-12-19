@@ -77,6 +77,8 @@ const SETTING_LABEL: Record<string, string> = {
   hh: "gas price (Henry Hub, $/MMBtu)",
   secPrices: "SEC average prices",
   costEscPct: "cost escalation",
+  jurisdiction: "jurisdiction",
+  checked: "settings checked",
 };
 
 /** What changed between two versions of the book. */

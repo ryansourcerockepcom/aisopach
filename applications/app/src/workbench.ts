@@ -184,6 +184,10 @@ export interface Settings {
   deckId?: string | null;
   /** Differentials and fees by area (basin, state, county, formation, operator), applied to the wells there. */
   areas?: MarketArea[];
+  /** Where the project is: new wells start in this country and state or province. */
+  jurisdiction?: { country?: string; state?: string };
+  /** Settings sections someone has checked for this project: when, by whom, and what they held then. */
+  checked?: Record<string, { at: string; by: string; sig: string }>;
 }
 
 /** Market terms for the wells in an area; a well picks its area, or the first area that matches it. */
@@ -270,6 +274,8 @@ export interface Book {
   audit?: AuditEntry[];
   /** Workflow steps the person ticked, by job, step and effective date (workflow.ts). */
   progress?: Record<string, boolean>;
+  /** The job this project is for (workflow.ts), so Home's guide opens on it. */
+  job?: string;
 }
 
 export const DEFAULT_MARKET: Market = {

@@ -41,3 +41,33 @@ test("projects keep their own books; open, rename, delete", () => {
   for (const p of ix.list.slice(1)) ix = deleteProject(kv, p.id);
   assert.equal(deleteProject(kv, ix.active).list.length, 1, "the last project stays");
 });
+
+test("each project keeps its own settings; a new one can start from another's", async () => {
+  const { withSettingsOf, settingsSummary } = await import("./projects.ts");
+  const { sectionState } = await import("./settings.ts");
+  const kv = store();
+  const a = loadIndex(kv).active;
+  const src = demoBook("2026-11");
+  src.settings = { ...src.settings, mode: "prms", ni51: true, display: { units: "metric", currency: "CAD", perUsd: 1.37 }, jurisdiction: { country: "Canada", state: "AB" } };
+  writeBook(kv, a, src);
+  const copy = withSettingsOf(src);
+  assert.equal(copy.cases.length, 0);
+  assert.equal(copy.settings.display.currency, "CAD");
+  assert.deepEqual(copy.settings.checked, {}, "a new project is checked on its own");
+  const ix = createProject(kv, "Alberta deal", copy);
+  assert.deepEqual(settingsSummary(readBook(kv, ix.active)!), { standard: "NI 51-101", currency: "CAD", units: "Metric" });
+  // Changing the new project's settings leaves the first one alone.
+  const b = readBook(kv, ix.active)!;
+  b.settings.display = { units: "field", currency: "USD", perUsd: 1 };
+  b.settings.mode = "sec";
+  b.settings.ni51 = false;
+  writeBook(kv, ix.active, b);
+  assert.equal(readBook(kv, a)!.settings.display.currency, "CAD");
+  assert.equal(loadIndex(kv).list.find((p) => p.id === ix.active)!.standard, "SEC");
+  // A checked section shows when it changed afterwards.
+  const { sigOf } = await import("./settings.ts");
+  const checked = { ...b, settings: { ...b.settings, checked: { units: { at: "2026-12-19", by: "Me", sig: sigOf("units", b) } } } };
+  assert.equal(sectionState(checked, "units"), "checked");
+  assert.equal(sectionState({ ...checked, settings: { ...checked.settings, display: { ...checked.settings.display, units: "metric" } } }, "units"), "changed");
+  assert.equal(sectionState(checked, "market"), "open");
+});
