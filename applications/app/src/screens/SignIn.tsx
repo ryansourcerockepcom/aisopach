@@ -206,7 +206,11 @@ export function SignIn({
                 onChange={(e) => setTerms(e.target.checked)}
                 required
               />
-              I accept the terms of use
+              <span>
+                I accept the{" "}
+                <a href="/terms.html" target="_blank" rel="noopener">terms of use</a> and have read the{" "}
+                <a href="/privacy.html" target="_blank" rel="noopener">privacy policy</a>
+              </span>
             </label>
             <div className="row">
               <button
