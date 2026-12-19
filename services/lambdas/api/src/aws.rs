@@ -23,7 +23,8 @@ pub async fn load_config(sdk: &aws_config::SdkConfig) -> Result<Config, String> 
         .map_err(|e| format!("config: {e}"))
 }
 
-/// Reads `/<prefix>/config` (JSON, a `Config`) and the two Stripe secrets (SecureString).
+/// Reads `/<prefix>/config` (JSON, a `Config`) and the two Stripe secrets (SecureString). A missing Stripe secret
+/// comes back empty rather than stopping the API from starting.
 pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String), String> {
     let ssm = aws_sdk_ssm::Client::new(sdk);
     let get = |name: String| {
@@ -43,8 +44,22 @@ pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String
     let prefix = env("AIS_SSM_PREFIX")?;
     let cfg: Config = serde_json::from_str(&get(format!("{prefix}/config")).await?)
         .map_err(|e| format!("config: {e}"))?;
-    let key = get(format!("{prefix}/stripe/secret-key")).await?;
-    let hook = get(format!("{prefix}/stripe/webhook-secret")).await?;
+    // The Stripe secrets are optional: until Ryan puts them, the API still starts and payments stay off
+    // (`Payments::ready`), so the account page, intake and the admin panel work without them.
+    let optional = |name: String| {
+        let got = get(name.clone());
+        async move {
+            match got.await {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!("ais-api: payments off, {name} not readable: {e}");
+                    String::new()
+                }
+            }
+        }
+    };
+    let key = optional(format!("{prefix}/stripe/secret-key")).await;
+    let hook = optional(format!("{prefix}/stripe/webhook-secret")).await;
     Ok((cfg, key, hook))
 }
 
@@ -598,6 +613,9 @@ impl Payments for Stripe {
             .ok_or_else(|| "stripe gave no url".to_string())
     }
 
+    fn ready(&self) -> bool {
+        !self.secret_key.trim().is_empty() && !self.webhook_secret.trim().is_empty()
+    }
     fn webhook_secret(&self) -> &str {
         &self.webhook_secret
     }

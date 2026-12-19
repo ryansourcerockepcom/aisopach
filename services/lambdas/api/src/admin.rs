@@ -66,6 +66,16 @@ pub async fn route<S: Store + Sync, P: Payments + Sync>(
     match (req.method.as_str(), path) {
         ("GET", "/v1/admin/plans") => get_plans(cfg, store).await,
         ("POST", "/v1/admin/plans") => set_plans(store, req).await,
+        // Before Stripe is set up there are no codes or subscribers to show, and none can be made.
+        ("GET", "/v1/admin/promos") if !pay.ready() => {
+            resp(200, json!({ "promos": [], "paymentsOff": true }))
+        }
+        ("GET", "/v1/admin/subscribers") if !pay.ready() => {
+            resp(200, json!({ "subscribers": [], "paymentsOff": true }))
+        }
+        ("POST", p) if p.starts_with("/v1/admin/promos") && !pay.ready() => {
+            crate::routes::payments_off()
+        }
         ("GET", "/v1/admin/promos") => match pay.promos().await {
             Ok(p) => resp(200, json!({ "promos": p })),
             Err(e) => internal(e),

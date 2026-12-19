@@ -117,6 +117,8 @@ impl Objects for Bucket {
 #[derive(Default)]
 struct Pay {
     made: Mutex<Vec<crate::PromoSpec>>,
+    /// Stripe secrets not put yet.
+    off: bool,
 }
 fn promo_from(s: &crate::PromoSpec, n: usize) -> crate::Promo {
     crate::Promo {
@@ -142,6 +144,9 @@ impl Payments for Pay {
             item.plan_id,
             item.stripe_product.as_deref().unwrap_or("-"),
         ))
+    }
+    fn ready(&self) -> bool {
+        !self.off
     }
     fn webhook_secret(&self) -> &str {
         "whsec_test"
@@ -1226,4 +1231,98 @@ async fn free_months_renew_on_zero_invoices_and_end_when_stripe_ends_the_subscri
     later.today = "2027-02-17".into();
     let me = route(&c, &s, &o, &p, &s, &later).await;
     assert_eq!(me.body["entitled"], false);
+}
+
+#[tokio::test]
+async fn without_stripe_the_account_page_works_and_payments_are_refused_cleanly() {
+    let (c, s, o) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+    );
+    let p = Pay {
+        off: true,
+        ..Pay::default()
+    };
+    // The admin's account page loads: no licence needed, credit shown.
+    let me = route(&c, &s, &o, &p, &s, &admin_req("GET", "/v1/me", "")).await;
+    assert_eq!(me.status, 200);
+    assert_eq!(me.body["isAdmin"], true);
+    assert_eq!(me.body["entitled"], true);
+    assert_eq!(me.body["creditMicros"], 0);
+    // So does anyone else's.
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.status, 200);
+    // Checkout and the webhook refuse without calling Stripe.
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/billing/checkout",
+            r#"{"product":"licence","seats":1}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["code"].as_str()),
+        (503, Some("payments_off"))
+    );
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &hook(r#"{"id":"evt_1","type":"checkout.session.completed"}"#),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["code"].as_str()),
+        (503, Some("payments_off"))
+    );
+    // The admin panel shows no codes or subscribers yet, and making a code is refused.
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("GET", "/v1/admin/promos", ""),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["paymentsOff"].as_bool()),
+        (200, Some(true))
+    );
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("GET", "/v1/admin/subscribers", ""),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("POST", "/v1/admin/promos", r#"{"code":"FREE3","months":3}"#),
+    )
+    .await;
+    assert_eq!(
+        (r.status, r.body["code"].as_str()),
+        (503, Some("payments_off"))
+    );
+    // Prices can still be read.
+    let r = route(&c, &s, &o, &p, &s, &admin_req("GET", "/v1/admin/plans", "")).await;
+    assert_eq!(r.status, 200);
 }

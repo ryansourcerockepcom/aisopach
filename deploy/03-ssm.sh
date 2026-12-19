@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 3. Configuration in SSM. $SSM_PREFIX/config is the API's Config (JSON): no plan until Ryan settles pricing, so
 # checkout refuses licences until then. The two Stripe secrets are SecureStrings Ryan puts himself; this script only
-# checks they exist and never reads or prints their values. So is the Anthropic API key ais-assist uses (anthropic/api-key).
+# checks they exist and never reads or prints their values. Without the Stripe pair the API still runs with payments
+# off (checkout and the webhook answer payments_off). So is the Anthropic API key ais-assist uses (anthropic/api-key).
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 init "$@"
 
