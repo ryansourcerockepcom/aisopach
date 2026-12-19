@@ -95,6 +95,9 @@ export function newWell(book: Book, name: string, category: ResourceCategory = "
     api: "",
     lease: "",
     operator: "",
+    // A new well starts in the project's jurisdiction.
+    ...(book.settings.jurisdiction?.country ? { country: book.settings.jurisdiction.country } : {}),
+    ...(book.settings.jurisdiction?.state ? { state: book.settings.jurisdiction.state } : {}),
     category: RESOURCE_CATEGORIES.includes(category) ? category : "PUD",
     wi: 1,
     nri: 0.8,

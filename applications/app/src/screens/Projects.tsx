@@ -14,7 +14,7 @@ import {
   type OrgNode,
   orgTree,
 } from "../org.ts";
-import { createProject, deleteProject, openProject, type ProjectIndex, renameProject } from "../projects.ts";
+import { createProject, deleteProject, openProject, type ProjectIndex, readBook, renameProject, settingsSummary, withSettingsOf } from "../projects.ts";
 import type { Book, CaseRun, WellCase } from "../workbench.ts";
 
 type Props = {
@@ -83,6 +83,8 @@ function ProjectList({
   startNew: boolean;
 }) {
   const [name, setName] = useState("");
+  // A new project starts with the open project's settings unless asked for the defaults.
+  const [sameSettings, setSameSettings] = useState(true);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const nameBox = useRef<HTMLInputElement>(null);
@@ -100,6 +102,8 @@ function ProjectList({
           <tr>
             <th>Project</th>
             <th>Wells</th>
+            <th>Standard</th>
+            <th>Currency and units</th>
             <th>Last saved</th>
             <th />
           </tr>
@@ -137,6 +141,15 @@ function ProjectList({
                   {open && <span className="tag added">Open now</span>}
                 </td>
                 <td className="num">{open ? book.cases.length : p.wells}</td>
+                {(() => {
+                  const sum = open ? settingsSummary(book) : p.standard ? p : ((b) => (b ? settingsSummary(b) : p))(readBook(kv, p.id));
+                  return (
+                    <>
+                      <td>{sum.standard ?? "—"}</td>
+                      <td>{sum.currency ? `${sum.currency}, ${sum.units}` : "—"}</td>
+                    </>
+                  );
+                })()}
                 <td>{when(p.updated)}</td>
                 <td>
                   <div className="row">
@@ -181,7 +194,7 @@ function ProjectList({
         className="row"
         onSubmit={(e) => {
           e.preventDefault();
-          setProjects(createProject(kv, name));
+          setProjects(createProject(kv, name, sameSettings ? withSettingsOf(book) : undefined));
         }}
       >
         <label className="field inline">
@@ -191,6 +204,10 @@ function ProjectList({
         <button type="submit" className="primary">
           Start an empty project
         </button>
+        <label className="check" title="Reporting standard, effective date, prices and decks, differentials, currency and units, Canadian and bank terms">
+          <input type="checkbox" checked={sameSettings} onChange={(e) => setSameSettings(e.target.checked)} />
+          with this project's settings
+        </label>
         <button
           type="button"
           title="A copy of the open project: its fields, leases, wells, prices and reports"

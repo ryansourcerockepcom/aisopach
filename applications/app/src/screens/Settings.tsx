@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Market } from "../engine/engine.ts";
 import {
   CURRENCIES,
@@ -9,6 +10,18 @@ import {
   type Units,
 } from "../format.ts";
 import type { Book, Settings } from "../workbench.ts";
+import { JOBS } from "../workflow.ts";
+import { SECTIONS, sectionState, sigOf } from "../settings.ts";
+
+/** Preferences that belong to the person in this browser, not to a project. */
+export interface Personal {
+  who: string;
+  setWho: (v: string) => void;
+  large: boolean;
+  setLarge: (v: boolean) => void;
+  look?: "classic" | "dark";
+  setLook?: (v: "classic" | "dark") => void;
+}
 
 /** Market inputs; a price is entered in the evaluator's currency and units and stored per barrel/mcf in USD. */
 export type MarketGroup = "Oil" | "Gas" | "NGL" | "Water" | "Taxes";
@@ -35,7 +48,19 @@ export const MARKET_BLANK: Partial<Record<keyof Market, number>> = { pop_pct: 1,
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
-export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b: Book) => Book) => void }) {
+export function SettingsScreen({
+  book,
+  setBook,
+  projectName,
+  onRename,
+  personal,
+}: {
+  book: Book;
+  setBook: (f: (b: Book) => Book) => void;
+  projectName: string;
+  onRename: (name: string) => void;
+  personal: Personal;
+}) {
   const s = book.settings;
   const d = s.display;
   const set = (patch: Partial<Settings>) => setBook((b) => ({ ...b, settings: { ...b.settings, ...patch } }));
@@ -46,15 +71,125 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
   const stored = (kind: PriceKind | "pct" | null, v: number) =>
     kind === "pct" ? v / 100 : kind ? priceFromDisplay(kind, v, d) : v;
   const usd = d.currency === "USD";
+  const standard = s.ni51 ? "ni51" : s.mode;
+  const setStandard = (m: "sec" | "prms" | "ni51") => set({ mode: m === "sec" ? "sec" : "prms", ni51: m === "ni51" });
+  const [name, setName] = useState(projectName);
+  const done = SECTIONS.filter(([k]) => sectionState(book, k) === "checked").length;
+  // A tick on each section: checked for this project, by whom and when; it shows when something changed since.
+  const check = (k: string) => {
+    const st = sectionState(book, k);
+    return (
+      <label className="check" title="Tick once you have checked this section for this project">
+        <input
+          type="checkbox"
+          checked={st === "checked"}
+          onChange={(e) =>
+            setBook((b) => {
+              const next = { ...(b.settings.checked ?? {}) };
+              if (e.target.checked) next[k] = { at: new Date().toISOString(), by: personal.who, sig: sigOf(k, b) };
+              else delete next[k];
+              return { ...b, settings: { ...b.settings, checked: next } };
+            })
+          }
+        />
+        {st === "checked"
+          ? `Checked by ${s.checked?.[k]?.by} on ${s.checked?.[k]?.at.slice(0, 10)}`
+          : st === "changed"
+            ? "Changed since it was checked: check again"
+            : "Checked for this project"}
+      </label>
+    );
+  };
   return (
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Settings</p>
-          <h1>Effective date, prices, costs and units</h1>
+          <p className="eyebrow">Project settings</p>
+          <h1>{projectName}</h1>
+          <p className="lede">
+            Everything on this page belongs to this project only: each project has its own standard, jurisdiction,
+            effective date, prices, units, currency and market terms. {done} of {SECTIONS.length} sections checked.
+          </p>
         </div>
       </section>
       <div className="two">
+        <section className="panel">
+          <h2>Project</h2>
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim() && name.trim() !== projectName) onRename(name.trim());
+            }}
+          >
+            <label className="field inline">
+              <span>Project name</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            {name.trim() !== projectName && (
+              <button type="submit" className="primary">
+                Rename
+              </button>
+            )}
+          </form>
+          <p className="field">
+            <span>Reporting standard</span>
+          </p>
+          <fieldset className="seg" aria-label="Reporting standard">
+            {(
+              [
+                ["sec", "SEC"],
+                ["prms", "SPE-PRMS"],
+                ["ni51", "NI 51-101"],
+              ] as const
+            ).map(([k, label]) => (
+              <label key={k} className={standard === k ? "on" : ""}>
+                <input type="radio" name="standard" checked={standard === k} onChange={() => setStandard(k)} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          {standard === "ni51" && d.currency !== "CAD" && (
+            <p className="muted small">
+              Canadian reports are usually in Canadian dollars.{" "}
+              <button type="button" className="link" onClick={() => setDisplay({ currency: "CAD", perUsd: s.canada?.cadPerUsd ?? 1.37 })}>
+                Switch this project to CAD
+              </button>
+            </p>
+          )}
+          <div className="row">
+            <label className="field inline">
+              <span>Country</span>
+              <input
+                value={s.jurisdiction?.country ?? ""}
+                placeholder="e.g. USA, Canada"
+                onChange={(e) => set({ jurisdiction: { ...s.jurisdiction, country: e.target.value } })}
+              />
+            </label>
+            <label className="field inline">
+              <span>State or province</span>
+              <input
+                value={s.jurisdiction?.state ?? ""}
+                placeholder="e.g. TX, AB"
+                maxLength={3}
+                onChange={(e) => set({ jurisdiction: { ...s.jurisdiction, state: e.target.value.toUpperCase() } })}
+              />
+            </label>
+          </div>
+          <label className="field">
+            <span>What this project is for</span>
+            <select value={book.job ?? ""} onChange={(e) => setBook((b) => ({ ...b, job: e.target.value || undefined }))}>
+              <option value="">(not set)</option>
+              {JOBS.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted small">New wells start in this country and state or province. The job sets Home's step-by-step guide.</p>
+          {check("project")}
+        </section>
         <section className="panel">
           <h2>Evaluation</h2>
           <label className="field">
@@ -92,6 +227,19 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
               onChange={(e) => set({ costEscPct: num(e.target.value) / 100 })}
             />
           </label>
+          <label className="field">
+            <span>Price deck this project runs on</span>
+            <select value={s.deckId ?? ""} onChange={(e) => set({ deckId: e.target.value || null })}>
+              <option value="">Flat prices above</option>
+              {(s.priceDecks ?? []).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted small">Build or paste price decks on Prices and differentials.</p>
+          {check("evaluation")}
         </section>
         <section className="panel">
           <h2>Units and currency</h2>
@@ -142,6 +290,7 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
             Changes how numbers are shown and entered. The engine works in barrels, mcf and US dollars underneath, so
             switching back and forth never changes a result.
           </p>
+          {check("units")}
         </section>
         <details className="panel more">
           <summary>
@@ -173,20 +322,39 @@ export function SettingsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
               </fieldset>
             ))}
           </div>
+          {check("market")}
         </details>
         <section className="panel">
-          <h2>This book</h2>
+          <h2>Just for you, in every project</h2>
+          <p className="muted small">These belong to you in this browser, not to the project.</p>
+          <label className="field">
+            <span>Your name, for the change history</span>
+            <input value={personal.who} onChange={(e) => personal.setWho(e.target.value)} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={personal.large} onChange={(e) => personal.setLarge(e.target.checked)} />
+            Larger text
+          </label>
+          {personal.look && personal.setLook && (
+            <label className="check">
+              <input type="checkbox" checked={personal.look === "dark"} onChange={(e) => personal.setLook?.(e.target.checked ? "dark" : "classic")} />
+              Dark look
+            </label>
+          )}
+        </section>
+        <section className="panel">
+          <h2>This project's wells</h2>
           <p className="muted small">
-            Until sign-in is live your book is kept in this browser only. Clearing it cannot be undone.
+            Projects are kept in this browser. Clearing the wells cannot be undone (download a backup from Reports first).
           </p>
           <button
             type="button"
             className="danger"
             onClick={() => {
-              if (window.confirm("Clear every case in this book?")) setBook((b) => ({ ...b, cases: [] }));
+              if (window.confirm(`Clear every well in ${projectName}?`)) setBook((b) => ({ ...b, cases: [] }));
             }}
           >
-            Clear all cases
+            Clear all wells
           </button>
         </section>
       </div>
