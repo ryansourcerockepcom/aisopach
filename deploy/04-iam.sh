@@ -9,10 +9,10 @@ policy=$(cat <<JSON
 {"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents"],
   "Resource":"arn:aws:logs:$REGION:$ACCOUNT_ID:log-group:/aws/lambda/$FUNCTION_API:*"},
- {"Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:PutItem","dynamodb:Query"],
+ {"Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:PutItem","dynamodb:Query","dynamodb:DeleteItem"],
   "Resource":"arn:aws:dynamodb:$REGION:$ACCOUNT_ID:table/$TABLE_ACCOUNTS"},
  {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],
-  "Resource":"arn:aws:s3:::$BUCKET_UPLOADS/tenants/*"},
+  "Resource":["arn:aws:s3:::$BUCKET_UPLOADS/tenants/*","arn:aws:s3:::$BUCKET_UPLOADS/projects/*"]},
  {"Effect":"Allow","Action":["ssm:GetParameter"],
   "Resource":["arn:aws:ssm:$REGION:$ACCOUNT_ID:parameter$SSM_PREFIX/config",
               "arn:aws:ssm:$REGION:$ACCOUNT_ID:parameter$SSM_PREFIX/stripe/*"]},

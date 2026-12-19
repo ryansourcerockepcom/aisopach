@@ -338,6 +338,120 @@ impl Store for Dynamo {
         }
         Ok(all)
     }
+
+    async fn doc(&self, pk: &str, sk: &str) -> Result<Option<(String, u64)>, String> {
+        let out = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .key("TenantId", s(pk))
+            .key("Key", s(sk))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(|e| format!("get doc: {e}"))?;
+        Ok(out.item.as_ref().and_then(Dynamo::doc_of))
+    }
+
+    async fn docs(&self, pk: &str, prefix: &str) -> Result<Vec<(String, String, u64)>, String> {
+        let mut all = Vec::new();
+        let mut start = None;
+        loop {
+            let out = self
+                .client
+                .query()
+                .table_name(&self.table)
+                .key_condition_expression("TenantId = :t AND begins_with(#k, :p)")
+                .expression_attribute_names("#k", "Key")
+                .expression_attribute_values(":t", s(pk))
+                .expression_attribute_values(":p", s(prefix))
+                .consistent_read(true)
+                .set_exclusive_start_key(start)
+                .send()
+                .await
+                .map_err(|e| format!("query docs: {e}"))?;
+            for item in out.items() {
+                let key = item
+                    .get("Key")
+                    .and_then(|k| k.as_s().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some((json, ver)) = Dynamo::doc_of(item) {
+                    all.push((key, json, ver));
+                }
+            }
+            start = out.last_evaluated_key;
+            if start.is_none() {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    async fn put_doc(
+        &self,
+        pk: &str,
+        sk: &str,
+        json: &str,
+        ver: u64,
+        expect: crate::Expect,
+    ) -> Result<bool, String> {
+        let mut put = self
+            .client
+            .put_item()
+            .table_name(&self.table)
+            .item("TenantId", s(pk))
+            .item("Key", s(sk))
+            .item("Data", s(json))
+            .item("Ver", AttributeValue::N(ver.to_string()));
+        match expect {
+            crate::Expect::Any => {}
+            crate::Expect::Absent => {
+                put = put.condition_expression("attribute_not_exists(TenantId)")
+            }
+            crate::Expect::Version(v) => {
+                put = put
+                    .condition_expression("Ver = :v")
+                    .expression_attribute_values(":v", AttributeValue::N(v.to_string()));
+            }
+        }
+        match put.send().await {
+            Ok(_) => Ok(true),
+            Err(e)
+                if e.as_service_error()
+                    .is_some_and(|x| x.is_conditional_check_failed_exception()) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(format!("put doc: {e}")),
+        }
+    }
+
+    async fn delete_doc(&self, pk: &str, sk: &str) -> Result<bool, String> {
+        let out = self
+            .client
+            .delete_item()
+            .table_name(&self.table)
+            .key("TenantId", s(pk))
+            .key("Key", s(sk))
+            .return_values(aws_sdk_dynamodb::types::ReturnValue::AllOld)
+            .send()
+            .await
+            .map_err(|e| format!("delete doc: {e}"))?;
+        Ok(out.attributes.is_some())
+    }
+}
+
+impl Dynamo {
+    fn doc_of(item: &std::collections::HashMap<String, AttributeValue>) -> Option<(String, u64)> {
+        let json = item.get("Data")?.as_s().ok()?.clone();
+        let ver = item
+            .get("Ver")
+            .and_then(|v| v.as_n().ok())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0);
+        Some((json, ver))
+    }
 }
 
 // ---------- S3 ----------
@@ -404,6 +518,20 @@ impl Objects for S3 {
             .map_err(|e| format!("read: {e}"))?
             .into_bytes();
         Ok(Some(bytes.to_vec()))
+    }
+
+    async fn presign_get(&self, key: &str) -> Result<String, String> {
+        let cfg =
+            PresigningConfig::expires_in(Duration::from_secs(900)).map_err(|e| e.to_string())?;
+        let req = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .presigned(cfg)
+            .await
+            .map_err(|e| format!("presign get: {e}"))?;
+        Ok(req.uri().to_string())
     }
 }
 

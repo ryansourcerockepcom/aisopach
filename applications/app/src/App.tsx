@@ -19,6 +19,7 @@ import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
 import { MassEditScreen } from "./screens/MassEdit.tsx";
+import { TeamScreen } from "./screens/Team.tsx";
 import { CapitalScreen } from "./screens/Capital.tsx";
 import { ReviewScreen } from "./screens/Review.tsx";
 import { useLabel } from "./qualifiers.ts";
@@ -38,7 +39,7 @@ import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
 import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
-import { loadIndex, openProject, type ProjectIndex, readBook, renameProject, writeBook } from "./projects.ts";
+import { createProject, loadIndex, openProject, type ProjectIndex, readBook, renameProject, writeBook } from "./projects.ts";
 import { AssetsScreen, type Target } from "./screens/Assets.tsx";
 import { PortfolioScreen } from "./screens/Portfolio.tsx";
 import { NewProjectScreen } from "./screens/NewProject.tsx";
@@ -78,6 +79,7 @@ type Tab =
   | "review"
   | "capital"
   | "table"
+  | "team"
   | "decks"
   | "checks"
   | "history"
@@ -136,6 +138,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
 ];
 const FOOT_NAV: [Tab, string, string][] = [
   ["settings", "Project settings", "This project's standard, jurisdiction, effective date, prices, units and currency"],
+  ...(LIVE ? ([["team", "Team", "Share this project with your team, save versions, invite people"]] as [Tab, string, string][]) : []),
   ["history", "History", "Every change to the book: who, what, from and to, and when"],
 ];
 /** Under the view menu at the top right, and in Find anything. */
@@ -822,6 +825,15 @@ function Workbench({
           <BankScreen key={sub ?? "bank"} book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} who={who} initialView={sub} />
         )}
         {tab === "glossary" && <GlossaryScreen />}
+        {tab === "team" && session && (
+          <TeamScreen
+            session={session}
+            book={book}
+            setBook={setBook}
+            projectName={projectName}
+            onOpenCopy={(b, name) => setProjects(createProject(localStorage, name, b))}
+          />
+        )}
         {tab === "history" && <HistoryScreen book={book} who={who} setWho={setWho} onOpen={openCase} />}
         {tab === "checks" && <ChecksScreen book={book} setBook={setBook} issues={issues} onOpen={openCase} />}
         {tab === "decks" && <DecksScreen book={book} setBook={setBook} />}

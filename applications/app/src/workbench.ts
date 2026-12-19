@@ -297,6 +297,14 @@ export interface Field {
   /** Made because a well named it (not added by hand); goes again when no well uses it. */
   auto?: boolean;
 }
+export interface SharedLink {
+  teamId: string;
+  teamName: string;
+  projectId: string;
+  version: number;
+  savedAt: number;
+  savedBy: string;
+}
 export interface LeaseLimit {
   on: boolean;
   /** Months in a row of combined operating loss before every well stops. */
@@ -341,6 +349,8 @@ export interface Book {
   schedule?: DrillSchedule | null;
   /** Lookup tables that set inputs by county, formation, operator and so on (massedit.ts). */
   lookups?: Lookup[];
+  /** When this project is a team's shared project: which, and the team's version this copy is from (live/teams.ts). */
+  shared?: SharedLink | null;
   /** Company name and logo printed on reports. */
   brand?: { company: string; logo: string | null };
   /** Every change to the book, oldest first (audit.ts). */
