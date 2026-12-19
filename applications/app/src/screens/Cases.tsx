@@ -21,7 +21,7 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
   const c = book.cases.find((x) => x.id === open);
   // Wells the engine could not run come first, so nothing that needs attention hides at the bottom.
   const shown = book.cases
-    .filter((x) => `${x.name} ${x.api} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()))
+    .filter((x) => `${x.name} ${x.api} ${x.field ?? ""} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()))
     .sort((a, b) => Number(!!runs.get(b.id)?.error) - Number(!!runs.get(a.id)?.error));
   if (c) {
     // Previous and next follow the list as it was filtered, so a reviewer can step through exactly those wells.
@@ -78,7 +78,7 @@ export function Cases({ book, setBook, runs, open, setOpen }: Props) {
         </div>
         <input
           className="search"
-          placeholder="Filter by name, API, lease or category"
+          placeholder="Filter by name, API, field, lease or category"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           aria-label="Filter cases"
