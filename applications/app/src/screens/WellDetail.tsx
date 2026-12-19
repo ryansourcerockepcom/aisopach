@@ -28,6 +28,7 @@ import {
   type SegmentedStream,
   type StreamModel,
   type Trend,
+  FORECAST_HORIZON_MONTHS,
 } from "../engine/engine.ts";
 import { STATE_SEVERANCE } from "../engine/severance.ts";
 import {
@@ -166,7 +167,7 @@ export function WellDetail({
   // A well with behind-pipe zones is drawn whole: the producing zone's history, then every zone's forecast added up.
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
-  const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run);
+  const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
   const edit = curveEdit(c, run, set, chain.length > 1);
   // A gas well's first graph runs along cumulative gas; an oil well's along cumulative oil.
   const gasWell = econ ? econ.eur.gas / 6 > econ.eur.oil : (c.forecast?.gas ?? null) != null && !(c.forecast?.oil ?? null);

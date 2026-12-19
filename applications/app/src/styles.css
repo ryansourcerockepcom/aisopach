@@ -3214,3 +3214,10 @@ td.projcell form.row {
 [data-skin="workstation"] .side {
   min-height: calc(100vh - 41px);
 }
+.chart .handle.end {
+  cursor: move;
+}
+.chart .handletip {
+  font-weight: 600;
+  pointer-events: none;
+}
