@@ -171,6 +171,17 @@ export function SignIn({
                 Start again
               </button>
             </div>
+            <p className="muted small">
+              No code after a minute? Check your spam folder. New here? Codes only go to existing accounts, so{" "}
+              <button
+                type="button"
+                className="link"
+                onClick={() => setStep({ at: "signup", email: step.challenge.email ?? email.trim() })}
+              >
+                create an account
+              </button>{" "}
+              first.
+            </p>
           </>
         )}
         {step.at === "signup" && (
