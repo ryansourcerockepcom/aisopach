@@ -15,6 +15,7 @@ import { setDisplay } from "./format.ts";
 import type { CaseSet } from "./operators.ts";
 import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
+import { WellMapScreen } from "./screens/WellMap.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
@@ -71,6 +72,7 @@ type Tab =
   | "import"
   | "cases"
   | "assets"
+  | "map"
   | "groups"
   | "scenarios"
   | "risk"
@@ -104,6 +106,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
     items: [
       ["dashboard", "Home", "What the project is worth, its fields, and the next step of the job in hand"],
       ["assets", "Fields and wells", "The project's fields, leases and wells as a tree, each with its own dashboard; drag wells to move them"],
+      ["map", "Map", "Every well with coordinates on a map, with its lateral; export to Google Earth or GIS"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
       ["table", "Edit as a table", "Every well's inputs in one grid: type, paste from Excel, change a column, or set them by lookup tables"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
@@ -795,6 +798,7 @@ function Workbench({
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "versions" && <VersionsScreen book={book} setBook={setBook} />}
+        {tab === "map" && <WellMapScreen book={book} title={projectName} onOpen={openCase} onTable={() => go("table")} />}
         {tab === "table" && <MassEditScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "capital" && <CapitalScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "review" && <ReviewScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}

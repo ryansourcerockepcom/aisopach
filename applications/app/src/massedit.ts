@@ -13,6 +13,7 @@ import { addMonths, type ArpsParams, RESOURCE_CATEGORIES } from "./engine/engine
 import { type Display, priceFromDisplay, priceToDisplay, type PriceKind } from "./format.ts";
 import { BULK_FIELDS, type BulkField } from "./wells.ts";
 import type { Book, WellCase } from "./workbench.ts";
+import { DEFAULT_SYSTEM, locate, placeLatLon, type WellLocation } from "./coords.ts";
 
 export type Value = string | number | null;
 
@@ -27,6 +28,19 @@ function curve(c: WellCase, stream: "oil" | "gas", key: keyof ArpsParams, v: num
 }
 const curveGet = (c: WellCase, stream: "oil" | "gas", key: keyof ArpsParams) =>
   (!c.history.length && c.typeCurve ? c.typeCurve[stream][key] : (stream === "oil" ? c.oilOverride : c.gasOverride)?.[key]) ?? null;
+
+/** A well's location given in its own system: typing X or Y works the WGS84 point out again (coords.ts). */
+const atLocation = (c: WellCase, patch: Partial<WellLocation>) =>
+  locate(c, { ...(c.location ?? { system: DEFAULT_SYSTEM }), ...patch }).well;
+const LOCATION_FIELDS: BulkField[] = [
+  { key: "lat", group: "Location and lease", label: "Latitude (WGS84)", kind: "num", get: (c) => c.lat ?? null, apply: (c, v) => placeLatLon(c, { lat: num(v) }) },
+  { key: "lon", group: "Location and lease", label: "Longitude (WGS84)", kind: "num", get: (c) => c.lon ?? null, apply: (c, v) => placeLatLon(c, { lon: num(v) }) },
+  { key: "locX", group: "Location and lease", label: "Surface X (in its coordinate system)", kind: "num", get: (c) => c.location?.x ?? null, apply: (c, v) => atLocation(c, { x: num(v) }) },
+  { key: "locY", group: "Location and lease", label: "Surface Y (in its coordinate system)", kind: "num", get: (c) => c.location?.y ?? null, apply: (c, v) => atLocation(c, { y: num(v) }) },
+  { key: "bhX", group: "Location and lease", label: "Bottom hole X", kind: "num", get: (c) => c.location?.bhX ?? null, apply: (c, v) => atLocation(c, { bhX: num(v) }) },
+  { key: "bhY", group: "Location and lease", label: "Bottom hole Y", kind: "num", get: (c) => c.location?.bhY ?? null, apply: (c, v) => atLocation(c, { bhY: num(v) }) },
+  { key: "legal", group: "Location and lease", label: "Legal description (section-township-range, DLS…)", kind: "text", get: (c) => c.location?.legal ?? "", apply: (c, v) => ({ ...c, location: { ...(c.location ?? { system: DEFAULT_SYSTEM }), legal: String(v ?? "") } }) },
+];
 
 /** Inputs the table adds to the bulk-edit ones: name, ids, dates, decline, product interests, per-unit costs. */
 const EXTRA: BulkField[] = [
@@ -59,6 +73,7 @@ const EXTRA: BulkField[] = [
       return { ...c, capex: c.capex.map((k) => ({ ...k, usd: (k.usd * n) / now })) };
     },
   },
+  ...LOCATION_FIELDS,
 ];
 
 /** Every column the table can show: the bulk-edit inputs that can be read back, then the extras. */

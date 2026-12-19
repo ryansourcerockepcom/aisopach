@@ -89,6 +89,21 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    key: "map",
+    title: "Map",
+    what: "Every well with coordinates on a map: the surface location as a dot and the lateral to the bottom hole as a line.",
+    steps: [
+      "Give wells their coordinates on the Well facts tab, in any system: State Plane NAD27 or NAD83, UTM, lat/long on any datum, Canadian systems, or a pasted definition.",
+      "Or set many at once in Edit as a table: add the Coordinate system, Surface X and Surface Y columns (or Latitude and Longitude) and paste from Excel.",
+      "Colour the wells by category, field, operator or formation, and click a well to open it.",
+      "Export the wells for Google Earth (KML), GIS (GeoJSON) or a spreadsheet (CSV).",
+    ],
+    tips: [
+      "Changing a well's coordinate system converts its numbers so the well stays put. If the numbers were typed in the other system all along, pick \"keep the numbers\" first.",
+      "NAD27 is moved to WGS84 with the standard three-parameter shift, good to a few metres.",
+    ],
+  },
+  {
     key: "checks",
     title: "Checks",
     what: "What to fix in the data before the numbers go out.",

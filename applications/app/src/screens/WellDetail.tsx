@@ -67,6 +67,7 @@ import { EconLimitFields } from "./EconLimitFields.tsx";
 import { ReportView } from "./Reports.tsx";
 import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
+import { LocationPanel } from "./WellLocation.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
 const TABS: [Tab, string][] = [
@@ -897,12 +898,9 @@ function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         <TextField label="Basin" value={c.basin} onChange={(v) => set({ basin: v })} />
         <TextField label="Formation or landing zone" value={c.formation} onChange={(v) => set({ formation: v })} />
         <NumberField label="Lateral length, ft" value={c.lateralFt} onChange={(v) => set({ lateralFt: v })} />
-        <div className="row">
-          <NumberField label="Latitude" value={c.lat} onChange={(v) => set({ lat: v })} />
-          <NumberField label="Longitude" value={c.lon} onChange={(v) => set({ lon: v })} />
-        </div>
         <p className="muted small">Source: {c.source}</p>
       </section>
+      <LocationPanel c={c} set={set} />
     </div>
   );
 }

@@ -54,6 +54,7 @@ import type { AuditEntry } from "./audit.ts";
 import { type Zone, zoneReady } from "./zones.ts";
 import type { ReportSpec } from "./reports.ts";
 import { syncOrg } from "./org.ts";
+import type { WellLocation } from "./coords.ts";
 
 export interface WellCase {
   id: string;
@@ -75,9 +76,14 @@ export interface WellCase {
   formation?: string;
   /** Completed lateral length, feet; normalises type curves. */
   lateralFt?: number | null;
-  /** Surface location, decimal degrees. */
+  /** Surface location, WGS84 decimal degrees: what the map, distances and GIS exports use (coords.ts keeps it in step with `location`). */
   lat?: number | null;
   lon?: number | null;
+  /** Bottom hole (end of the lateral), WGS84 decimal degrees. */
+  bhLat?: number | null;
+  bhLon?: number | null;
+  /** The location as given: State Plane, UTM, NAD27 lat/long or any other system, plus a legal description (coords.ts). */
+  location?: WellLocation | null;
   /** The evaluator's own notes on the well. */
   notes?: string;
   category: ResourceCategory;
@@ -738,7 +744,12 @@ export function mergeProduction(
       const c = cases[at] as WellCase;
       const hist = new Map(c.history.map((h) => [h.month, h]));
       for (const [m, v] of monthly) hist.set(m, v);
-      cases[at] = { ...c, history: [...hist.values()].sort((x, y) => x.month.localeCompare(y.month)) };
+      cases[at] = {
+        ...c,
+        // A location in the file fills one the well does not have yet.
+        ...(c.lat == null && first.lat != null && first.lon != null ? { lat: first.lat, lon: first.lon } : {}),
+        history: [...hist.values()].sort((x, y) => x.month.localeCompare(y.month)),
+      };
       merged++;
     } else {
       cases.push({
@@ -749,6 +760,7 @@ export function mergeProduction(
         operator: first.operator,
         county: first.county,
         state: first.state,
+        ...(first.lat != null && first.lon != null ? { lat: first.lat, lon: first.lon } : {}),
         category: "PDP",
         wi: first.wi ?? 1,
         nri: first.nri ?? 0.8,
@@ -840,6 +852,18 @@ export function routeFile(name: string, firstBytes: Uint8Array): ImportResult["s
 // ---------- the demo book ----------
 
 const DEMO_COUNTY: Record<string, string> = { HENSLEY: "Midland", TATUM: "Martin", BLAKE: "Howard", CROSS: "Glasscock" };
+/** Where each demo lease sits (surface of its first well, WGS84). */
+const DEMO_SITE: Record<string, [number, number]> = { HENSLEY: [31.985, -102.012], TATUM: [32.262, -101.93], BLAKE: [32.214, -101.468], CROSS: [31.871, -101.562], NORTH: [32.06, -101.75], SMITH: [32.335, -101.985], JONES: [32.362, -101.9] };
+
+/** Demo wells side by side, 660 ft apart, laterals running south. */
+export function demoLocation(lease: string, n: number, lateralFt: number): Pick<WellCase, "lat" | "lon" | "bhLat" | "bhLon" | "location"> {
+  const [lat0, lon0] = DEMO_SITE[lease] ?? DEMO_SITE.HENSLEY!;
+  const r = (v: number) => Math.round(v * 1e6) / 1e6;
+  const lat = r(lat0);
+  const lon = r(lon0 + (n % 7) * (660 / 364000 / Math.cos((lat0 * Math.PI) / 180)));
+  const bhLat = r(lat - (lateralFt + 500) / 364000);
+  return { lat, lon, bhLat, bhLon: lon, location: { system: "EPSG:4326", x: lon, y: lat, bhX: lon, bhY: bhLat } };
+}
 
 /** A small Permian-style book across every category, for trying the app before importing anything. */
 export function demoBook(asOf = "2026-11"): Book {
@@ -881,6 +905,7 @@ export function demoBook(asOf = "2026-11"): Book {
     category: "PDP",
     formation: n % 2 ? "Wolfcamp A" : "Lower Spraberry",
     lateralFt: 7500 + ((n * 1250) % 5000),
+    ...demoLocation(name.split(" ")[0] ?? "", n, 7500 + ((n * 1250) % 5000)),
     wi: 0.5,
     nri: 0.375,
     history: hist(qi, 1.1, 1.0, age, 2.8),
