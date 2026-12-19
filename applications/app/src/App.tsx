@@ -17,6 +17,8 @@ import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
+import { VersionsScreen } from "./screens/Versions.tsx";
+import { useLabel } from "./qualifiers.ts";
 import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
@@ -69,6 +71,7 @@ type Tab =
   | "typecurves"
   | "reports"
   | "export"
+  | "versions"
   | "decks"
   | "checks"
   | "history"
@@ -100,6 +103,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
     items: [
       ["decks", "Prices", "Price decks, the NYMEX strip, and differentials and gas terms by area"],
       ["typecurves", "Type curves", "Build a type curve from your wells and apply it to new locations"],
+      ["versions", "Versions", "Keep more than one set of inputs on a well (qualifiers) and choose which the project runs"],
     ],
   },
   {
@@ -771,6 +775,7 @@ function Workbench({
         )}
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
+        {tab === "versions" && <VersionsScreen book={book} setBook={setBook} />}
         {tab === "assets" && (
           <AssetsScreen
             key={sub ?? "assets"}
@@ -830,6 +835,11 @@ function Workbench({
         <span className="cell">
           {(book.settings.priceDecks ?? []).find((d) => d.id === book.settings.deckId)?.name ?? "Flat prices"}
         </span>
+        {Object.values(book.settings.qualifiers?.use ?? {}).some((l) => l?.length) ? (
+          <button type="button" className="cell link" title={useLabel(book.settings.qualifiers)} onClick={() => go("versions")}>
+            Versions in use
+          </button>
+        ) : null}
         {toFix ? <span className="cell warn">{toFix} to check</span> : null}
         <span className="cell grow">
           Evaluator's analysis, computed by the AIsopach engine. Not a reserves report until signed by a qualified

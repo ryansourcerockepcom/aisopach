@@ -2622,3 +2622,19 @@ table.steps input[type="number"] {
 table.steps input[type="month"] {
   width: 10rem;
 }
+/* Versions (qualifiers) */
+.versionbar.editing {
+  border-left: 4px solid var(--accent, #1f6feb);
+}
+.versionbar .chip {
+  display: inline-block;
+  padding: 0 0.4rem;
+  margin: 0 0.3rem 0 0;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 1rem;
+}
+.inline-form {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}

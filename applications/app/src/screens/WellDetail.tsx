@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { dropSection, patchForVersion, SECTION_LABEL, SECTIONS, versionFor, viewWell } from "../qualifiers.ts";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
 import { type CurveEdit, DeclineChart } from "../charts.tsx";
@@ -60,6 +61,7 @@ import {
   type WellForecast,
   areaFor,
   marketFor,
+  runOne,
 } from "../workbench.ts";
 import { ReportView } from "./Reports.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
@@ -146,8 +148,18 @@ export function WellDetail({
   copy: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("forecast");
+  // Which version of the inputs is being edited ("" = the base inputs); see qualifiers.ts.
+  const [editing, setEditing] = useState("");
+  const well = c;
+  const versionRun = useMemo(
+    () => (editing ? runOne(viewWell(well, editing), { ...book.settings, qualifiers: null }) : null),
+    [editing, well, book.settings],
+  );
+  // While a version is edited, the tabs show and change it; the run and graph show that version too.
+  c = editing ? viewWell(well, editing) : well;
+  if (versionRun) run = versionRun;
   const econ = run?.econ;
-  const set = (patch: Partial<WellCase>) => save({ ...c, ...patch });
+  const set = (patch: Partial<WellCase>) => save({ ...well, ...patchForVersion(well, editing, patch) });
   // A well with behind-pipe zones is drawn whole: the producing zone's history, then every zone's forecast added up.
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
@@ -236,6 +248,8 @@ export function WellDetail({
         ) : null}
       </section>
 
+      <VersionBar book={book} well={well} editing={editing} setEditing={setEditing} save={save} />
+
       <nav className="subtabs" aria-label="Well sections">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>
@@ -265,6 +279,90 @@ export function WellDetail({
       {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
       {tab === "history" && <HistoryTab c={c} set={set} />}
     </>
+  );
+}
+
+/** Pick which version of the well's inputs to edit, see what it holds, and what the project runs. */
+function VersionBar({
+  book,
+  well,
+  editing,
+  setEditing,
+  save,
+}: {
+  book: Book;
+  well: WellCase;
+  editing: string;
+  setEditing: (q: string) => void;
+  save: (c: WellCase) => void;
+}) {
+  const [adding, setAdding] = useState("");
+  const names = [...new Set([...(book.settings.qualifiers?.names ?? []), ...Object.keys(well.versions ?? {})])];
+  const mine = editing ? well.versions?.[editing] ?? {} : {};
+  const runsOn = SECTIONS.map((s) => [s, versionFor(well, s, book.settings.qualifiers)] as const);
+  const usesVersions = runsOn.some(([, q]) => q);
+  if (!names.length && !editing)
+    return (
+      <p className="versionbar muted small">
+        Inputs: base.{" "}
+        <AddVersion value={adding} onChange={setAdding} onAdd={(n) => (setEditing(n), setAdding(""))} />
+      </p>
+    );
+  return (
+    <section className={`panel versionbar${editing ? " editing" : ""}`}>
+      <div className="row">
+        <label className="field inline">
+          <span>Editing</span>
+          <select value={editing} onChange={(e) => setEditing(e.target.value)}>
+            <option value="">Base inputs</option>
+            {names.map((n) => (
+              <option key={n} value={n}>
+                {n}
+                {well.versions?.[n] ? ` (has ${Object.keys(well.versions[n]).length} of 4 sections)` : " (nothing changed yet)"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <AddVersion value={adding} onChange={setAdding} onAdd={(n) => (setEditing(n), setAdding(""))} />
+        <span className="muted small grow">
+          {usesVersions
+            ? `The project runs this well on ${runsOn.map(([s, q]) => `${SECTION_LABEL[s].toLowerCase()} ${q || "base"}`).join(", ")}.`
+            : "The project runs the base inputs."}
+        </span>
+      </div>
+      {editing && (
+        <p className="small">
+          Changes go into <strong>{editing}</strong>; the base stays as it is. The first change to a section copies that section here.{" "}
+          {SECTIONS.filter((s) => mine[s]).map((s) => (
+            <span key={s} className="chip">
+              {SECTION_LABEL[s]}{" "}
+              <button type="button" className="link" title="Remove this section from the version, so it falls back to the base" onClick={() => save({ ...well, ...dropSection(well, editing, s) })}>
+                ✕
+              </button>
+            </span>
+          ))}
+          {!SECTIONS.some((s) => mine[s]) && <span className="muted">Nothing changed in this version yet.</span>}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function AddVersion({ value, onChange, onAdd }: { value: string; onChange: (v: string) => void; onAdd: (name: string) => void }) {
+  const name = value.trim();
+  return (
+    <form
+      className="inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name) onAdd(name);
+      }}
+    >
+      <input aria-label="New version name" placeholder="New version, e.g. YE 2026" value={value} onChange={(e) => onChange(e.target.value)} />
+      <button type="submit" disabled={!name}>
+        Add version
+      </button>
+    </form>
   );
 }
 

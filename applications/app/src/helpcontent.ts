@@ -158,6 +158,18 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    key: "versions",
+    title: "Versions",
+    what: "Keep more than one set of inputs on a well, such as last year's forecast or an upside, and choose which one the project runs.",
+    steps: [
+      "Make a version: empty, or a copy of every well's inputs as they run today.",
+      "Open a well and pick the version in its Editing bar. Changes go into that version; the base stays.",
+      "A version holds only the sections you changed in it: forecast, interest, costs, or prices and market.",
+      "Choose what the project runs on, section by section, with a fallback order. Wells without that version use the base.",
+    ],
+    tips: ["Copy every well's inputs into a version before year-end updates, so last year's case can be run again any time."],
+  },
+  {
     key: "export",
     title: "Export",
     what: "Build any report the way you want it, then get it as PDF, Excel, CSV or a ZIP of everything.",

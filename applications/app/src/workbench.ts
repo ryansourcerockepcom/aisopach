@@ -3,6 +3,7 @@
 // Rust engine); this file only wires it together. Until sign-in and the API land (phase 3) the book lives in
 // the browser.
 import type { ExportSpec, ReportFlags, ReportGroup, SavedRun } from "./exportsuite.ts";
+import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
 import {
   type CaseClassMeta,
   type Dashboard,
@@ -113,6 +114,8 @@ export interface WellCase {
   typeCurveName?: string | null;
   /** First production month for a case with no history. */
   startMonth?: string | null;
+  /** Named versions of this well's inputs (qualifiers.ts); the project picks which one each section runs on. */
+  versions?: Versions;
   /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
   report?: ReportFlags | null;
   capex: { month: string; usd: number; note?: string }[];
@@ -210,6 +213,8 @@ export interface Settings {
   capexEscPct?: number | null;
   /** Escalation starts in this month (missing: the first forecast month). */
   escStart?: string | null;
+  /** Versions of well inputs (qualifiers) and which each section runs on. */
+  qualifiers?: QualifierUse | null;
   market: Market;
   /** Units and currency on screen. The engine and the stored book stay in bbl, mcf and US dollars. */
   display: Display;
@@ -529,7 +534,9 @@ function overTime(c: WellCase, s: Settings, costFree: boolean): Partial<CaseEcon
   return out;
 }
 
-export function runOne(c: WellCase, s: Settings, basis: RunBasis = {}): CaseRun {
+export function runOne(well: WellCase, s: Settings, basis: RunBasis = {}): CaseRun {
+  // The well as it runs: each section from the version the project picks (qualifiers.ts).
+  const c = resolveWell(well, s.qualifiers);
   let forecast: ForecastParams | null = null;
   try {
     forecast = forecastFor(c, s);
