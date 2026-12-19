@@ -17,8 +17,9 @@ import {
   type OrgNode,
   orgTree,
 } from "../org.ts";
-import type { ProjectIndex } from "../projects.ts";
+import { type ProjectIndex, readBook } from "../projects.ts";
 import { type Book, type CaseRun, dashboardOf, type WellCase } from "../workbench.ts";
+import { zonesBelow } from "../zones.ts";
 
 type Sel = { k: "project" } | { k: "field"; id: string | null } | { k: "lease"; id: string | null; fid: string | null };
 /** Where wells go: a lease, a field, or out of any field. */
@@ -34,6 +35,8 @@ type Props = {
   /** Opens a well; `scope` is the list it was opened from (prev and next step through it, back returns here). */
   onOpenWell: (id: string, scope?: { ids: string[]; label: string; sub: string }) => void;
   onOpenProject: (id: string) => void;
+  /** Go into another project: a well ("cases", open) or a field or lease in its tree ("assets", sub). */
+  onJump: (projectId: string, to: { tab: string; sub?: string; open?: string }) => void;
   /** Open the well list with these wells ticked, to edit every field across them. */
   onEditTogether: (ids: string[]) => void;
   /** Open Add data, putting the new wells here. */
@@ -45,7 +48,7 @@ type Props = {
 const fKey = (id: string | null) => `f/${id ?? "none"}`;
 const lKey = (fid: string | null, id: string | null) => `l/${fid ?? "none"}/${id ?? "none"}`;
 
-export function AssetsScreen({ book, setBook, runs, issues, projects, projectName, onOpenWell, onOpenProject, onEditTogether, onImportInto, focus }: Props) {
+export function AssetsScreen({ book, setBook, runs, issues, projects, projectName, onOpenWell, onOpenProject, onJump, onEditTogether, onImportInto, focus }: Props) {
   const tree = useMemo(() => orgTree(book), [book]);
   const [sel, setSel] = useState<Sel>(() => {
     const [kind, id] = (focus ?? "").split(":");
@@ -68,6 +71,19 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
       else n.add(k);
       return n;
     });
+  const [shut, setShut] = useState(false);
+  const expandAll = () => {
+    const s = new Set<string>();
+    for (const f of tree) {
+      s.add(fKey(f.id));
+      for (const l of f.leases) {
+        s.add(lKey(f.id, l.id));
+        for (const c of l.wells) if (isTop(c)) s.add(`w/${c.id}`);
+      }
+    }
+    setShut(false);
+    setOpen(s);
+  };
   const [filter, setFilter] = useState("");
   const q = filter.trim().toLowerCase();
   const match = (c: WellCase) =>
@@ -180,25 +196,50 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
     return { ids: peers.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => x.id), label: c.lease || c.field || projectName, sub: c.leaseId ? `lease:${c.leaseId}` : `field:${c.fieldId ?? ""}` };
   };
   // ---- tree rows ----
-  const wellRow = (c: WellCase, depth: number) => (
-    <div
-      key={c.id}
-      className={`tn well d${depth}${picked.has(c.id) ? " ticked" : ""}`}
-      draggable
-      onDragStart={(e) => dragWells(e, c.id)}
-      title="Drag onto a field or lease to move it"
-    >
-      <span className="caret" />
-      <button type="button" className="tlabel" onClick={() => onOpenWell(c.id, scopeOf(c))}>
-        <span className={`dot ${c.category === "PDP" ? "full" : ""}`} aria-hidden="true" />
-        {c.name} <span className="chip">{c.category}</span>
-      </button>
-      <span className="tv">{usd(pv(c))}</span>
-    </div>
-  );
+  // A well opens into its intervals: the producing one, then each behind-pipe zone below it, in order.
+  const wellRow = (c: WellCase, depth: number) => {
+    const key = `w/${c.id}`;
+    const isOpen = open.has(key);
+    const below = zonesBelow(book, c.id);
+    return (
+      <Fragment key={c.id}>
+        <div
+          className={`tn well d${depth}${picked.has(c.id) ? " ticked" : ""}`}
+          draggable
+          onDragStart={(e) => dragWells(e, c.id)}
+          title="Drag onto a field or lease to move it"
+        >
+          <button type="button" className="caret" aria-expanded={isOpen} aria-label={isOpen ? "Close intervals" : "Show intervals"} onClick={() => toggle(key)}>
+            {isOpen ? "▾" : "▸"}
+          </button>
+          <button type="button" className="tlabel" onClick={() => onOpenWell(c.id, scopeOf(c))}>
+            <span className={`dot ${c.category === "PDP" ? "full" : ""}`} aria-hidden="true" />
+            {c.name} <span className="chip">{c.category}</span>
+            {below.length ? <span className="muted"> · {below.length + 1} intervals</span> : null}
+          </button>
+          <span className="tv">{usd(pv(c) + below.reduce((a, z) => a + pv(z), 0))}</span>
+        </div>
+        {isOpen &&
+          [c, ...below].map((z, i) => (
+            <div key={`i/${z.id}`} className={`tn interval d${depth + 1}`}>
+              <span className="caret" />
+              <button type="button" className="tlabel" onClick={() => onOpenWell(z.id, scopeOf(c))} title={i ? "Open this behind-pipe zone" : "Open the producing interval"}>
+                <span className="icon" aria-hidden="true">
+                  {i ? "┆" : "│"}
+                </span>
+                {intervalName(z, i)} <span className="muted">· {i ? `behind pipe${below.length > 1 ? ` ${i}` : ""}` : "producing"}</span>{" "}
+                <span className="chip">{z.category}</span>
+              </button>
+              <span className="tv">{usd(pv(z))}</span>
+            </div>
+          ))}
+      </Fragment>
+    );
+  };
   const leaseRow = (f: OrgNode, l: OrgNode) => {
     const key = lKey(f.id, l.id);
-    const shown = l.wells.filter(match);
+    const tops = l.wells.filter(isTop);
+    const shown = tops.filter(match);
     if (q && !shown.length) return null;
     const isSel = sel.k === "lease" && sel.id === l.id && sel.fid === f.id;
     const isOpen = open.has(key) || !!q;
@@ -210,14 +251,14 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
           onDragStart={l.id ? (e) => dragLease(e, l.id!) : undefined}
           {...(l.id ? dropOn(key, { leaseId: l.id }) : {})}
         >
-          <button type="button" className="caret" aria-expanded={isOpen} aria-label={isOpen ? "Close" : "Open"} onClick={() => toggle(key)} disabled={!l.wells.length}>
-            {l.wells.length ? (isOpen ? "▾" : "▸") : ""}
+          <button type="button" className="caret" aria-expanded={isOpen} aria-label={isOpen ? "Close" : "Open"} onClick={() => toggle(key)} disabled={!tops.length}>
+            {tops.length ? (isOpen ? "▾" : "▸") : ""}
           </button>
           <button type="button" className="tlabel" onClick={() => pickNode({ k: "lease", id: l.id, fid: f.id })}>
             <span className="icon" aria-hidden="true">
               ▭
             </span>
-            {l.name} <span className="muted">· {l.wells.length}</span>
+            {l.name} <span className="muted">· {tops.length}</span>
           </button>
           <span className="tv">{usd(provedPv(l.wells))}</span>
         </div>
@@ -244,7 +285,7 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
             {f.id ? f.name : "Not in a field yet"}{" "}
             <span className="muted">
               · {named ? `${named} lease${named === 1 ? "" : "s"}, ` : ""}
-              {f.wells.length} well{f.wells.length === 1 ? "" : "s"}
+              {f.wells.filter(isTop).length} well{f.wells.filter(isTop).length === 1 ? "" : "s"}
             </span>
           </button>
           <span className="tv">{usd(provedPv(f.wells))}</span>
@@ -256,42 +297,41 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
 
   return (
     <div className="assets">
-      <aside className="tree" aria-label="Fields, leases and wells">
+      <aside className="tree" aria-label="Projects, fields, leases, wells and intervals">
+        <p className="treehead">
+          Projects <span>{projects.list.length} · Totals on top</span>
+        </p>
         <div className="treebar">
           <input aria-label="Filter wells" placeholder="Filter wells, leases, fields" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <button type="button" className="treebtn" title="Open every field, lease and well down to its intervals" onClick={expandAll}>
+            +
+          </button>
+          <button type="button" className="treebtn" title="Close everything down to the fields" onClick={() => setOpen(new Set())}>
+            −
+          </button>
         </div>
         <div className={`tn project d0${sel.k === "project" ? " sel" : ""}`}>
-          <span className="caret">▾</span>
+          <button type="button" className="caret" aria-expanded={!shut} aria-label={shut ? "Open" : "Close"} onClick={() => setShut((v) => !v)}>
+            {shut ? "▸" : "▾"}
+          </button>
           <button type="button" className="tlabel" onClick={() => pickNode({ k: "project" })}>
             <span className="icon" aria-hidden="true">
               ▣
             </span>
-            <b>{projectName}</b>
+            <b>{projectName}</b> <span className="muted">· {book.cases.filter(isTop).length} wells</span>
           </button>
           <span className="tv">{usd(provedPv(book.cases))}</span>
         </div>
-        <div className="treebody">{tree.map(fieldRow)}</div>
-        {!tree.length && <p className="muted small pad">No fields or wells yet. Add a field on the right, or add data.</p>}
-        <p className="muted small pad">Drag wells onto a field or lease to move them, and a lease onto a field. Values are proved PV10.</p>
-        {projects.list.length > 1 && (
-          <div className="others">
-            <p className="navhead">Other projects</p>
-            {projects.list
-              .filter((p) => p.id !== projects.active)
-              .map((p) => (
-                <div key={p.id} className="tn project d0">
-                  <span className="caret">▸</span>
-                  <button type="button" className="tlabel" onClick={() => onOpenProject(p.id)} title="Open this project">
-                    <span className="icon" aria-hidden="true">
-                      ▣
-                    </span>
-                    {p.name}
-                  </button>
-                  <span className="tv">{p.summary ? moneyIn(p.summary.pv1p, DEFAULT_DISPLAY) : ""}</span>
-                </div>
-              ))}
-          </div>
-        )}
+        {!shut && <div className="treebody">{tree.map(fieldRow)}</div>}
+        {!shut && !tree.length && <p className="muted small pad">No fields or wells yet. Add a field on the right, or add data.</p>}
+        {projects.list
+          .filter((p) => p.id !== projects.active)
+          .map((p) => (
+            <OtherProject key={p.id} id={p.id} name={p.name} pv={p.summary ? moneyIn(p.summary.pv1p, DEFAULT_DISPLAY) : ""} filter={q} onOpen={() => onOpenProject(p.id)} onJump={(to) => onJump(p.id, to)} />
+          ))}
+        <p className="muted small pad">
+          Click a well to open it, or its arrow for its intervals. Drag wells onto a field or lease to move them, and a lease onto a field. Values are proved PV10.
+        </p>
       </aside>
 
       <section className="assetpane">
@@ -596,5 +636,133 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
         </section>
       </section>
     </div>
+  );
+}
+
+/** A behind-pipe zone is a case of its own, listed under its well rather than beside it. */
+const isTop = (c: WellCase) => !c.zone;
+/** What an interval is called: its formation, or failing that the producing zone or the case's name. */
+const intervalName = (z: WellCase, i: number) => z.formation || (i ? z.name : "Producing interval");
+
+/** Another project in the tree, read from this browser when opened. Its wells and intervals open that project. */
+function OtherProject({
+  id,
+  name,
+  pv,
+  filter,
+  onOpen,
+  onJump,
+}: {
+  id: string;
+  name: string;
+  pv: string;
+  filter: string;
+  onOpen: () => void;
+  onJump: (to: { tab: string; sub?: string; open?: string }) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const book = useMemo(() => (isOpen || filter ? readBook(localStorage, id) : null), [isOpen, filter, id]);
+  const tree = useMemo(() => (book ? orgTree(book) : []), [book]);
+  const match = (c: WellCase) => !filter || [c.name, c.api, c.lease, c.field, c.formation].some((v) => (v ?? "").toLowerCase().includes(filter));
+  const hits = book ? book.cases.filter((c) => isTop(c) && match(c)).length : 0;
+  if (filter && !hits) return null;
+  const shown = isOpen || !!filter;
+  const flip = (k: string) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+  const well = (c: WellCase, depth: number) => {
+    const k = `w/${c.id}`;
+    const below = book ? zonesBelow(book, c.id) : [];
+    return (
+      <Fragment key={c.id}>
+        <div className={`tn well d${depth}`}>
+          <button type="button" className="caret" aria-expanded={open.has(k)} aria-label={open.has(k) ? "Close intervals" : "Show intervals"} onClick={() => flip(k)}>
+            {open.has(k) ? "▾" : "▸"}
+          </button>
+          <button type="button" className="tlabel" onClick={() => onJump({ tab: "cases", open: c.id })} title={`Open ${c.name} in ${name}`}>
+            <span className={`dot ${c.category === "PDP" ? "full" : ""}`} aria-hidden="true" />
+            {c.name} <span className="chip">{c.category}</span>
+          </button>
+        </div>
+        {open.has(k) &&
+          [c, ...below].map((z, i) => (
+            <div key={`i/${z.id}`} className={`tn interval d${depth + 1}`}>
+              <span className="caret" />
+              <button type="button" className="tlabel" onClick={() => onJump({ tab: "cases", open: z.id })}>
+                <span className="icon" aria-hidden="true">
+                  {i ? "┆" : "│"}
+                </span>
+                {intervalName(z, i)} <span className="muted">· {i ? "behind pipe" : "producing"}</span> <span className="chip">{z.category}</span>
+              </button>
+            </div>
+          ))}
+      </Fragment>
+    );
+  };
+  return (
+    <>
+      <div className="tn project d0 other">
+        <button type="button" className="caret" aria-expanded={shown} aria-label={shown ? "Close" : "Open"} onClick={() => setIsOpen((v) => !v)}>
+          {shown ? "▾" : "▸"}
+        </button>
+        <button type="button" className="tlabel" onClick={onOpen} title="Open this project">
+          <span className="icon" aria-hidden="true">
+            ▣
+          </span>
+          {name}
+        </button>
+        <span className="tv">{pv}</span>
+      </div>
+      {shown && book && !tree.length && <p className="muted small pad">No wells in this project yet.</p>}
+      {shown &&
+        tree.map((f) => {
+          const fk = `f/${f.id ?? "none"}`;
+          if (filter && !f.wells.some((c) => isTop(c) && match(c))) return null;
+          const fOpen = open.has(fk) || !!filter;
+          return (
+            <Fragment key={fk}>
+              <div className={`tn field d1${f.id ? "" : " none"}`}>
+                <button type="button" className="caret" aria-expanded={fOpen} onClick={() => flip(fk)} aria-label={fOpen ? "Close" : "Open"}>
+                  {fOpen ? "▾" : "▸"}
+                </button>
+                <button type="button" className="tlabel" onClick={() => onJump({ tab: "assets", sub: `field:${f.id ?? ""}` })}>
+                  <span className="icon" aria-hidden="true">
+                    {f.id ? "◆" : "!"}
+                  </span>
+                  {f.id ? f.name : "Not in a field yet"} <span className="muted">· {f.wells.filter(isTop).length}</span>
+                </button>
+              </div>
+              {fOpen &&
+                f.leases.map((l) => {
+                  const lk = `l/${f.id ?? "none"}/${l.id ?? "none"}`;
+                  const tops = l.wells.filter((c) => isTop(c) && match(c));
+                  if (!tops.length) return null;
+                  const lOpen = open.has(lk) || !!filter;
+                  return (
+                    <Fragment key={lk}>
+                      <div className="tn lease d2">
+                        <button type="button" className="caret" aria-expanded={lOpen} onClick={() => flip(lk)} aria-label={lOpen ? "Close" : "Open"}>
+                          {lOpen ? "▾" : "▸"}
+                        </button>
+                        <button type="button" className="tlabel" onClick={() => (l.id ? onJump({ tab: "assets", sub: `lease:${l.id}` }) : flip(lk))}>
+                          <span className="icon" aria-hidden="true">
+                            ▭
+                          </span>
+                          {l.name} <span className="muted">· {tops.length}</span>
+                        </button>
+                      </div>
+                      {lOpen && tops.map((c) => well(c, 3))}
+                    </Fragment>
+                  );
+                })}
+            </Fragment>
+          );
+        })}
+    </>
   );
 }

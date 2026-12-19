@@ -3378,3 +3378,101 @@ td.projcell form.row {
   font-weight: 600;
   pointer-events: none;
 }
+
+/* ---------- the project tree on Fields and wells: projects › fields › leases › wells › intervals ---------- */
+.treehead {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  justify-content: space-between;
+}
+.treehead span {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.75;
+}
+.treebar {
+  display: flex;
+  gap: 4px;
+}
+.treebar input {
+  flex: 1;
+  min-width: 0;
+}
+.treebtn {
+  padding: 0 8px;
+  min-width: 26px;
+  font-weight: 700;
+}
+.tn.d3 {
+  padding-left: 58px;
+}
+.tn.d4 {
+  padding-left: 76px;
+}
+.tn.interval .tlabel {
+  font-size: 12px;
+}
+.tn.interval .icon {
+  color: var(--fog);
+  font-size: 12px;
+}
+.tn.project.other {
+  border-top: 1px solid var(--rule);
+}
+[data-skin="workstation"] .tree {
+  border-color: #9a9a9a;
+  font-size: 12px;
+}
+[data-skin="workstation"] .treehead {
+  background: linear-gradient(#5a5a5a, #3a3a3a);
+  color: #f2f2f2;
+  border-bottom-color: #1f1f1f;
+}
+[data-skin="workstation"] .treebar {
+  background: linear-gradient(#f0f0f0, #dcdcdc);
+  padding: 3px;
+}
+[data-skin="workstation"] .tn {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+[data-skin="workstation"] .tn.project {
+  background: linear-gradient(#f7f7f7, #e6e6e6);
+  border-bottom: 1px solid #cfcfcf;
+}
+[data-skin="workstation"] .tn.well,
+[data-skin="workstation"] .tn.interval {
+  background: var(--rose);
+  border-bottom: 1px solid #f3d3d0;
+}
+[data-skin="workstation"] .tn.interval {
+  background: #fdf1f0;
+}
+[data-skin="workstation"] .tn:hover:not(.sel) {
+  background: #f8d4d0;
+}
+[data-skin="workstation"] .tn.sel {
+  background: var(--rose-on);
+  box-shadow: inset 3px 0 0 #b3343c;
+}
+[data-skin="workstation"] .tn.sel .tlabel,
+[data-skin="workstation"] .tn.sel .tv,
+[data-skin="workstation"] .tn.sel .muted,
+[data-skin="workstation"] .tn.sel .icon,
+[data-skin="workstation"] .tn.sel .caret {
+  color: #1a1a1a;
+}
+[data-skin="workstation"] .tn .icon {
+  color: #6a6a6a;
+}
+[data-skin="workstation"] .assets {
+  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+  gap: 8px;
+}
