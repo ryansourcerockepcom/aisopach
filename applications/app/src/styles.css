@@ -1566,3 +1566,426 @@ button.kpi.on {
   color: var(--phos);
   padding: 0 6px;
 }
+
+/* ---- Classic look (the default): a light, dense Windows desktop workspace in the manner of the desktop
+   reserves packages evaluators know: grey chrome, white panes, square grid tables, a well list beside every
+   well, oil green, gas red, water blue. The dark look is kept for those who want it (header button). ---- */
+:root[data-look="classic"] {
+  color-scheme: light;
+  --ink-0: #e8ebef;
+  --ink-1: #ffffff;
+  --ink-2: #f4f6f8;
+  --phos: #0a64b4;
+  --phos-g: #d6e8f8;
+  --white: #1a1f24;
+  --fog: #48525c;
+  --dim: #6c7680;
+  --rule: #c4ccd4;
+  --amber: #a86400;
+  --red: #c3272b;
+  --s1: #1f6fc4;
+  --s2: #d2541c;
+  --s3: #138a72;
+  --s4: #a57400;
+  --s5: #b8346b;
+  --oil: #2a8a2a;
+  --gas: #d0262b;
+  --water: #1f6fc4;
+  --grot: "Segoe UI", "IBM Plex Sans", system-ui, sans-serif;
+  --sans: "Segoe UI", "IBM Plex Sans", system-ui, sans-serif;
+}
+:root {
+  --oil: var(--s1);
+  --gas: var(--s2);
+  --water: var(--s3);
+}
+[data-look="classic"] body {
+  font: 400 13px/1.4 var(--sans);
+  -webkit-font-smoothing: auto;
+}
+[data-look="classic"] h1 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+[data-look="classic"] h2 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+[data-look="classic"] .panel > h2:first-child {
+  margin: -10px -12px 10px;
+  padding: 5px 12px;
+  background: linear-gradient(#f7f9fb, #e9edf1);
+  border-bottom: 1px solid var(--rule);
+}
+[data-look="classic"] .eyebrow {
+  display: none;
+}
+[data-look="classic"] .head .muted {
+  font-size: 12px;
+}
+/* Title bar and toolbar */
+[data-look="classic"] .top {
+  background: linear-gradient(#fdfdfe, #e4e8ec);
+  backdrop-filter: none;
+  padding: 6px 12px;
+  gap: 14px;
+  border-bottom: 1px solid #a9b3bd;
+}
+[data-look="classic"] .word {
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: 16px;
+}
+[data-look="classic"] .product {
+  font-family: var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 12px;
+  border: 0;
+  padding: 0;
+  color: var(--fog);
+}
+[data-look="classic"] .where {
+  font-weight: 600;
+  color: var(--white);
+}
+[data-look="classic"] .mode,
+[data-look="classic"] .seg {
+  border-radius: 3px;
+  padding: 0;
+  background: #fff;
+  border-color: #a9b3bd;
+}
+[data-look="classic"] .mode label,
+[data-look="classic"] .seg label {
+  border-radius: 0;
+  padding: 3px 10px;
+  font-family: var(--sans);
+  letter-spacing: 0;
+  border-right: 1px solid var(--rule);
+}
+[data-look="classic"] .mode label:last-child,
+[data-look="classic"] .seg label:last-child {
+  border-right: 0;
+}
+[data-look="classic"] .mode label.on,
+[data-look="classic"] .seg label.on {
+  background: var(--phos);
+  color: #fff;
+}
+/* Explorer pane */
+[data-look="classic"] .body {
+  grid-template-columns: 208px minmax(0, 1fr);
+}
+[data-look="classic"] .side {
+  background: #f6f7f9;
+  padding: 8px 6px;
+  gap: 8px;
+  top: 41px;
+  max-height: calc(100vh - 41px);
+  border-right-color: #a9b3bd;
+}
+[data-look="classic"] .navhead {
+  font: 600 11px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--fog);
+  margin: 0 6px 2px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--rule);
+}
+[data-look="classic"] .side button {
+  background: none;
+  border: 0;
+  border-radius: 2px;
+  padding: 3px 8px 3px 14px;
+  font-size: 13px;
+  color: var(--white);
+}
+[data-look="classic"] .side button small,
+[data-look="classic"] .side button.on small,
+[data-look="classic"] .side button:hover small {
+  display: none;
+}
+[data-look="classic"] .side button:hover {
+  background: #e5f1fb;
+}
+[data-look="classic"] .side button.on {
+  background: var(--phos-g);
+  box-shadow: inset 0 0 0 1px #7eb4ea;
+}
+/* Work area */
+[data-look="classic"] .page {
+  max-width: none;
+  padding: 10px 12px 16px;
+  gap: 10px;
+}
+[data-look="classic"] .panel,
+[data-look="classic"] .kpi {
+  border-radius: 2px;
+  padding: 10px 12px;
+  border-color: #b9c2cb;
+}
+[data-look="classic"] .two,
+[data-look="classic"] .three {
+  gap: 10px;
+}
+[data-look="classic"] .kpis {
+  gap: 6px;
+}
+[data-look="classic"] .kpi {
+  padding: 6px 10px;
+  gap: 2px;
+}
+[data-look="classic"] .kpi .num {
+  font-size: 17px;
+  font-weight: 600;
+}
+[data-look="classic"] .kpi .label {
+  font-size: 11px;
+}
+/* Buttons and fields */
+[data-look="classic"] button {
+  border-radius: 2px;
+  padding: 3px 12px;
+  background: linear-gradient(#fdfdfd, #e7eaed);
+  border-color: #a9b3bd;
+}
+[data-look="classic"] button:hover {
+  background: linear-gradient(#f1f8fe, #dcecfc);
+  border-color: #3c7fb1;
+}
+[data-look="classic"] button.primary {
+  background: linear-gradient(#2b7fd0, #0a64b4);
+  border-color: #08508f;
+  color: #fff;
+}
+[data-look="classic"] button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--phos) 40%, transparent);
+}
+[data-look="classic"] button.link:hover {
+  color: var(--phos);
+  text-decoration-color: currentColor;
+}
+[data-look="classic"] .field {
+  margin-bottom: 6px;
+  gap: 2px;
+}
+[data-look="classic"] .field span {
+  font-size: 11.5px;
+}
+[data-look="classic"] .field input,
+[data-look="classic"] .field select,
+[data-look="classic"] .search,
+[data-look="classic"] input.cell {
+  background: #fff;
+  border-radius: 1px;
+  padding: 2px 6px;
+  border-color: #a9b3bd;
+}
+[data-look="classic"] .check {
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+[data-look="classic"] .subtabs {
+  gap: 0;
+  border-bottom: 1px solid #a9b3bd;
+  align-items: end;
+}
+[data-look="classic"] .subtabs button {
+  border-radius: 3px 3px 0 0;
+  margin-bottom: -1px;
+  margin-right: 2px;
+  padding: 4px 12px;
+  background: linear-gradient(#f4f6f8, #e3e7eb);
+}
+[data-look="classic"] .subtabs button.on {
+  background: #fff;
+  border-color: #a9b3bd;
+  border-bottom-color: #fff;
+  color: var(--white);
+  font-weight: 600;
+}
+/* Grids: spreadsheet-like, square, ruled, zebra */
+[data-look="classic"] .grid {
+  font-size: 12.5px;
+  border: 1px solid #b9c2cb;
+}
+[data-look="classic"] .grid th {
+  background: linear-gradient(#f8f9fa, #e6e9ec);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 6px;
+  border: 1px solid #c4ccd4;
+}
+[data-look="classic"] .grid td {
+  padding: 2px 6px;
+  border: 1px solid #dde2e7;
+}
+[data-look="classic"] .grid tbody tr:nth-child(even) td {
+  background: #f6f8fa;
+}
+[data-look="classic"] .grid tbody tr:hover td {
+  background: #e5f1fb;
+}
+[data-look="classic"] .grid tr.sel td {
+  background: var(--phos-g);
+}
+[data-look="classic"] .grid tfoot td {
+  background: #eef1f4;
+  font-weight: 600;
+}
+[data-look="classic"] .tag {
+  border-radius: 2px;
+  font-family: var(--sans);
+}
+/* Status bar */
+[data-look="classic"] .foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 0;
+  padding: 0;
+  font-size: 12px;
+  color: var(--fog);
+  background: linear-gradient(#eef1f4, #dfe4e9);
+  border-top: 1px solid #a9b3bd;
+}
+.foot .cell {
+  padding: 3px 12px;
+  border-right: 1px solid var(--rule);
+  white-space: nowrap;
+}
+.foot .cell.grow {
+  flex: 1;
+  border-right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lookbtn {
+  font-size: 12px;
+}
+/* The well list beside an open well */
+.wellsplit {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.wellpane {
+  position: sticky;
+  top: 52px;
+  max-height: calc(100vh - 100px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.wellpane .search {
+  margin: 6px;
+  min-width: 0;
+}
+.wellpane .list {
+  overflow-y: auto;
+}
+.wellpane table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.wellpane td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wellpane td.n {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wellpane tr:hover td {
+  background: var(--ink-2);
+}
+.wellpane tr.on td {
+  background: var(--phos-g);
+  font-weight: 600;
+}
+.wellpane .count {
+  margin: 0;
+  padding: 4px 8px;
+  border-top: 1px solid var(--rule);
+  color: var(--fog);
+  font-family: inherit;
+}
+@media (max-width: 1100px) {
+  .wellsplit {
+    grid-template-columns: 1fr;
+  }
+  .wellpane {
+    display: none;
+  }
+}
+@media print {
+  .wellpane,
+  .foot .cell {
+    display: none;
+  }
+}
+/* Graph toolbar and curve styles */
+.graphbar {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.graphbar .row {
+  align-items: center;
+}
+.graphbar .field.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.graphbar .seg label {
+  font-size: 12px;
+}
+.curvestyles {
+  display: grid;
+  gap: 8px;
+}
+.curvestyles input[type="color"] {
+  width: 36px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  background: none;
+}
+.curvestyles td {
+  vertical-align: middle;
+}
+.swatch {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.legend li .swatch {
+  margin-right: 2px;
+}
+[data-look="classic"] .chart .plot {
+  background: #fff;
+  border: 1px solid #b9c2cb;
+}
+[data-look="classic"] .gridline {
+  stroke: #e1e5ea;
+}
+[data-look="classic"] .grid td > .muted.small {
+  display: inline;
+  margin-left: 8px;
+}
