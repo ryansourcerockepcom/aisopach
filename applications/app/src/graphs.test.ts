@@ -33,3 +33,17 @@ test("a stored template missing pieces is made whole", () => {
   assert.equal(t.curves.oilFc.mark, "line");
   assert.equal(t.curves.gasHist.mark, "points");
 });
+
+test("each pane of the four-graph view draws a known template", async () => {
+  const g = await import("./graphs.ts");
+  assert.equal(g.paneIds().length, 4);
+  assert.equal(g.paneSetup("cum", true).x, "cumGas");
+  assert.equal(g.paneSetup("cum", false).x, "cumOil");
+  assert.equal(g.paneSetup("rate-months-loglog", false).scale, "loglog");
+  // A deleted or unknown template falls back to rate against time.
+  assert.equal(g.paneSetup("t-gone", false).id, "rate-time-semilog");
+  g.setPane(2, "rate-time-cartesian");
+  assert.equal(g.paneIds()[2], "rate-time-cartesian");
+  g.setLayout("one");
+  assert.equal(g.currentLayout(), "one");
+});

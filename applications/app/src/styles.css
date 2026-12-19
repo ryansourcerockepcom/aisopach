@@ -2951,3 +2951,430 @@ td.projcell form.row {
 .crumbs .badgehit {
   margin-right: 6px;
 }
+
+/* ---------- the well's ribbon and the four-graph view (every look) ---------- */
+.wellribbon {
+  border: 1px solid var(--rule);
+  background: var(--ink-1);
+  margin-bottom: 8px;
+}
+.ribbonrow {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 10px 4px;
+  flex-wrap: wrap;
+}
+.ribbonrow h1 {
+  margin: 0;
+}
+.ribbonrow .meta {
+  margin: 0;
+  color: var(--fog);
+  font-size: 12px;
+}
+.ribbonrow .stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ribbongroups {
+  display: flex;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--rule);
+}
+.rgroup {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--rule);
+  min-width: 0;
+}
+.rbody {
+  flex: 1;
+  display: flex;
+  gap: 4px 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+}
+.rcap {
+  text-align: center;
+  font-size: 11px;
+  color: var(--dim);
+  padding: 1px 8px 3px;
+}
+.rstream {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.rstream b {
+  font-weight: 600;
+}
+.rstream.oil b {
+  color: var(--oil);
+}
+.rstream.gas b {
+  color: var(--gas);
+}
+.rstream.water b {
+  color: var(--water);
+}
+.rstream .dim {
+  color: var(--dim);
+}
+.rkpi {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.rkpi span {
+  font-size: 11px;
+  color: var(--fog);
+}
+.rkpi b {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.panes.one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pane {
+  border: 1px solid var(--rule);
+  background: var(--ink-1);
+  min-width: 0;
+}
+.panetab {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  padding: 3px 4px 0;
+  background: var(--ink-2);
+  border-bottom: 1px solid var(--rule);
+}
+.panetab select {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+  border: 1px solid var(--rule);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--ink-1);
+  color: inherit;
+  max-width: 100%;
+  margin-bottom: -1px;
+}
+.panebtn {
+  font-size: 11px;
+  padding: 1px 8px;
+  margin-bottom: 3px;
+}
+.pane .chart {
+  padding: 4px 6px 6px;
+}
+.chart.compact .chart-head {
+  margin-bottom: 2px;
+}
+/* Each pane is small: the ribbon names the streams in their colours, so the legend is left off. */
+.chart.compact .chart-head {
+  display: none;
+}
+.chart.compact .tick {
+  font-size: 17px;
+}
+.chart.compact .editbar {
+  margin-bottom: 4px;
+}
+@media (max-width: 1200px) {
+  .panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Workstation look (the default): the desktop reserves workspace in the PHDwin product video.
+   A charcoal title bar and ribbon, light grey panes with tab strips, a rose-tinted case list, four graphs to a
+   well, a grey status bar. Built on the classic look (data-look="classic"), so only what differs is here. ---- */
+:root[data-skin="workstation"] {
+  --ink-0: #d9d9d9;
+  --ink-1: #ffffff;
+  --ink-2: #ececec;
+  --phos: #1d5fa8;
+  --phos-g: #f3c9c4;
+  --rule: #b7b7b7;
+  --rose: #fbe4e2;
+  --rose-on: #f1b9b2;
+  --char-1: #4a4a4a;
+  --char-2: #2b2b2b;
+  --char-ink: #ececec;
+  --char-dim: #a9a9a9;
+  --char-rule: #5c5c5c;
+  --gold: #e3c04f;
+}
+[data-skin="workstation"] body {
+  background: var(--ink-0);
+}
+/* Title bar: charcoal, like the desktop ribbon's top */
+[data-skin="workstation"] .top {
+  background: linear-gradient(var(--char-1), var(--char-2));
+  border-bottom: 1px solid #1a1a1a;
+  color: var(--char-ink);
+}
+[data-skin="workstation"] .top .word,
+[data-skin="workstation"] .top .where,
+[data-skin="workstation"] .top b {
+  color: #fff;
+}
+[data-skin="workstation"] .top .product,
+[data-skin="workstation"] .top .crumbs .sep {
+  color: var(--char-dim);
+}
+[data-skin="workstation"] .top button.link {
+  color: var(--gold);
+  text-decoration-color: color-mix(in srgb, var(--gold) 50%, transparent);
+}
+[data-skin="workstation"] .top select {
+  background: #3a3a3a;
+  color: #fff;
+  border: 1px solid var(--char-rule);
+}
+[data-skin="workstation"] .top button:not(.link):not(.badgehit),
+[data-skin="workstation"] .top summary,
+[data-skin="workstation"] .top .setchip {
+  background: linear-gradient(#5a5a5a, #3c3c3c);
+  color: var(--char-ink);
+  border: 1px solid #1f1f1f;
+  border-radius: 2px;
+}
+[data-skin="workstation"] .top button:not(.link):not(.badgehit):hover,
+[data-skin="workstation"] .top summary:hover {
+  background: linear-gradient(#6a6a6a, #4a4a4a);
+  border-color: var(--gold);
+}
+[data-skin="workstation"] .findbtn {
+  border-radius: 2px;
+  color: var(--char-dim);
+}
+[data-skin="workstation"] .findbtn kbd {
+  border-color: var(--char-rule);
+}
+/* Explorer: grey, with dark caption strips like the case tree's header */
+[data-skin="workstation"] .side {
+  background: #f0f0f0;
+  border-right: 1px solid #9a9a9a;
+  padding: 0 0 8px;
+  gap: 4px;
+}
+[data-skin="workstation"] .navhead {
+  margin: 0 0 2px;
+  padding: 3px 10px;
+  background: linear-gradient(#5a5a5a, #3a3a3a);
+  color: #f2f2f2;
+  border: 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+[data-skin="workstation"] .side button:hover {
+  background: var(--rose);
+}
+[data-skin="workstation"] .side button.on {
+  background: var(--rose-on);
+  box-shadow: inset 3px 0 0 #b3343c;
+  font-weight: 600;
+}
+/* Panels: square, grey caption bars */
+[data-skin="workstation"] .panel,
+[data-skin="workstation"] .kpi {
+  border-radius: 0;
+  border-color: var(--rule);
+}
+[data-skin="workstation"] .panel > h2:first-child {
+  background: linear-gradient(#f4f4f4, #dedede);
+  border-bottom-color: var(--rule);
+}
+[data-skin="workstation"] button {
+  background: linear-gradient(#fdfdfd, #e4e4e4);
+  border-color: #a3a3a3;
+}
+[data-skin="workstation"] button:hover {
+  background: linear-gradient(#fffaf0, #f6e7bd);
+  border-color: #b8962e;
+}
+[data-skin="workstation"] .mode label.on,
+[data-skin="workstation"] .seg label.on {
+  background: linear-gradient(#5a5a5a, #3a3a3a);
+  color: #fff;
+}
+[data-skin="workstation"] .subtabs button {
+  background: linear-gradient(#f0f0f0, #d8d8d8);
+}
+[data-skin="workstation"] .subtabs button.on {
+  background: #fff;
+}
+[data-skin="workstation"] .grid th {
+  background: linear-gradient(#f6f6f6, #e0e0e0);
+}
+[data-skin="workstation"] .grid tbody tr:hover td {
+  background: var(--rose);
+}
+/* The case list beside a well: rose rows, the open one darker */
+[data-skin="workstation"] .wellpane {
+  border-radius: 0;
+  background: #fff;
+}
+[data-skin="workstation"] .wellpane .search {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  padding: 4px 8px;
+}
+[data-skin="workstation"] .wellpane .search::placeholder {
+  color: #8a8a8a;
+}
+[data-skin="workstation"] .wellpane td {
+  background: var(--rose);
+  border-bottom: 1px solid #f3d3d0;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+[data-skin="workstation"] .wellpane tr:hover td {
+  background: #f8d4d0;
+}
+[data-skin="workstation"] .wellpane tr.on td {
+  background: var(--rose-on);
+  box-shadow: inset 0 1px 0 #c98a83, inset 0 -1px 0 #c98a83;
+}
+[data-skin="workstation"] .wellpane .count {
+  background: linear-gradient(#f0f0f0, #dcdcdc);
+}
+/* The well's ribbon: charcoal, grouped, captions under each group */
+[data-skin="workstation"] .wellribbon {
+  background: linear-gradient(#474747, #2e2e2e);
+  border-color: #1a1a1a;
+  color: var(--char-ink);
+}
+[data-skin="workstation"] .wellribbon h1 {
+  color: #fff;
+  font-size: 16px;
+}
+[data-skin="workstation"] .wellribbon .meta,
+[data-skin="workstation"] .wellribbon .rkpi span,
+[data-skin="workstation"] .wellribbon .stepper .small {
+  color: var(--char-dim);
+}
+[data-skin="workstation"] .wellribbon button.link {
+  color: var(--gold);
+}
+[data-skin="workstation"] .wellribbon .stepper button {
+  background: linear-gradient(#5a5a5a, #3c3c3c);
+  color: var(--char-ink);
+  border-color: #1f1f1f;
+}
+[data-skin="workstation"] .ribbongroups {
+  border-top-color: #1f1f1f;
+  background: linear-gradient(#3d3d3d, #2a2a2a);
+}
+[data-skin="workstation"] .rgroup {
+  border-right: 1px solid var(--char-rule);
+}
+[data-skin="workstation"] .rcap {
+  color: var(--char-dim);
+  border-top: 1px solid #262626;
+}
+[data-skin="workstation"] .rkpi b {
+  color: #fff;
+}
+[data-skin="workstation"] .rstream.oil b {
+  color: #74cf74;
+}
+[data-skin="workstation"] .rstream.gas b {
+  color: #f37a7a;
+}
+[data-skin="workstation"] .rstream.water b {
+  color: #7fb3f2;
+}
+[data-skin="workstation"] .rstream .dim {
+  color: #8a8a8a;
+}
+[data-skin="workstation"] .wellribbon .seg {
+  background: #2a2a2a;
+  border-color: #1f1f1f;
+}
+[data-skin="workstation"] .wellribbon .seg label {
+  color: var(--char-ink);
+  border-right-color: var(--char-rule);
+}
+[data-skin="workstation"] .wellribbon .seg label.on {
+  background: linear-gradient(#f1d77a, var(--gold));
+  color: #1a1a1a;
+}
+/* Graph panes: grey tab strip, white plot with banded rows, coloured axis edge */
+[data-skin="workstation"] .pane {
+  border-color: #9a9a9a;
+}
+[data-skin="workstation"] .panetab {
+  background: linear-gradient(#e6e6e6, #cfcfcf);
+  border-bottom-color: #9a9a9a;
+}
+[data-skin="workstation"] .panetab select {
+  background: #fff;
+  border-color: #9a9a9a;
+  font-weight: 600;
+}
+[data-skin="workstation"] .pane .chart .plot {
+  border: 0;
+  background: repeating-linear-gradient(#fff 0 22px, #f5f5f5 22px 44px);
+}
+[data-skin="workstation"] .gridline {
+  stroke: #dedede;
+}
+/* Status bar */
+[data-skin="workstation"] .foot {
+  background: linear-gradient(#e4e4e4, #cdcdcd);
+  border-top-color: #8f8f8f;
+  color: #3a3a3a;
+}
+[data-skin="workstation"] .foot .cell {
+  border-right-color: #a8a8a8;
+}
+.chart.compact .regime-label {
+  font-size: 13px;
+}
+/* In a pane, the hand-adjust bar sits over the top of the plot instead of pushing the graph down. */
+.chart.compact {
+  position: relative;
+}
+.chart.compact .editbar {
+  position: absolute;
+  top: 4px;
+  left: 50px;
+  right: 8px;
+  z-index: 2;
+  gap: 4px 10px;
+  padding: 3px 8px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--ink-1) 92%, transparent);
+}
+.chart.compact .editbar .muted.small {
+  display: none;
+}
+.chart.compact .editbar .num input {
+  width: 64px;
+}
+[data-skin="workstation"] .side {
+  min-height: calc(100vh - 41px);
+}
+.chart .handle.end {
+  cursor: move;
+}
+.chart .handletip {
+  font-weight: 600;
+  pointer-events: none;
+}

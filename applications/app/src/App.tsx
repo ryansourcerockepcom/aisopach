@@ -195,6 +195,28 @@ function HelpButton({ onClick }: { onClick: () => void }) {
 
 const LARGE = "aisopach-forecast/large-text";
 const LOOK = "aisopach-forecast/look";
+// The look picked since the workstation look arrived. Before it, everyone was stored as "classic" by default, so
+// only a stored "dark" (a real choice) carries over from the old key.
+const LOOK_CHOSEN = "aisopach-forecast/look-chosen";
+export type Look = "workstation" | "classic" | "dark";
+const LOOKS: [Look, string][] = [
+  ["workstation", "Workstation look"],
+  ["classic", "Classic look"],
+  ["dark", "Dark look"],
+];
+function readLook(): Look {
+  const v = localStorage.getItem(LOOK_CHOSEN);
+  if (v === "workstation" || v === "classic" || v === "dark") return v;
+  return localStorage.getItem(LOOK) === "dark" ? "dark" : "workstation";
+}
+/** The workstation look is the classic one with a charcoal ribbon and its own panes on top (data-skin). */
+function applyLook(look: Look) {
+  document.documentElement.dataset.look = look === "dark" ? "dark" : "classic";
+  if (look === "workstation") document.documentElement.dataset.skin = "workstation";
+  else delete document.documentElement.dataset.skin;
+}
+// Before any project opens (the portfolio and the project builder wear the same look).
+applyLook(readLook());
 const WHO = "aisopach-forecast/who";
 
 /** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
@@ -410,11 +432,11 @@ function Workbench({
   useEffect(() => {
     localStorage.setItem(LARGE, large ? "1" : "0");
   }, [large]);
-  // Classic (light, dense, desktop) is the default; dark is kept for those who prefer it.
-  const [look, setLook] = useState<"classic" | "dark">(() => (localStorage.getItem(LOOK) === "dark" ? "dark" : "classic"));
+  // Workstation (charcoal ribbon, grey panes, four graphs to a well) is the default; classic and dark stay.
+  const [look, setLook] = useState<Look>(readLook);
   useEffect(() => {
-    localStorage.setItem(LOOK, look);
-    document.documentElement.dataset.look = look;
+    localStorage.setItem(LOOK_CHOSEN, look);
+    applyLook(look);
   }, [look]);
   const [chosenSet, setCaseSet] = useState<CaseSet>("1P");
   // Under the SEC only reserves exist, so a resource class picked under PRMS falls back to proved.
@@ -673,9 +695,12 @@ function Workbench({
               View <span aria-hidden="true">▾</span>
             </summary>
             <div className="viewlist" role="menu">
-              <button type="button" role="menuitem" onClick={() => setLook((x) => (x === "classic" ? "dark" : "classic"))}>
-                {look === "classic" ? "Dark look" : "Classic look"}
-              </button>
+              {LOOKS.map(([k, label]) => (
+                <button key={k} type="button" role="menuitemradio" aria-checked={look === k} onClick={() => setLook(k)}>
+                  {look === k ? "✓ " : ""}
+                  {label}
+                </button>
+              ))}
               <button type="button" role="menuitemcheckbox" aria-checked={large} onClick={() => setLarge((x) => !x)}>
                 {large ? "Normal text size" : "Larger text"}
               </button>

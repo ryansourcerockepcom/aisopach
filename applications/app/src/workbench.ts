@@ -415,13 +415,14 @@ export const emptyBook = (asOf: string): Book => ({
   settings: defaultSettings(asOf),
 });
 
-/** Daily rates for the decline chart: history as recorded, forecast from the engine's rows, 20 years past the last history. */
-export function declineSeries(c: WellCase, run: CaseRun | undefined) {
+/** Daily rates for the decline chart: history as recorded, forecast from the engine's rows, `months` past the last history
+ * (20 years unless asked; the well screen passes the whole life so a dragged curve can be carried further out). */
+export function declineSeries(c: WellCase, run: CaseRun | undefined, months = 240) {
   const history = c.history.map((h) => {
     const d = h.days || daysInMonth(h.month);
     return { month: h.month, oil: h.oil / d, gas: h.gas / d, water: (h.water ?? 0) / d };
   });
-  const lastShown = addMonths(c.history.at(-1)?.month ?? c.startMonth ?? "2000-01", 240);
+  const lastShown = addMonths(c.history.at(-1)?.month ?? c.startMonth ?? "2000-01", months);
   const forecast = (run?.econ?.rows ?? [])
     .filter((r) => r.month <= lastShown)
     .map((r) => {
