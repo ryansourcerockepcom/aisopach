@@ -48,9 +48,18 @@ pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String
     let optional = |name: String| {
         let ssm = ssm.clone();
         async move {
-            match ssm.get_parameter().name(&name).with_decryption(true).send().await {
+            match ssm
+                .get_parameter()
+                .name(&name)
+                .with_decryption(true)
+                .send()
+                .await
+            {
                 Ok(out) => Ok(out.parameter.and_then(|p| p.value).unwrap_or_default()),
-                Err(e) if e.as_service_error().is_some_and(|se| se.is_parameter_not_found()) => {
+                Err(e)
+                    if e.as_service_error()
+                        .is_some_and(|se| se.is_parameter_not_found()) =>
+                {
                     eprintln!("ssm {name} is not set: Stripe calls will refuse until it is");
                     Ok(String::new())
                 }
