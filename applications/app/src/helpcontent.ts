@@ -3,7 +3,7 @@
 // word in the glossary.
 
 export interface Guide {
-  /** The screen's key (App.tsx's Tab), or "projects-home" for the list of all projects. */
+  /** The screen's key (App.tsx's Tab), or "portfolio" / "new-project" outside a project. */
   key: string;
   title: string;
   /** One sentence: what this screen is for. */
@@ -20,20 +20,30 @@ export interface Faq {
 
 export const GUIDES: Guide[] = [
   {
-    key: "projects-home",
-    title: "All projects",
-    what: "Every project you keep in this browser. Each project is its own book: fields, leases, wells, prices and reports.",
+    key: "portfolio",
+    title: "Portfolio",
+    what: "Every project at once: what the whole portfolio is worth, each project's settings side by side, and the biggest fields across all of them.",
     steps: [
-      "Click a project's card to open it. It opens on its fields, leases and wells.",
-      "Start a new project with New project. It starts with the open project's settings, which you can change.",
-      "Come back here any time with All projects at the top, or the AIsopach logo.",
+      "Click a project to go into it, or a field to open that field.",
+      "Compare settings across projects, and copy a setting from one project to others in one go.",
+      "Build a new project with the New project button.",
     ],
     tips: ["Projects are saved in this browser. Download a backup from Reports before clearing your browser."],
   },
   {
+    key: "new-project",
+    title: "New project",
+    what: "Build a project on one page: its name and settings, its fields and leases, and where its wells go.",
+    steps: [
+      "Name the project and choose its settings, or start from another project's.",
+      "Type or paste the list of fields and leases.",
+      "Choose where the wells go, then create it. Everything can be changed later.",
+    ],
+  },
+  {
     key: "dashboard",
     title: "Home",
-    what: "What the book is worth, by reserves category, and the next step of the job you are doing.",
+    what: "What the project is worth, its fields, and the next step of the job you are doing.",
     steps: [
       "Pick the job you are working on under What are you working on? (year-end, bank, a deal, new wells).",
       "Follow the next step it shows: the button goes straight to the right screen.",
@@ -65,15 +75,14 @@ export const GUIDES: Guide[] = [
     tips: ["Add a well by hand from Find anything (Ctrl+K): type \"add a well\"."],
   },
   {
-    key: "projects",
-    title: "Fields, leases and wells",
-    what: "This project's fields, the leases in them, and the wells on each lease.",
+    key: "assets",
+    title: "Fields and wells",
+    what: "The project's fields, leases and wells as a tree, with a dashboard for whatever you pick.",
     steps: [
-      "Add a field, then add leases to it.",
-      "Put wells in a field or on a lease. Typing a field or lease name on a well links it, or creates it.",
-      "Click a field or lease to see its wells and totals.",
+      "Pick the project, a field or a lease in the tree to see its value, production and wells.",
+      "Drag wells onto a field or a lease to move them, or a lease onto a field. Or tick wells and use Move to.",
+      "Click a well to open its forecast.",
     ],
-    tips: ["A lease's field wins over a field typed on one of its wells."],
   },
   {
     key: "checks",
@@ -87,7 +96,7 @@ export const GUIDES: Guide[] = [
   },
   {
     key: "decks",
-    title: "Prices and differentials",
+    title: "Prices",
     what: "The price decks the book runs on, the NYMEX strip, and differentials and gas terms by area.",
     steps: [
       "Choose which deck the book runs on, or add a deck.",
@@ -99,7 +108,7 @@ export const GUIDES: Guide[] = [
   },
   {
     key: "typecurves",
-    title: "New wells (type curves)",
+    title: "Type curves",
     what: "Build a type curve from wells you already have and apply it to locations not yet drilled.",
     steps: [
       "Pick the analog wells: by area, formation or by hand.",
@@ -169,7 +178,7 @@ export const GUIDES: Guide[] = [
     title: "Canada (NI 51-101)",
     what: "Crown royalties for Alberta, B.C. and Saskatchewan, Canadian tax and the Form 51-101F1 tables.",
     steps: [
-      "Switch the reporting standard to NI 51-101 at the top.",
+      "Set the reporting standard to NI 51-101 in Project settings.",
       "Check prices, escalation, exchange rate and tax pools.",
       "Review the Crown royalty for each well and download the F1 tables.",
     ],
@@ -214,7 +223,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: "How do I switch between SEC, SPE-PRMS and NI 51-101?",
-    a: "Use the Reporting standard switch at the top. Each project keeps its own.",
+    a: "In Project settings (or click the standard, currency and date chip at the top). Each project keeps its own.",
   },
   {
     q: "Can I undo a change?",
@@ -222,7 +231,7 @@ export const FAQ: Faq[] = [
   },
   {
     q: "The text is too small.",
-    a: "Press A+ at the top right for larger text, or change it under Project settings, Just for you.",
+    a: "Open View at the top right and choose Larger text.",
   },
   {
     q: "Can I ask for a feature or report a problem?",

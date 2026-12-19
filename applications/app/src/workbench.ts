@@ -476,21 +476,25 @@ export interface Evaluation {
 export function evaluate(book: Book): Evaluation {
   // Behind-pipe zones start when the zone above stops, so cases run in that order (zones.ts).
   const { runs } = zoneReady(book);
+  return { runs, dashboard: dashboardOf(book, runs) };
+}
+
+/** The dashboard for some of the book's wells (a field, a lease, one well), or all of them. */
+export function dashboardOf(book: Book, runs: Map<string, CaseRun>, ids?: Iterable<string>): Dashboard {
   const s = book.settings;
+  const only = ids ? new Set(ids) : null;
   const inputs = book.cases.flatMap((c) => {
+    if (only && !only.has(c.id)) return [];
     const econ = runs.get(c.id)?.econ;
     return econ ? [{ case: econ, meta: c.meta }] : [];
   });
-  return {
-    runs,
-    dashboard: dashboard(inputs, {
-      mode: s.mode,
-      asOf: s.asOf,
-      deckBasis: s.secPrices ? "sec_average" : "forecast",
-      costsEscalated: s.costEscPct !== 0,
-      boeGas: DEFAULT_KNOBS.boeGas,
-    }),
-  };
+  return dashboard(inputs, {
+    mode: s.mode,
+    asOf: s.asOf,
+    deckBasis: s.secPrices ? "sec_average" : "forecast",
+    costsEscalated: s.costEscPct !== 0,
+    boeGas: DEFAULT_KNOBS.boeGas,
+  });
 }
 
 // ---------- import ----------

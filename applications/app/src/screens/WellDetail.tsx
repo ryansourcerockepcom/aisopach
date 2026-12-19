@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
-import { DeclineChart } from "../charts.tsx";
+import { type CurveEdit, DeclineChart } from "../charts.tsx";
+import { fromStart } from "../curveedit.ts";
 import {
   addMonths,
   type ArpsForm,
@@ -115,6 +116,7 @@ export function WellDetail({
   c,
   run,
   back,
+  backLabel,
   save,
   remove,
   copy,
@@ -127,6 +129,8 @@ export function WellDetail({
   run: CaseRun | undefined;
   position?: { at: number; of: number; prev: () => void; next: () => void; prevName: string; nextName: string };
   back: () => void;
+  /** What "back" returns to, e.g. "Spraberry Trend"; all wells when not given. */
+  backLabel?: string;
   openWell?: (id: string) => void;
   addZoneHere?: () => void;
   save: (c: WellCase) => void;
@@ -156,7 +160,7 @@ export function WellDetail({
     <>
       <nav className="wellnav" aria-label="Wells">
         <button type="button" className="link" onClick={back} title="Back to the list (Esc)">
-          ← All wells
+          ← {backLabel ?? "All wells"}
         </button>
         {position && position.of > 1 && (
           <div className="stepper">
@@ -209,7 +213,7 @@ export function WellDetail({
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
-        <DeclineChart history={history} forecast={forecast} />
+        <DeclineChart history={history} forecast={forecast} edit={curveEdit(c, run, set, chain.length > 1)} />
         {run?.forecast?.notes.length ? (
           <ul className="notes">
             {run.forecast.notes.map((n) => (
@@ -255,13 +259,40 @@ export function WellDetail({
 
 // ---------- forecast ----------
 
-const fitted = (s: StreamModel | null | undefined): (ArpsParams & { r2?: number; months?: number }) | null => {
+const fitted = (s: StreamModel | null | undefined): (ArpsParams & { r2?: number; months?: number; shift?: number }) | null => {
   if (!s || isSegmented(s)) return null;
   const a = arpsOf(s);
   return a.refused ? null : a;
 };
 
 type Stream = "oil" | "gas" | "water";
+
+/** A stream's Arps numbers from the forecast start: what the graph drags and what "by hand" starts from. */
+const fromForecastStart = (run: CaseRun | undefined, stream: Stream): ArpsParams | null => {
+  const fit = fitted(run?.forecast?.[stream]);
+  if (!fit) return null;
+  return fromStart(fit, (run?.forecast?.tStart ?? 0) - (fit.shift ?? 0));
+};
+
+/** What the decline graph may drag: oil, gas and water when each is a fit or set by hand (not segments or a ratio).
+ * A drop saves the stream as "by hand" with the new numbers. */
+function curveEdit(c: WellCase, run: CaseRun | undefined, set: (p: Partial<WellCase>) => void, zones: boolean): CurveEdit {
+  const f: WellForecast = c.forecast ?? {};
+  const pick = (s: Stream): ArpsParams | null => {
+    if (f[s] === "segments" || f[s] === "ratio") return null;
+    if (s === "water") return f.water === "manual" && f.waterManual ? f.waterManual : fromForecastStart(run, s);
+    return fromForecastStart(run, s);
+  };
+  return {
+    off: zones ? "This graph adds up every zone, so open a zone to drag its forecast." : run?.forecast ? undefined : "Run the forecast first.",
+    params: { oil: pick("oil"), gas: pick("gas"), water: pick("water") },
+    commit: (s, p) => {
+      const v = { qi: r2(p.qi), di: r4(p.di), b: r4(p.b), dmin: r4(p.dmin) };
+      if (s === "water") set({ forecast: { ...f, water: "manual", waterManual: v } });
+      else set({ forecast: { ...f, [s]: "manual" }, [s === "oil" ? "oilOverride" : "gasOverride"]: v });
+    },
+  };
+}
 
 function ForecastTab({ c, run, set }: { c: WellCase; run: CaseRun | undefined; set: (p: Partial<WellCase>) => void }) {
   const f: WellForecast = c.forecast ?? {};
@@ -329,6 +360,7 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
   const unit = rateUnit(stream === "gas" ? "gas" : "oil", d);
   const model = run?.forecast?.[stream] ?? null;
   const fit = fitted(model);
+  const start = fromForecastStart(run, stream);
   const setF = (patch: Partial<WellForecast>) => set({ forecast: { ...f, ...patch } });
   const options: StreamMethod[] =
     stream === "oil" ? ["fit", "manual", "segments"] : stream === "gas" ? ["fit", "manual", "segments", "ratio"] : ["fit", "manual", "segments", "ratio"];
@@ -338,10 +370,10 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
   const choose = (m: StreamMethod) => {
     const patch: Partial<WellCase> = { forecast: { ...f, [stream]: m } };
     // Switching to "by hand" starts from the fitted numbers, so nothing jumps.
-    if (m === "manual" && fit && stream !== "water" && !override)
-      patch[stream === "oil" ? "oilOverride" : "gasOverride"] = { qi: r2(fit.qi), di: r4(fit.di), b: r4(fit.b), dmin: r4(fit.dmin) };
+    if (m === "manual" && start && stream !== "water" && !override)
+      patch[stream === "oil" ? "oilOverride" : "gasOverride"] = { qi: r2(start.qi), di: r4(start.di), b: r4(start.b), dmin: r4(start.dmin) };
     if (m === "manual" && stream === "water" && !f.waterManual)
-      patch.forecast = { ...f, water: m, waterManual: fit ? { qi: r2(fit.qi), di: r4(fit.di), b: r4(fit.b), dmin: r4(fit.dmin) } : { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 } };
+      patch.forecast = { ...f, water: m, waterManual: start ? { qi: r2(start.qi), di: r4(start.di), b: r4(start.b), dmin: r4(start.dmin) } : { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 } };
     if (m === "segments" && !f.segments?.[stream]?.segments.length) {
       const q0 = fit?.qi ?? tcStream?.qi ?? 100;
       patch.forecast = {

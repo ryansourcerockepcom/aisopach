@@ -30,7 +30,7 @@ export function HelpPanel({
   setView: (v: HelpView) => void;
   onClose: () => void;
   session: Session | null;
-  /** The screen in hand (App.tsx's tab, or "projects-home"). */
+  /** The screen in hand (App.tsx's tab, or "portfolio" / "new-project"). */
   screen: string;
   screenLabel: string;
   /** Opens a screen named by a guide. Absent on the projects list, where no project is open. */
@@ -96,7 +96,7 @@ function GuideView({ screen, onGo, onSend }: { screen: string; onGo?: (key: stri
                 <p className="eyebrow">{h.kind === "guide" ? "Screen" : h.kind === "faq" ? "Question" : "Word"}</p>
                 <b>{h.title}</b>
                 <p className="muted">{h.text}</p>
-                {h.kind === "guide" && h.key && onGo && h.key !== "projects-home" ? (
+                {h.kind === "guide" && h.key && onGo && !["portfolio", "new-project"].includes(h.key) ? (
                   <button type="button" className="link" onClick={() => onGo(h.key as string)}>
                     Go to {h.title}
                   </button>
