@@ -35,6 +35,9 @@ export interface ProjectInfo {
   /** How many wells it held when last saved, for the list. */
   wells: number;
   notes?: string;
+  /** Its picture and colour (projecticons.ts keys); unset shows a pump jack on a colour from its id. */
+  icon?: string;
+  color?: string;
   /** The project's own reporting standard, currency and units when last saved, for the list. */
   standard?: string;
   currency?: string;
@@ -119,7 +122,7 @@ const cleanName = (ix: ProjectIndex, name: string, except?: string) => {
 };
 
 /** A new project, opened; `book` copies one in (a duplicate), otherwise it starts empty. */
-export function createProject(kv: KV, name: string, book?: Book): ProjectIndex {
+export function createProject(kv: KV, name: string, book?: Book, look?: { icon?: string; color?: string }): ProjectIndex {
   const ix = loadIndex(kv);
   const id = projectId();
   if (book) kv.setItem(bookKey(id), JSON.stringify(book));
@@ -127,7 +130,16 @@ export function createProject(kv: KV, name: string, book?: Book): ProjectIndex {
     active: id,
     list: [
       ...ix.list,
-      { id, name: cleanName(ix, name), created: now(), updated: now(), wells: book?.cases.length ?? 0, ...(book ? settingsSummary(book) : {}) },
+      {
+        id,
+        name: cleanName(ix, name),
+        created: now(),
+        updated: now(),
+        wells: book?.cases.length ?? 0,
+        ...(book ? settingsSummary(book) : {}),
+        ...(look?.icon ? { icon: look.icon } : {}),
+        ...(look?.color ? { color: look.color } : {}),
+      },
     ],
   };
   saveIndex(kv, next);
@@ -140,6 +152,14 @@ export function renameProject(kv: KV, id: string, name: string, notes?: string):
     ...ix,
     list: ix.list.map((p) => (p.id === id ? { ...p, name: cleanName(ix, name, id), ...(notes !== undefined ? { notes } : {}) } : p)),
   };
+  saveIndex(kv, next);
+  return next;
+}
+
+/** Sets a project's picture and colour. */
+export function setProjectLook(kv: KV, id: string, look: { icon: string; color: string }): ProjectIndex {
+  const ix = loadIndex(kv);
+  const next = { ...ix, list: ix.list.map((p) => (p.id === id ? { ...p, icon: look.icon, color: look.color } : p)) };
   saveIndex(kv, next);
   return next;
 }

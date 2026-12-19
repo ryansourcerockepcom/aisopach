@@ -5,8 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { checkBook } from "../checks.ts";
 import { boe, usd } from "../format.ts";
 import { biggestFields, copySettings, saveSummary, settingsAcross, SHARED, summarize, totals } from "../portfolio.ts";
-import { createProject, deleteProject, type ProjectIndex, readBook, renameProject } from "../projects.ts";
+import { projectLook } from "../projecticons.ts";
+import { createProject, deleteProject, type ProjectIndex, readBook, renameProject, setProjectLook } from "../projects.ts";
 import { evaluate, withDefaults } from "../workbench.ts";
+import { BadgeButton, ProjectBadge } from "./ProjectIcon.tsx";
 
 export function PortfolioScreen({
   projects,
@@ -133,7 +135,8 @@ export function PortfolioScreen({
                 const share = s && t.pv1p > 0 ? s.pv1p / t.pv1p : 0;
                 return (
                   <tr key={p.id} className={p.id === projects.active ? "on" : ""}>
-                    <td>
+                    <td className="projcell">
+                      <BadgeButton look={projectLook(p)} name={p.name} onChange={(l) => setProjects(setProjectLook(kv, p.id, l))} />
                       {renaming?.id === p.id ? (
                         <form
                           className="row"
@@ -211,7 +214,7 @@ export function PortfolioScreen({
                             title="A copy of the whole project: fields, leases, wells, prices, settings and reports"
                             onClick={() => {
                               const bk = readBook(kv, p.id);
-                              const ix = createProject(kv, `${p.name} copy`, bk ?? undefined);
+                              const ix = createProject(kv, `${p.name} copy`, bk ?? undefined, projectLook(p));
                               onOpen(ix.active);
                             }}
                           >
@@ -245,7 +248,10 @@ export function PortfolioScreen({
                       <button type="button" className="link" onClick={() => onOpen(f.projectId, `field:${f.id}`)}>
                         {f.name}
                       </button>{" "}
-                      <span className="chip">{f.project}</span>
+                      <span className="chip withbadge">
+                        <ProjectBadge look={projectLook(projects.list.find((x) => x.id === f.projectId) ?? { id: f.projectId })} size={16} />
+                        {f.project}
+                      </span>
                     </td>
                     <td style={{ width: "40%" }}>
                       <span className="sharebar" style={{ width: `${Math.max(2, (f.pv1p / maxField) * 100)}%` }} />
