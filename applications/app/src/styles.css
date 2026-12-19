@@ -2052,6 +2052,7 @@ button.kpi.on {
 .chart .handle.held {
   stroke-width: 4;
   r: 9;
+}
 .bulkhead {
   display: flex;
   flex-wrap: wrap;
@@ -2111,4 +2112,329 @@ button.kpi.on {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- portfolio, breadcrumb, asset tree, project builder ---------- */
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.crumbs .sep {
+  color: var(--dim);
+}
+.crumbs .where {
+  border-left: 0;
+  padding-left: 0;
+  font-size: 14px;
+}
+.crumbs .projectpick select {
+  max-width: 260px;
+  font-weight: 600;
+}
+.setchip {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--phos-g);
+  color: var(--white);
+  border: 1px solid var(--rule);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip {
+  display: inline-block;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--fog);
+  white-space: nowrap;
+  vertical-align: middle;
+  font-weight: 400;
+}
+.chip.blue {
+  background: var(--phos-g);
+  color: var(--white);
+}
+.chip.amber {
+  color: var(--amber);
+  border-color: var(--amber);
+}
+.chip.green {
+  color: var(--oil);
+  border-color: var(--oil);
+}
+.kpi .num.warnnum {
+  color: var(--amber);
+}
+.sharebar {
+  display: inline-block;
+  height: 9px;
+  background: var(--phos);
+  border-radius: 1px;
+  vertical-align: middle;
+}
+.pad {
+  padding: 8px 12px;
+}
+.link.strong {
+  font-weight: 600;
+  text-align: left;
+}
+.grid.portfolio tr.on td {
+  background: var(--phos-g);
+}
+.rowacts {
+  white-space: nowrap;
+}
+.rowacts .link + .link {
+  margin-left: 10px;
+}
+.copypanel {
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.ticks {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.ticks legend {
+  font-size: 12px;
+  color: var(--fog);
+  margin-bottom: 4px;
+}
+.assets {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.tree {
+  position: sticky;
+  top: 52px;
+  max-height: calc(100vh - 110px);
+  overflow: auto;
+  background: var(--ink-1);
+  border: 1px solid var(--rule);
+  font-size: 13px;
+}
+.treebar {
+  padding: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.treebar input {
+  width: 100%;
+}
+.tn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px 2px 4px;
+  white-space: nowrap;
+  border: 1px dashed transparent;
+}
+.tn.d1 {
+  padding-left: 22px;
+}
+.tn.d2 {
+  padding-left: 40px;
+}
+.tree .tn button.caret,
+.tree .tn button.tlabel {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  min-height: 0;
+}
+.tn .caret {
+  width: 16px;
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--dim);
+  cursor: pointer;
+  text-align: center;
+}
+.tn .tlabel {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+.tn .icon {
+  display: inline-block;
+  width: 16px;
+  color: var(--phos);
+  font-size: 10px;
+}
+.tn.field .tlabel {
+  font-weight: 600;
+}
+.tn.field .tlabel .muted {
+  font-weight: 400;
+}
+.tn.field.none .tlabel,
+.tn.field.none .icon {
+  color: var(--amber);
+}
+.tn .tv {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.tn.sel {
+  background: var(--phos);
+}
+.tn.sel .tlabel,
+.tn.sel .tv,
+.tn.sel .muted,
+.tn.sel .icon,
+.tn.sel .caret {
+  color: #fff;
+}
+.tn.over {
+  border-color: var(--phos);
+  background: var(--phos-g);
+}
+.tn.well {
+  cursor: grab;
+}
+.tn.well.ticked {
+  background: var(--phos-g);
+}
+.tn .dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--white);
+  margin: 0 6px 1px 3px;
+}
+.tn .dot.full {
+  background: var(--white);
+}
+.tn:hover:not(.sel) {
+  background: var(--phos-g);
+}
+.tree .others {
+  border-top: 1px solid var(--rule);
+  padding-top: 4px;
+}
+.tree .others .navhead {
+  padding: 4px 10px;
+}
+.assetpane {
+  min-width: 0;
+}
+.assetpane .kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.assetpane tr[draggable] {
+  cursor: grab;
+}
+.nodeacts {
+  align-items: center;
+}
+.addbar,
+.bulkbar,
+.intobar {
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.bulkbar {
+  padding: 6px 12px;
+  margin: 0;
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  border-bottom: 1px solid var(--rule);
+}
+.intobar {
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  background: var(--phos-g);
+}
+.builder {
+  align-items: start;
+}
+.builder .field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.builder textarea,
+.builder input:not([type="radio"]),
+.builder select {
+  width: 100%;
+}
+@media (max-width: 900px) {
+  .assets {
+    grid-template-columns: 1fr;
+  }
+  .tree {
+    position: static;
+    max-height: 50vh;
+  }
+  .assetpane .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.viewmenu {
+  position: relative;
+}
+.viewmenu summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font-size: 13px;
+  user-select: none;
+}
+.viewmenu summary::-webkit-details-marker {
+  display: none;
+}
+.viewlist {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: grid;
+  min-width: 190px;
+  background: var(--ink-1);
+  border: 1px solid var(--rule);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+}
+.viewlist button {
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 6px 10px;
+  color: var(--white);
+}
+[data-look="classic"] .viewlist button {
+  background: none;
+  border: 0;
+}
+.viewlist button:hover {
+  background: var(--phos-g);
 }

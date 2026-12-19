@@ -1,0 +1,554 @@
+// One place for a project's assets: the tree (project › field › lease › well) on the left, and on the right the
+// dashboard of whatever is picked, the whole project, a field or a lease, with its wells. Drag wells onto a field or
+// a lease to move them, and a lease onto a field; or tick wells and use "Move to".
+import { type DragEvent, Fragment, useMemo, useState } from "react";
+import { StackedYears } from "../charts.tsx";
+import type { Issue } from "../checks.ts";
+import { PROVED, resourceClass } from "../engine/engine.ts";
+import { boe, DEFAULT_DISPLAY, moneyIn, usd } from "../format.ts";
+import {
+  addField,
+  addLease,
+  deleteField,
+  deleteLease,
+  editField,
+  editLease,
+  moveWells,
+  type OrgNode,
+  orgTree,
+} from "../org.ts";
+import type { ProjectIndex } from "../projects.ts";
+import { type Book, type CaseRun, dashboardOf, type WellCase } from "../workbench.ts";
+
+type Sel = { k: "project" } | { k: "field"; id: string | null } | { k: "lease"; id: string | null; fid: string | null };
+/** Where wells go: a lease, a field, or out of any field. */
+export type Target = { leaseId: string } | { fieldId: string | null };
+
+type Props = {
+  book: Book;
+  setBook: (f: Book | ((b: Book) => Book)) => void;
+  runs: Map<string, CaseRun>;
+  issues: Issue[];
+  projects: ProjectIndex;
+  projectName: string;
+  /** Opens a well; `scope` is the list it was opened from (prev and next step through it, back returns here). */
+  onOpenWell: (id: string, scope?: { ids: string[]; label: string; sub: string }) => void;
+  onOpenProject: (id: string) => void;
+  /** Open the well list with these wells ticked, to edit every field across them. */
+  onEditTogether: (ids: string[]) => void;
+  /** Open Add data, putting the new wells here. */
+  onImportInto: (to: Target | null) => void;
+  /** "field:<id>" or "lease:<id>" picks that field or lease on arrival. */
+  focus?: string;
+};
+
+const fKey = (id: string | null) => `f/${id ?? "none"}`;
+const lKey = (fid: string | null, id: string | null) => `l/${fid ?? "none"}/${id ?? "none"}`;
+
+export function AssetsScreen({ book, setBook, runs, issues, projects, projectName, onOpenWell, onOpenProject, onEditTogether, onImportInto, focus }: Props) {
+  const tree = useMemo(() => orgTree(book), [book]);
+  const [sel, setSel] = useState<Sel>(() => {
+    const [kind, id] = (focus ?? "").split(":");
+    if (kind === "field") return { k: "field", id: id || null };
+    if (kind === "lease" && id) return { k: "lease", id, fid: book.leases?.find((l) => l.id === id)?.fieldId ?? null };
+    return { k: "project" };
+  });
+  const [open, setOpen] = useState<Set<string>>(() => {
+    const s = new Set<string>();
+    if (sel.k === "field") s.add(fKey(sel.id));
+    if (sel.k === "lease") s.add(fKey(sel.fid));
+    // With only a few fields, every field starts open.
+    if (tree.length <= 6) for (const f of tree) s.add(fKey(f.id));
+    return s;
+  });
+  const toggle = (k: string) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+  const [filter, setFilter] = useState("");
+  const q = filter.trim().toLowerCase();
+  const match = (c: WellCase) =>
+    !q || [c.name, c.api, c.lease, c.field, c.operator, c.county, c.formation].some((v) => (v ?? "").toLowerCase().includes(q));
+  const [error, setError] = useState<string | null>(null);
+  const tryEdit = (f: (b: Book) => Book) => {
+    try {
+      setBook(f(book));
+      setError(null);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  };
+
+  // ---- figures ----
+  const pv = (c: WellCase) => runs.get(c.id)?.econ?.pv["10"] ?? 0;
+  const proved = new Set<string>(PROVED);
+  const provedPv = (ws: WellCase[]) => ws.reduce((a, c) => a + (proved.has(c.category) ? pv(c) : 0), 0);
+
+  // ---- drag and drop ----
+  const [over, setOver] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const dragWells = (e: DragEvent, id: string) => {
+    const ids = picked.has(id) ? [...picked] : [id];
+    e.dataTransfer.setData("text/plain", `wells:${ids.join(",")}`);
+    e.dataTransfer.effectAllowed = "move";
+  };
+  const dragLease = (e: DragEvent, id: string) => {
+    e.dataTransfer.setData("text/plain", `lease:${id}`);
+    e.dataTransfer.effectAllowed = "move";
+  };
+  const dropOn = (key: string, to: Target) => ({
+    onDragOver: (e: DragEvent) => {
+      e.preventDefault();
+      setOver(key);
+    },
+    onDragLeave: () => setOver((o) => (o === key ? null : o)),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      setOver(null);
+      const [kind, rest] = e.dataTransfer.getData("text/plain").split(":");
+      if (kind === "wells" && rest) {
+        tryEdit((b) => moveWells(b, rest.split(","), to));
+        setPicked(new Set());
+      } else if (kind === "lease" && rest && "fieldId" in to) tryEdit((b) => editLease(b, rest, { fieldId: to.fieldId }));
+    },
+  });
+
+  // ---- the picked node ----
+  const field = sel.k === "field" && sel.id ? book.fields?.find((f) => f.id === sel.id) : null;
+  const lease = sel.k === "lease" && sel.id ? book.leases?.find((l) => l.id === sel.id) : null;
+  const wells = useMemo(() => {
+    if (sel.k === "project") return book.cases;
+    if (sel.k === "field") return book.cases.filter((c) => (c.fieldId ?? null) === sel.id);
+    if (sel.id) return book.cases.filter((c) => c.leaseId === sel.id);
+    return book.cases.filter((c) => !c.leaseId && (c.fieldId ?? null) === sel.fid);
+  }, [book.cases, sel]);
+  const shownWells = wells.filter(match).sort((a, b) => pv(b) - pv(a));
+  const d = useMemo(() => dashboardOf(book, runs, wells.map((c) => c.id)), [book, runs, wells]);
+  const k = (key: string) => d.kpis.find((x) => x.key === key)?.value ?? 0;
+  const ids = new Set(wells.map((c) => c.id));
+  const toCheck = issues.filter((i) => i.severity !== "info" && (sel.k === "project" ? true : i.caseId != null && ids.has(i.caseId))).length;
+  const count = (cat: string) => wells.filter((c) => c.category === cat).length;
+  const title =
+    sel.k === "project"
+      ? projectName
+      : sel.k === "field"
+        ? (field?.name ?? "No field")
+        : (lease?.name ?? "Not on a lease");
+  const kind = sel.k === "project" ? "Project" : sel.k === "field" ? "Field" : "Lease";
+  const fieldName = (id: string | null | undefined) => (id ? (book.fields?.find((f) => f.id === id)?.name ?? "") : "");
+  const leasesHere = sel.k === "field" ? tree.find((f) => f.id === sel.id)?.leases.filter((l) => l.id).length ?? 0 : 0;
+  const line =
+    sel.k === "project"
+      ? `${book.fields?.length ?? 0} fields, ${book.leases?.length ?? 0} leases and ${book.cases.length} wells.`
+      : sel.k === "field"
+        ? `${leasesHere} lease${leasesHere === 1 ? "" : "s"}, ${wells.length} well${wells.length === 1 ? "" : "s"}${field ? "" : ": wells not in any field yet. Drag them onto a field, or tick them and use Move to."}`
+        : `${wells.length} well${wells.length === 1 ? "" : "s"}${lease?.fieldId ? ` in ${fieldName(lease.fieldId)}` : lease ? ", in no field yet" : ""}.`;
+
+  // ---- node actions ----
+  const [name, setName] = useState("");
+  const [leaseField, setLeaseField] = useState("");
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moveTo, setMoveTo] = useState("");
+  const pickNode = (s: Sel) => {
+    setSel(s);
+    setPicked(new Set());
+    setName("");
+    setRenaming(null);
+    setConfirmDelete(false);
+  };
+  const targets: [string, string][] = [
+    ...[...(book.fields ?? [])].sort((a, b) => a.name.localeCompare(b.name)).flatMap((f): [string, string][] => [
+      [`f:${f.id}`, f.name],
+      ...(book.leases ?? []).filter((l) => l.fieldId === f.id).sort((a, b) => a.name.localeCompare(b.name)).map((l): [string, string] => [`l:${l.id}`, `${f.name} › ${l.name}`]),
+    ]),
+    ...(book.leases ?? []).filter((l) => !l.fieldId).map((l): [string, string] => [`l:${l.id}`, `${l.name} (lease, no field)`]),
+    ["f:", "Out of any field"],
+  ];
+  const toTarget = (v: string): Target => (v.startsWith("l:") ? { leaseId: v.slice(2) } : { fieldId: v.slice(2) || null });
+
+  // Where the tree is now, to come back to from a well.
+  const here = sel.k === "project" ? "" : `${sel.k}:${sel.id ?? ""}`;
+  // A well opened from the tree steps through the wells of its lease (or its field, off a lease).
+  const scopeOf = (c: WellCase) => {
+    const peers = book.cases.filter((x) => (c.leaseId ? x.leaseId === c.leaseId : !x.leaseId && (x.fieldId ?? null) === (c.fieldId ?? null)));
+    return { ids: peers.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => x.id), label: c.lease || c.field || projectName, sub: c.leaseId ? `lease:${c.leaseId}` : `field:${c.fieldId ?? ""}` };
+  };
+  // ---- tree rows ----
+  const wellRow = (c: WellCase, depth: number) => (
+    <div
+      key={c.id}
+      className={`tn well d${depth}${picked.has(c.id) ? " ticked" : ""}`}
+      draggable
+      onDragStart={(e) => dragWells(e, c.id)}
+      title="Drag onto a field or lease to move it"
+    >
+      <span className="caret" />
+      <button type="button" className="tlabel" onClick={() => onOpenWell(c.id, scopeOf(c))}>
+        <span className={`dot ${c.category === "PDP" ? "full" : ""}`} aria-hidden="true" />
+        {c.name} <span className="chip">{c.category}</span>
+      </button>
+      <span className="tv">{usd(pv(c))}</span>
+    </div>
+  );
+  const leaseRow = (f: OrgNode, l: OrgNode) => {
+    const key = lKey(f.id, l.id);
+    const shown = l.wells.filter(match);
+    if (q && !shown.length) return null;
+    const isSel = sel.k === "lease" && sel.id === l.id && sel.fid === f.id;
+    const isOpen = open.has(key) || !!q;
+    return (
+      <Fragment key={key}>
+        <div
+          className={`tn lease d1${isSel ? " sel" : ""}${over === key ? " over" : ""}`}
+          draggable={!!l.id}
+          onDragStart={l.id ? (e) => dragLease(e, l.id!) : undefined}
+          {...(l.id ? dropOn(key, { leaseId: l.id }) : {})}
+        >
+          <button type="button" className="caret" aria-expanded={isOpen} aria-label={isOpen ? "Close" : "Open"} onClick={() => toggle(key)} disabled={!l.wells.length}>
+            {l.wells.length ? (isOpen ? "▾" : "▸") : ""}
+          </button>
+          <button type="button" className="tlabel" onClick={() => pickNode({ k: "lease", id: l.id, fid: f.id })}>
+            <span className="icon" aria-hidden="true">
+              ▭
+            </span>
+            {l.name} <span className="muted">· {l.wells.length}</span>
+          </button>
+          <span className="tv">{usd(provedPv(l.wells))}</span>
+        </div>
+        {isOpen && shown.map((c) => wellRow(c, 2))}
+      </Fragment>
+    );
+  };
+  const fieldRow = (f: OrgNode) => {
+    const key = fKey(f.id);
+    if (q && !f.wells.some(match)) return null;
+    const isSel = sel.k === "field" && sel.id === f.id;
+    const isOpen = open.has(key) || !!q;
+    const named = f.leases.filter((l) => l.id).length;
+    return (
+      <Fragment key={key}>
+        <div className={`tn field d0${isSel ? " sel" : ""}${over === key ? " over" : ""}${f.id ? "" : " none"}`} {...dropOn(key, { fieldId: f.id })}>
+          <button type="button" className="caret" aria-expanded={isOpen} aria-label={isOpen ? "Close" : "Open"} onClick={() => toggle(key)} disabled={!f.leases.length}>
+            {f.leases.length ? (isOpen ? "▾" : "▸") : ""}
+          </button>
+          <button type="button" className="tlabel" onClick={() => pickNode({ k: "field", id: f.id })}>
+            <span className="icon" aria-hidden="true">
+              {f.id ? "◆" : "!"}
+            </span>
+            {f.id ? f.name : "Not in a field yet"}{" "}
+            <span className="muted">
+              · {named ? `${named} lease${named === 1 ? "" : "s"}, ` : ""}
+              {f.wells.length} well{f.wells.length === 1 ? "" : "s"}
+            </span>
+          </button>
+          <span className="tv">{usd(provedPv(f.wells))}</span>
+        </div>
+        {isOpen && f.leases.map((l) => leaseRow(f, l))}
+      </Fragment>
+    );
+  };
+
+  return (
+    <div className="assets">
+      <aside className="tree" aria-label="Fields, leases and wells">
+        <div className="treebar">
+          <input aria-label="Filter wells" placeholder="Filter wells, leases, fields" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </div>
+        <div className={`tn project d0${sel.k === "project" ? " sel" : ""}`}>
+          <span className="caret">▾</span>
+          <button type="button" className="tlabel" onClick={() => pickNode({ k: "project" })}>
+            <span className="icon" aria-hidden="true">
+              ▣
+            </span>
+            <b>{projectName}</b>
+          </button>
+          <span className="tv">{usd(provedPv(book.cases))}</span>
+        </div>
+        <div className="treebody">{tree.map(fieldRow)}</div>
+        {!tree.length && <p className="muted small pad">No fields or wells yet. Add a field on the right, or add data.</p>}
+        <p className="muted small pad">Drag wells onto a field or lease to move them, and a lease onto a field. Values are proved PV10.</p>
+        {projects.list.length > 1 && (
+          <div className="others">
+            <p className="navhead">Other projects</p>
+            {projects.list
+              .filter((p) => p.id !== projects.active)
+              .map((p) => (
+                <div key={p.id} className="tn project d0">
+                  <span className="caret">▸</span>
+                  <button type="button" className="tlabel" onClick={() => onOpenProject(p.id)} title="Open this project">
+                    <span className="icon" aria-hidden="true">
+                      ▣
+                    </span>
+                    {p.name}
+                  </button>
+                  <span className="tv">{p.summary ? moneyIn(p.summary.pv1p, DEFAULT_DISPLAY) : ""}</span>
+                </div>
+              ))}
+          </div>
+        )}
+      </aside>
+
+      <section className="assetpane">
+        <div className="head">
+          <div>
+            <h1>
+              {renaming !== null ? (
+                <form
+                  className="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const ok = tryEdit((b) =>
+                      sel.k === "field" && sel.id ? editField(b, sel.id, { name: renaming }) : sel.k === "lease" && sel.id ? editLease(b, sel.id, { name: renaming }) : b,
+                    );
+                    if (ok) setRenaming(null);
+                  }}
+                >
+                  <input aria-label={`${kind} name`} value={renaming} autoFocus onChange={(e) => setRenaming(e.target.value)} />
+                  <button type="submit" className="primary">
+                    Save
+                  </button>
+                  <button type="button" className="link" onClick={() => setRenaming(null)}>
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <>
+                  {title} <span className="chip">{kind}</span>
+                </>
+              )}
+            </h1>
+            <p className="lede">{line}</p>
+          </div>
+          <div className="row nodeacts">
+            {(field || lease) && renaming === null && (
+              <button type="button" onClick={() => setRenaming(title)}>
+                Rename
+              </button>
+            )}
+            {lease && (
+              <label className="field inline">
+                <span>In field</span>
+                <select value={lease.fieldId ?? ""} onChange={(e) => tryEdit((b) => editLease(b, lease.id, { fieldId: e.target.value || null }))}>
+                  <option value="">(no field)</option>
+                  {(book.fields ?? []).map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              type="button"
+              className="primary"
+              onClick={() => onImportInto(lease ? { leaseId: lease.id } : field ? { fieldId: field.id } : null)}
+              title="Production, reserve reports or exports; the new wells go here"
+            >
+              Add wells {lease ? "to this lease" : field ? "to this field" : ""}
+            </button>
+            {(field || lease) &&
+              (confirmDelete ? (
+                <span className="row">
+                  Delete {title}? Its wells stay, {field ? "outside any field" : "in the field"}.
+                  <button
+                    type="button"
+                    onClick={() => {
+                      tryEdit((b) => (field ? deleteField(b, field.id) : lease ? deleteLease(b, lease.id) : b));
+                      pickNode({ k: "project" });
+                    }}
+                  >
+                    Yes, delete
+                  </button>
+                  <button type="button" className="link" onClick={() => setConfirmDelete(false)}>
+                    Keep it
+                  </button>
+                </span>
+              ) : (
+                <button type="button" className="link" onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </button>
+              ))}
+          </div>
+        </div>
+        {error && (
+          <p className="warn" role="alert">
+            {error}
+          </p>
+        )}
+
+        {(sel.k === "project" || field) && (
+          <form
+            className="row addbar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const ok = tryEdit((b) =>
+                field ? addLease(b, name, field.id) : leaseField === "lease" ? addLease(b, name, null) : addField(b, name),
+              );
+              if (ok) setName("");
+            }}
+          >
+            <span>{field ? `New lease in ${field.name}` : "Add"}</span>
+            {!field && (
+              <select value={leaseField} onChange={(e) => setLeaseField(e.target.value)} aria-label="Add a field or a lease">
+                <option value="">a field</option>
+                <option value="lease">a lease</option>
+              </select>
+            )}
+            <input
+              aria-label={field || leaseField === "lease" ? "Lease name" : "Field name"}
+              value={name}
+              placeholder={field || leaseField === "lease" ? "e.g. Tatum Unit" : "e.g. Spraberry Trend"}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button type="submit" disabled={!name.trim()}>
+              Add
+            </button>
+          </form>
+        )}
+
+        <section className="kpis">
+          <div className="kpi">
+            <span className="label">Proved net reserves</span>
+            <span className="num">{boe(k("1p_boe"))}</span>
+          </div>
+          <div className="kpi">
+            <span className="label">Proved (1P) PV10</span>
+            <span className="num">{usd(k("1p_pv10"))}</span>
+          </div>
+          <div className="kpi">
+            <span className="label">2P PV10</span>
+            <span className="num">{usd(k("2p_pv10"))}</span>
+          </div>
+          <div className="kpi">
+            <span className="label">Wells PDP · PDNP · PUD</span>
+            <span className="num">
+              {count("PDP")} · {count("PDNP")} · {count("PUD")}
+            </span>
+          </div>
+          <div className="kpi">
+            <span className="label">Checks to fix</span>
+            <span className={`num${toCheck ? " warnnum" : ""}`}>{toCheck}</span>
+          </div>
+        </section>
+
+        {wells.length > 0 && (
+          <section className="panel">
+            <h2>Net production by year{sel.k === "project" ? "" : `, this ${kind.toLowerCase()}`}</h2>
+            <StackedYears rows={d.annual} />
+          </section>
+        )}
+
+        <section className="panel">
+          <h2>
+            Wells {q ? `matching "${filter.trim()}"` : ""} ({shownWells.length})
+          </h2>
+          {picked.size > 0 && (
+            <div className="bulkbar row">
+              <b>
+                {picked.size} well{picked.size === 1 ? "" : "s"} ticked
+              </b>
+              <label className="field inline">
+                <span>Move to</span>
+                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+                  <option value="">Pick a field or lease…</option>
+                  {targets.map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={!moveTo}
+                onClick={() => {
+                  tryEdit((b) => moveWells(b, [...picked], toTarget(moveTo)));
+                  setPicked(new Set());
+                  setMoveTo("");
+                }}
+              >
+                Move
+              </button>
+              <button type="button" onClick={() => onEditTogether([...picked])} title="Every field of the ticked wells on one panel">
+                Edit them together
+              </button>
+              <button type="button" className="link" onClick={() => setPicked(new Set())}>
+                Clear
+              </button>
+            </div>
+          )}
+          {shownWells.length ? (
+            <div className="tablewrap">
+              <table className="grid">
+                <thead>
+                  <tr>
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="Tick every well shown"
+                        checked={shownWells.length > 0 && shownWells.every((c) => picked.has(c.id))}
+                        onChange={(e) => setPicked(e.target.checked ? new Set(shownWells.map((c) => c.id)) : new Set())}
+                      />
+                    </th>
+                    <th>Well</th>
+                    <th>Field</th>
+                    <th>Lease</th>
+                    <th>Category</th>
+                    <th className="num">Net BOE</th>
+                    <th className="num">PV10</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shownWells.slice(0, 500).map((c) => (
+                    <tr key={c.id} className={picked.has(c.id) ? "on" : ""} draggable onDragStart={(e) => dragWells(e, c.id)}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Tick ${c.name}`}
+                          checked={picked.has(c.id)}
+                          onChange={() =>
+                            setPicked((s) => {
+                              const n = new Set(s);
+                              if (n.has(c.id)) n.delete(c.id);
+                              else n.add(c.id);
+                              return n;
+                            })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <button type="button" className="link" onClick={() => onOpenWell(c.id, { ids: shownWells.map((w) => w.id), label: title, sub: here })}>
+                          {c.name}
+                        </button>
+                      </td>
+                      <td>{c.field || <span className="muted">none</span>}</td>
+                      <td>{c.lease || <span className="muted">none</span>}</td>
+                      <td>{c.category}</td>
+                      <td className="num">{resourceClass(c.category) === "reserves" ? boe(runs.get(c.id)?.econ?.net.boe ?? 0) : <span className="muted">resource</span>}</td>
+                      <td className="num">{usd(pv(c))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {shownWells.length > 500 && <p className="muted small pad">The first 500 by value; filter to find others.</p>}
+            </div>
+          ) : (
+            <p className="muted pad">
+              No wells here yet.{" "}
+              <button type="button" className="link" onClick={() => onImportInto(lease ? { leaseId: lease.id } : field ? { fieldId: field.id } : null)}>
+                Add wells
+              </button>
+              {sel.k !== "project" ? ", or drag some here from the tree." : "."}
+            </p>
+          )}
+        </section>
+      </section>
+    </div>
+  );
+}

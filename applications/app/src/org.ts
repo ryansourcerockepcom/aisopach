@@ -195,3 +195,24 @@ export function orgTree(book: Book): OrgNode[] {
   if (none.leases.length) out.push(none);
   return out;
 }
+
+/**
+ * Moves wells, as when they are dragged in the tree. Onto a lease: the wells go on it (and into its field, if it has
+ * one). Into a field (or null, out of any field): a well keeps its lease only when that lease is in no field or
+ * already in this one; otherwise it comes off the lease, since a lease's field would win.
+ */
+export function moveWells(book: Book, ids: string[], to: { leaseId: string } | { fieldId: string | null }): Book {
+  if ("leaseId" in to) return assignWells(book, ids, { leaseId: to.leaseId });
+  const pick = new Set(ids);
+  const leases = book.leases ?? [];
+  const field = to.fieldId ? (book.fields ?? []).find((f) => f.id === to.fieldId) : null;
+  return syncOrg({
+    ...book,
+    cases: book.cases.map((c) => {
+      if (!pick.has(c.id)) return c;
+      const lease = leases.find((l) => l.id === c.leaseId);
+      const keep = lease && (!lease.fieldId || lease.fieldId === to.fieldId);
+      return { ...c, field: field?.name ?? "", fieldId: field?.id ?? null, ...(keep ? {} : { lease: "", leaseId: null }) };
+    }),
+  });
+}

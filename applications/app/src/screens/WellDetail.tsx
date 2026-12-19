@@ -116,6 +116,7 @@ export function WellDetail({
   c,
   run,
   back,
+  backLabel,
   save,
   remove,
   copy,
@@ -128,6 +129,8 @@ export function WellDetail({
   run: CaseRun | undefined;
   position?: { at: number; of: number; prev: () => void; next: () => void; prevName: string; nextName: string };
   back: () => void;
+  /** What "back" returns to, e.g. "Spraberry Trend"; all wells when not given. */
+  backLabel?: string;
   openWell?: (id: string) => void;
   addZoneHere?: () => void;
   save: (c: WellCase) => void;
@@ -157,7 +160,7 @@ export function WellDetail({
     <>
       <nav className="wellnav" aria-label="Wells">
         <button type="button" className="link" onClick={back} title="Back to the list (Esc)">
-          ← All wells
+          ← {backLabel ?? "All wells"}
         </button>
         {position && position.of > 1 && (
           <div className="stepper">
