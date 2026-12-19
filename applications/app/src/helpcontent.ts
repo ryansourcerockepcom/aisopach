@@ -267,7 +267,7 @@ export const GUIDES: Guide[] = [
     what: "This project's standard, jurisdiction, effective date, prices, units and currency.",
     steps: [
       "Work through each section and tick it once checked. A change un-ticks the section.",
-      "Personal choices (your name, text size, Classic or Dark look) are under Just for you and apply to every project.",
+      "Personal choices (your name, text size, Workstation, Classic or Dark look) are under Just for you and apply to every project.",
     ],
   },
   {

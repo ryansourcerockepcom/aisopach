@@ -70,7 +70,7 @@ export function GraphSaver({ name, children }: { name: string; children: ReactNo
   const [note, setNote] = useState("");
   const file = name.replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "") || "graph";
   const svg = () => {
-    const el = ref.current?.querySelector("svg");
+    const el = ref.current?.querySelector<SVGSVGElement>(".plot svg") ?? ref.current?.querySelector("svg");
     if (!el) throw new Error("No graph to save");
     const box = el.getBoundingClientRect();
     return { text: standaloneSvg(el), w: box.width, h: box.height };

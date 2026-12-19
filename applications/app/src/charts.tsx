@@ -200,6 +200,16 @@ export interface CurveEdit {
   params: Partial<Record<EditStream, ArpsParams | null>>;
   commit: (stream: EditStream, p: ArpsParams) => void;
   off?: string;
+  /** A curve being dragged in another graph of the same well, drawn here too so every pane moves together. */
+  preview?: CurvePreview | null;
+  /** Told while this graph's curve is dragged (null when let go), so the other panes can follow. */
+  onPreview?: (p: CurvePreview | null) => void;
+}
+export interface CurvePreview {
+  stream: EditStream;
+  p: ArpsParams;
+  /** How far out (forecast month) the end was pulled, when it was pulled sideways. */
+  endJ?: number;
 }
 
 const STREAM_NAME: Record<EditStream, string> = { oil: "Oil", gas: "Gas", water: "Water" };
@@ -208,12 +218,19 @@ export function DeclineChart({
   history: hist,
   forecast: fc,
   edit,
+  setup: fixed,
+  compact,
 }: {
   history: DeclinePoint[];
   forecast: DeclinePoint[];
   edit?: CurveEdit;
+  /** A setup for this graph alone (a pane of the four-graph view); the shared template otherwise. */
+  setup?: GraphSetup;
+  /** A small pane: no template bar, a shorter legend, a squatter plot. */
+  compact?: boolean;
 }) {
-  const setup = useSyncExternalStore(subscribeGraphs, currentSetup);
+  const shared = useSyncExternalStore(subscribeGraphs, currentSetup);
+  const setup = fixed ?? shared;
   const [hover, setHover] = useState<number | null>(null);
   const [sel, setSel] = useState<EditStream | null>(null);
   const [drag, setDrag] = useState<{ which: "start" | "end"; p: ArpsParams; end?: { j: number; v: number } } | null>(null);
@@ -232,8 +249,8 @@ export function DeclineChart({
   const rows = plotted(hist.map(scale), fc.slice(0, nShown).map(scale), setup.x);
   if (!rows.length) return <p className="muted">No production or forecast to draw.</p>;
   const W = 760;
-  const H = 300;
-  const pad = { l: 58, r: 14, t: 12, b: 34 };
+  const H = compact ? 380 : 300;
+  const pad = compact ? { l: 70, r: 14, t: 12, b: 44 } : { l: 58, r: 14, t: 12, b: 34 };
   const logY = setup.scale !== "cartesian";
   const logX = setup.scale === "loglog";
   const shown = CURVES.filter((c) => setup.curves[c.key].show);
@@ -275,7 +292,8 @@ export function DeclineChart({
   const live = drag?.p ?? base;
   // Forecast month j sits at t = j + 0.5 on the curve and at fcRows[0].at + j along the bottom.
   const at0 = fcRows[0]?.at ?? 0;
-  const drawnAt = (j: number) => (active ? (fcRows[j]?.fc?.[active] ?? 0) : 0);
+  const drawnOf = (k: EditStream | null, j: number) => (k ? (fcRows[j]?.fc?.[k] ?? 0) : 0);
+  const drawnAt = (j: number) => drawnOf(active, j);
   const lastPos = (() => {
     let k = -1;
     fcRows.forEach((_, j) => {
@@ -315,6 +333,7 @@ export function DeclineChart({
     e.currentTarget.setPointerCapture(e.pointerId);
     if (!lock) setLock([ylo, yhi]);
     setDrag({ which, p: base, end: which === "end" ? { j: lastPos, v: drawnAt(lastPos) } : undefined });
+    if (active) edit?.onPreview?.({ stream: active, p: base });
   };
   const pull = (e: PointerEvent<SVGCircleElement>) => {
     if (!drag || !base) return;
@@ -322,14 +341,18 @@ export function DeclineChart({
     const v = yInv(pt.y);
     if (!(v > 0)) return;
     if (drag.which === "start") {
-      setDrag({ ...drag, p: dragStart(base, drawnAt(0), v) });
+      const p = dragStart(base, drawnAt(0), v);
+      setDrag({ ...drag, p });
+      if (active) edit?.onPreview?.({ stream: active, p });
       return;
     }
     // The end goes up or down (the decline) and sideways (how far out the curve runs); the curve passes through it.
     const j = Math.max(1, Math.min(maxJ, Math.round(xInv(pt.x) - at0)));
     const k = factor(j);
     if (!(k > 0)) return;
-    setDrag({ ...drag, p: solveDi(base, j + 0.5, v / k), end: { j, v } });
+    const p = solveDi(base, j + 0.5, v / k);
+    setDrag({ ...drag, p, end: { j, v } });
+    if (active) edit?.onPreview?.({ stream: active, p, endJ: j });
   };
   const drop = () => {
     if (drag && active) {
@@ -337,7 +360,32 @@ export function DeclineChart({
       if (drag.end && drag.end.j >= nShown - 1) setShowN(Math.min(FORECAST_HORIZON_MONTHS, drag.end.j + 13));
     }
     setDrag(null);
+    edit?.onPreview?.(null);
   };
+  // What to draw as the moving curve: this graph's own drag, or one going on in another pane of the same well.
+  const ghost: CurvePreview | null =
+    drag && active ? { stream: active, p: drag.p } : canEdit && edit?.preview && editable(edit.preview.stream) ? edit.preview : null;
+  const ghostBase = ghost ? (edit?.params[ghost.stream] ?? null) : null;
+  // This graph's own drag draws through its handles (and past the end when pulled sideways); another pane's drag is
+  // redrawn here from the same Arps numbers, as far out as that pane carried it.
+  const ghostPoints: { j: number; v: number }[] = (() => {
+    if (!ghost || !ghostBase) return [];
+    if (drag && active) return Array.from({ length: Math.max(lastPos, drag.end?.j ?? 0, drag.which === "end" ? maxJ : 0) + 1 }, (_, j) => ({ j, v: shownAt(j) }));
+    const k = ghost.stream;
+    let last = -1;
+    fcRows.forEach((_, j) => {
+      if (drawnOf(k, j) > 0) last = j;
+    });
+    if (last < 0) return [];
+    const ratio = (() => {
+      const a = rateAt(ghostBase, last + 0.5);
+      return a > 0 ? drawnOf(k, last) / a : 0;
+    })();
+    return Array.from({ length: Math.max(last, ghost.endJ ?? 0) + 1 }, (_, j) => ({
+      j,
+      v: j <= last ? previewRate(drawnOf(k, j), ghostBase, ghost.p, j + 0.5) : ratio * rateAt(ghost.p, j + 0.5),
+    }));
+  })();
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const b = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - b.left) / b.width) * W;
@@ -371,9 +419,9 @@ export function DeclineChart({
   const volUnit = (s: "oil" | "gas") => `thousand ${rateUnit(s, disp).replace("/d", "")}`;
   const xTitle = setup.x === "cumOil" ? `Cumulative oil, ${volUnit("oil")}` : setup.x === "cumGas" ? `Cumulative gas, ${volUnit("gas")}` : X_LABEL[setup.x];
   return (
-    <figure className="chart">
-      <GraphToolbar setup={setup} />
-      {edit && (
+    <figure className={`chart${compact ? " compact" : ""}`}>
+      {!fixed && <GraphToolbar setup={setup} />}
+      {edit && (!compact || active) && (
         <div className={`editbar${active ? " on" : ""}`}>
           {edit.off ? (
             <span className="muted small">{edit.off}</span>
@@ -469,7 +517,7 @@ export function DeclineChart({
           {xTicks.map((t) => (
             <g key={`x${t.v}`}>
               <line x1={x(t.v)} x2={x(t.v)} y1={pad.t} y2={H - pad.b} className="gridline" />
-              <text x={x(t.v)} y={H - pad.b + 14} textAnchor="middle" className="tick">
+              <text x={x(t.v)} y={H - pad.b + (compact ? 19 : 14)} textAnchor="middle" className="tick">
                 {t.label}
               </text>
             </g>
@@ -525,12 +573,12 @@ export function DeclineChart({
                 </g>
               );
             })}
-          {active && base && drag && (
+          {ghost && ghostBase && (
             <path
               clipPath={`url(#${clip})`}
               className="dragline"
-              stroke={setup.curves[`${active}Fc` as CurveKey].color}
-              d={Array.from({ length: Math.max(lastPos, drag.end?.j ?? 0, drag.which === "end" ? maxJ : 0) + 1 }, (_, j) => ({ j, v: shownAt(j) }))
+              stroke={setup.curves[`${ghost.stream}Fc` as CurveKey].color}
+              d={ghostPoints
                 .filter(({ v }) => v > 0)
                 .map(({ j, v }, i) => `${i ? "L" : "M"}${x(at0 + j).toFixed(1)},${y(v).toFixed(1)}`)
                 .join("")}
@@ -557,7 +605,10 @@ export function DeclineChart({
                   onPointerDown={grab(w)}
                   onPointerMove={pull}
                   onPointerUp={drop}
-                  onPointerCancel={() => setDrag(null)}
+                  onPointerCancel={() => {
+                    setDrag(null);
+                    edit?.onPreview?.(null);
+                  }}
                 >
                   <title>
                     {w === "start"
