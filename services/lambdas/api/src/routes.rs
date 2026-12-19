@@ -27,6 +27,14 @@ pub(crate) fn internal(e: String) -> Resp {
     )
 }
 
+pub(crate) fn payments_off() -> Resp {
+    refused(
+        503,
+        "payments_off",
+        "Payments are not switched on yet. Nothing was charged.",
+    )
+}
+
 pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jobs + Sync>(
     cfg: &Config,
     store: &S,
@@ -59,6 +67,7 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
             Ok(()) => intake_route(cfg, objects, caller, req).await,
             Err(r) => r,
         },
+        ("POST", "/v1/billing/checkout") if !pay.ready() => payments_off(),
         ("POST", "/v1/billing/checkout") => checkout(cfg, store, pay, caller, req).await,
         ("POST", "/v1/assist/map") | ("POST", "/v1/assist/extract") => {
             match gate(cfg, store, caller, req).await {
@@ -225,13 +234,12 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
         json!({
             "userId": caller.user_id,
             "tenantId": caller.tenant_id,
-            "isAdmin": is_admin(cfg, caller),
+            "isAdmin": admin,
             "entitled": ent.is_ok(),
             "reason": ent.err().map(|r| json!({ "code": r.code, "message": r.message })),
             "licence": lic,
             "users": users,
             "creditMicros": ledger.balance(),
-            "isAdmin": admin,
             "plans": plans,
             // The first plan, for an app from before monthly and annual plans.
             "plan": plans.first(),
@@ -512,6 +520,10 @@ fn metadata(obj: &Value) -> &Value {
 }
 
 async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &Req) -> Resp {
+    // Never check a signature against an empty secret.
+    if !pay.ready() {
+        return payments_off();
+    }
     let Some(sig) = &req.stripe_signature else {
         return refused(400, "unsigned", "Missing signature.");
     };

@@ -287,6 +287,11 @@ pub struct Subscriber {
 }
 
 pub trait Payments {
+    /// Are payments set up (both Stripe secrets present)? When not, checkout, the webhook and the admin's Stripe
+    /// views refuse with `payments_off` instead of calling Stripe.
+    fn ready(&self) -> bool {
+        true
+    }
     fn checkout(&self, item: &CheckoutItem) -> impl Future<Output = Result<String, String>> + Send;
     fn webhook_secret(&self) -> &str;
     fn create_promo(&self, spec: &PromoSpec) -> impl Future<Output = Result<Promo, String>> + Send;

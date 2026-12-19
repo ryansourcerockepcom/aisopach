@@ -23,7 +23,8 @@ pub async fn load_config(sdk: &aws_config::SdkConfig) -> Result<Config, String> 
         .map_err(|e| format!("config: {e}"))
 }
 
-/// Reads `/<prefix>/config` (JSON, a `Config`) and the two Stripe secrets (SecureString).
+/// Reads `/<prefix>/config` (JSON, a `Config`) and the two Stripe secrets (SecureString). A Stripe secret
+/// that is not set comes back empty rather than stopping the API from starting.
 pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String), String> {
     let ssm = aws_sdk_ssm::Client::new(sdk);
     let get = |name: String| {
@@ -753,6 +754,9 @@ impl Payments for Stripe {
             .ok_or_else(|| "stripe gave no url".to_string())
     }
 
+    fn ready(&self) -> bool {
+        !self.secret_key.trim().is_empty() && !self.webhook_secret.trim().is_empty()
+    }
     fn webhook_secret(&self) -> &str {
         &self.webhook_secret
     }
