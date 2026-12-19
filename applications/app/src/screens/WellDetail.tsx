@@ -28,6 +28,7 @@ import {
   type SegmentedStream,
   type StreamModel,
   type Trend,
+  FORECAST_HORIZON_MONTHS,
 } from "../engine/engine.ts";
 import { STATE_SEVERANCE } from "../engine/severance.ts";
 import {
@@ -166,7 +167,7 @@ export function WellDetail({
   // A well with behind-pipe zones is drawn whole: the producing zone's history, then every zone's forecast added up.
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
-  const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run);
+  const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
   // [ and ] step through the wells, Esc goes back to the list (not while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
