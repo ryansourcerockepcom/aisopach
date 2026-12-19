@@ -63,14 +63,21 @@ planned_id() { printf '(planned %s)' "$1"; }
 is_planned() { [[ $1 == "(planned "* ]]; }
 
 # ensure_auth_table NAME HASH [RANGE] [GSI...]: an on-demand table with deletion protection and PITR. Each GSI is
-# NAME:HASH[:RANGE], projecting all. A table that exists is only checked for deletion protection.
+# NAME:HASH[:RANGE], projecting all. A table that exists is only checked for deletion protection and PITR.
 ensure_auth_table() {
   local name=$1 hash=$2 range=${3:-}; shift 3 || shift $#
   step "table $name"
   local prot
   prot=$(read_or_empty aws dynamodb describe-table --region "$REGION" --table-name "$name" \
     --query Table.DeletionProtectionEnabled --output text)
-  if [[ $prot == True ]]; then ok "exists, deletion protection on"; return; fi
+  if [[ $prot == True ]]; then
+    ok "exists, deletion protection on"
+    [[ $(read_or_empty aws dynamodb describe-continuous-backups --region "$REGION" --table-name "$name" \
+      --query ContinuousBackupsDescription.PointInTimeRecoveryDescription.PointInTimeRecoveryStatus --output text) == ENABLED ]] ||
+      change "point-in-time recovery on $name" aws dynamodb update-continuous-backups --region "$REGION" \
+        --table-name "$name" --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true
+    return
+  fi
   [[ -z $prot ]] || die "$name exists without deletion protection. Fix by hand."
   local attrs="AttributeName=$hash,AttributeType=S" keys="AttributeName=$hash,KeyType=HASH" gsis=() seen=" $hash "
   if [[ -n $range ]]; then
@@ -104,7 +111,7 @@ ensure_param() {
   local name=$1 value=$2 have
   have=$(read_or_empty aws ssm get-parameter --region "$REGION" --name "$name" --query Parameter.Value --output text)
   if [[ $have == "$value" ]]; then ok "$name"; return; fi
-  change "${have:+update}${have:-create} parameter $name" aws ssm put-parameter --region "$REGION" --name "$name" \
+  change "$([[ -n $have ]] && echo update || echo create) parameter $name" aws ssm put-parameter --region "$REGION" --name "$name" \
     --type String --value "$value" --overwrite
 }
 
