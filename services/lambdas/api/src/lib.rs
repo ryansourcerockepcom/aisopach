@@ -28,6 +28,7 @@ pub mod assist;
 pub mod aws;
 pub mod feedback;
 pub mod routes;
+pub mod teams;
 
 use std::future::Future;
 
@@ -162,6 +163,37 @@ pub trait Store {
     ) -> impl Future<Output = Result<Option<feedback::Request>, String>> + Send;
     /// Every request, oldest first.
     fn requests(&self) -> impl Future<Output = Result<Vec<feedback::Request>, String>> + Send;
+    /// A JSON document and its version, by partition and key (teams).
+    fn doc(
+        &self,
+        pk: &str,
+        sk: &str,
+    ) -> impl Future<Output = Result<Option<(String, u64)>, String>> + Send;
+    /// Every document in a partition whose key starts with `prefix`: (key, JSON, version).
+    fn docs(
+        &self,
+        pk: &str,
+        prefix: &str,
+    ) -> impl Future<Output = Result<Vec<(String, String, u64)>, String>> + Send;
+    /// Writes a document at `ver`; false when `expect` does not hold (someone wrote it since).
+    fn put_doc(
+        &self,
+        pk: &str,
+        sk: &str,
+        json: &str,
+        ver: u64,
+        expect: Expect,
+    ) -> impl Future<Output = Result<bool, String>> + Send;
+    /// Deletes a document; false when it was not there.
+    fn delete_doc(&self, pk: &str, sk: &str) -> impl Future<Output = Result<bool, String>> + Send;
+}
+
+/// What a conditional write expects to find.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expect {
+    Any,
+    Absent,
+    Version(u64),
 }
 
 /// Starts an assist job in `ais-assist` without waiting for it.
@@ -190,6 +222,8 @@ pub trait Objects {
         key: &str,
         max: u64,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, String>> + Send;
+    /// A short-lived link to download one object.
+    fn presign_get(&self, key: &str) -> impl Future<Output = Result<String, String>> + Send;
 }
 
 pub struct CheckoutItem {

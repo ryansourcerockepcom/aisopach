@@ -1,3 +1,4 @@
+import { EconLimitFields } from "./EconLimitFields.tsx";
 import { useState } from "react";
 import type { ProjectLook } from "../projecticons.ts";
 import { IconPicker, ProjectBadge } from "./ProjectIcon.tsx";
@@ -241,6 +242,21 @@ export function SettingsScreen({
               onChange={(e) => set({ costEscPct: num(e.target.value) / 100 })}
             />
           </label>
+          <div className="row">
+            <label className="field">
+              <span>Capital increase, % a year (blank: same as costs)</span>
+              <input
+                type="number"
+                step="any"
+                value={s.capexEscPct == null ? "" : round(s.capexEscPct * 100)}
+                onChange={(e) => set({ capexEscPct: e.target.value === "" ? null : num(e.target.value) / 100 })}
+              />
+            </label>
+            <label className="field">
+              <span>Increases start (blank: first forecast month)</span>
+              <input type="month" value={s.escStart ?? ""} onChange={(e) => set({ escStart: e.target.value || null })} />
+            </label>
+          </div>
           <label className="field">
             <span>Price deck this project runs on</span>
             <select value={s.deckId ?? ""} onChange={(e) => set({ deckId: e.target.value || null })}>
@@ -253,6 +269,9 @@ export function SettingsScreen({
             </select>
           </label>
           <p className="muted small">Build or paste price decks on Prices and differentials.</p>
+          <h3>Economic limit</h3>
+          <p className="muted small">Every well stops here unless it has its own limit on its Costs tab.</p>
+          <EconLimitFields value={s.econLimit} onChange={(v) => set({ econLimit: v })} />
           {check("evaluation")}
         </section>
         <section className="panel">

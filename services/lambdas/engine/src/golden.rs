@@ -72,6 +72,9 @@ fn segmented(v: &Value) -> SegmentedStream {
                     "flat" => SegKind::Flat,
                     "ramp" => SegKind::Ramp,
                     "linear" => SegKind::Linear,
+                    "sedm" => SegKind::Sedm,
+                    "duong" => SegKind::Duong,
+                    "table" => SegKind::Table,
                     _ => SegKind::Arps,
                 },
                 months: f(x, "months"),
@@ -83,6 +86,14 @@ fn segmented(v: &Value) -> SegmentedStream {
                 dmin: f(x, "dmin"),
                 form: form_of_word(x),
                 note: s(x, "note"),
+                tau: f(x, "tau"),
+                n: f(x, "n"),
+                a: f(x, "a"),
+                m: f(x, "m"),
+                t0: f(x, "t0"),
+                rates: x["rates"]
+                    .as_array()
+                    .map(|r| r.iter().filter_map(Value::as_f64).collect()),
             })
             .collect(),
     }
@@ -159,13 +170,20 @@ fn ownership(v: &Value) -> Option<Ownership> {
                     "month" => Trigger::Month,
                     "payout" => Trigger::Payout,
                     "lease_end" => Trigger::LeaseEnd,
+                    "irr" => Trigger::Irr,
+                    "volume" => Trigger::Volume,
                     _ => Trigger::Start,
                 },
                 month: s(x, "month"),
                 payout_multiple: f(x, "payoutMultiple"),
                 payout_usd: f(x, "payoutUsd"),
+                irr_hurdle: f(x, "irrHurdle"),
+                cum_boe: f(x, "cumBoe"),
                 wi: fz(x, "wi"),
                 nri: f(x, "nri"),
+                nri_oil: f(x, "nriOil"),
+                nri_gas: f(x, "nriGas"),
+                nri_ngl: f(x, "nriNgl"),
                 capex_wi: f(x, "capexWi"),
                 label: s(x, "label"),
             })
@@ -317,6 +335,18 @@ fn input(v: &Value, deck: &Arc<Vec<PricePoint>>) -> CaseEconInput {
                 consecutive_months: f(l, "consecutiveMonths").map(|x| x as i64),
                 min_rate_boe_per_day: f(l, "minRateBoePerDay"),
                 max_life_months: f(l, "maxLifeMonths").map(|x| x as i32),
+                min_life_months: f(l, "minLifeMonths").map(|x| x as i32),
+                min_oil_per_day: f(l, "minOilPerDay"),
+                min_gas_per_day: f(l, "minGasPerDay"),
+                exclude_overhead: l["excludeOverhead"].as_bool(),
+                cut: l["cut"].as_str().map(|x| {
+                    if x == "last" {
+                        LimitCut::Last
+                    } else {
+                        LimitCut::First
+                    }
+                }),
+                stop_month: l["stopMonth"].as_str().map(to_index),
             }
         }),
         cost_esc_pct: f(v, "costEscPct"),
@@ -345,6 +375,64 @@ fn input(v: &Value, deck: &Arc<Vec<PricePoint>>) -> CaseEconInput {
         cum_oil: fz(v, "cumOil"),
         cum_gas: fz(v, "cumGas"),
         adds: list(v, "adds").iter().map(add).collect(),
+        loe_oil_bbl: f(v, "loeOilBbl"),
+        loe_gas_mcf: f(v, "loeGasMcf"),
+        cost_steps: list(v, "costSteps")
+            .iter()
+            .map(|x| CostStep {
+                from: sz(x, "from"),
+                loe_fixed: f(x, "loeFixed"),
+                loe_var_boe: f(x, "loeVarBoe"),
+                loe_oil_bbl: f(x, "loeOilBbl"),
+                loe_gas_mcf: f(x, "loeGasMcf"),
+                overhead_per_month: f(x, "overheadPerMonth"),
+                water_per_bbl: f(x, "waterPerBbl"),
+            })
+            .collect(),
+        market_steps: list(v, "marketSteps")
+            .iter()
+            .map(|x| {
+                let m = &x["market"];
+                MarketStep {
+                    from: sz(x, "from"),
+                    market: MarketPatch {
+                        oil_diff: f(m, "oil_diff"),
+                        gas_diff: f(m, "gas_diff"),
+                        btu_factor: f(m, "btu_factor"),
+                        ngl_pct_wti: f(m, "ngl_pct_wti"),
+                        ngl_yield_bbl_per_mmcf: f(m, "ngl_yield_bbl_per_mmcf"),
+                        gathering_per_mcf: f(m, "gathering_per_mcf"),
+                        transport_per_bbl: f(m, "transport_per_bbl"),
+                        sev_tax_oil_pct: f(m, "sev_tax_oil_pct"),
+                        sev_tax_gas_pct: f(m, "sev_tax_gas_pct"),
+                        sev_tax_ngl_pct: f(m, "sev_tax_ngl_pct"),
+                        ad_val_pct: f(m, "ad_val_pct"),
+                        water_disposal_per_bbl: f(m, "water_disposal_per_bbl"),
+                        shrink_pct: f(m, "shrink_pct"),
+                        processing_per_mcf: f(m, "processing_per_mcf"),
+                        pop_pct: f(m, "pop_pct"),
+                        ngl_tf_per_bbl: f(m, "ngl_tf_per_bbl"),
+                    },
+                }
+            })
+            .collect(),
+        price_steps: list(v, "priceSteps")
+            .iter()
+            .map(|x| PriceStep {
+                from: sz(x, "from"),
+                to: s(x, "to"),
+                oil: f(x, "oil"),
+                gas: f(x, "gas"),
+                ngl: f(x, "ngl"),
+            })
+            .collect(),
+        capex_esc_pct: f(v, "capexEscPct"),
+        esc_start: s(v, "escStart"),
+        npi: v["npi"].as_object().map(|_| NpiBurden {
+            pct: fz(&v["npi"], "pct"),
+            recover_capex: v["npi"]["recoverCapex"].as_bool().unwrap_or(true),
+            from: s(&v["npi"], "from"),
+        }),
         ..CaseEconInput::default()
     }
 }
@@ -466,6 +554,7 @@ fn check_econ(name: &str, e: &CaseEcon, w: &Value) {
             ("incomeTax", r.income_tax, MONEY),
             ("atCf", r.at_cf, MONEY),
             ("cumAtCf", r.cum_at_cf, MONEY),
+            ("npi", r.npi, MONEY),
         ] {
             near_v(&at(k), v, &wr[k], tol);
         }

@@ -79,6 +79,39 @@ const cases: Record<string, object> = {
   segments: base({ forecast: { ...fc(100), oil: { segments: [{ kind: "flat", qi: 300, months: 6 }, { kind: "ramp", qEnd: 500, months: 3 }, { kind: "linear", slope: -5, months: 12 }, { kind: "arps", di: 0.5, b: 0.5, dmin: 0.06 }], shift: 0 }, gas: { segments: [{ kind: "arps", qi: 900, di: 0.6, b: 1.2, dmin: 0.07, months: 24 }, { kind: "flat" }], shift: 0 } } }),
   segments_decline_knob: base({ forecast: { ...fc(100), oil: { segments: [{ kind: "flat", qi: 300, months: 6 }, { kind: "arps", di: 0.5, b: 0.5, dmin: 0.06 }], shift: 0 } }, adjust: { declineMult: 1.25, dminAdd: 0.01 } }),
   fitted_auto: base({ forecast: fitted, wi: 0.6, nri: 0.48, months: 360 }),
+  // Release 4: more decline models in segments.
+  sedm: base({ months: 360, forecast: { ...fc(100), oil: { segments: [{ kind: "sedm", qi: 400, tau: 8, n: 0.45, dmin: 0.07 }], shift: 0 } } }),
+  duong: base({ months: 360, forecast: { ...fc(100), gas: { segments: [{ kind: "duong", qi: 2500, a: 1.3, m: 1.15, dmin: 0.06, t0: 3 }], shift: 0 } } }),
+  table_then_arps: base({ months: 240, forecast: { ...fc(100), oil: { segments: [{ kind: "table", rates: [50, 180, 320, 300, 280] }, { kind: "sedm", tau: 10, n: 0.5, dmin: 0.06, months: 60, t0: 7 }, { kind: "arps", di: 0.2, b: 0.5, dmin: 0.06 }], shift: 0 } } }),
+  // Release 2: economics over time.
+  cost_steps: base({ forecast: fc(150, 0.4, 0.8), months: 120, costEscPct: 0.03, loeOilBbl: 1.5, loeGasMcf: 0.1,
+    costSteps: [{ from: "2027-06", loeFixed: 4500, overheadPerMonth: 800 }, { from: "2029-01", loeVarBoe: 3.5, waterPerBbl: 2 }],
+  }),
+  esc_start_capex: base({ forecast: fc(150, 0.4, 0.8), months: 120, costEscPct: 0.02, capexEscPct: 0.05, escStart: "2027-09",
+    capex: [{ month: "2028-03", usd: 250_000 }] }),
+  market_steps: base({ months: 96, marketSteps: [{ from: "2027-03", market: { oil_diff: -6, sev_tax_oil_pct: 0.02 } }, { from: "2028-01", market: { gathering_per_mcf: 0.6, shrink_pct: 0.1 } }] }),
+  price_steps: base({ months: 60, priceSteps: [{ from: "2026-10", to: "2027-09", oil: 80, gas: 4.1 }, { from: "2028-01", ngl: 22 }] }),
+  product_nri: base({ months: 120, ownership: { steps: [{ trigger: "start", wi: 0.5, nri: 0.4, nriGas: 0.35, nriNgl: 0.3 }] } }),
+  npi_burden: base({ forecast: fc(250, 0.35, 0.8), months: 180, capex: [{ month: "2026-11", usd: 600_000 }], npi: { pct: 0.25 } }),
+  npi_no_capex: base({ forecast: fc(250, 0.35, 0.8), months: 120, capex: [{ month: "2026-11", usd: 600_000 }], npi: { pct: 0.1, recoverCapex: false, from: "2027-03" } }),
+  irr_hurdle: base({ forecast: fc(300, 0.3, 0.6), months: 240, capex: [{ month: "2026-10", usd: 1_500_000 }],
+    ownership: { steps: [{ trigger: "start", wi: 1, nri: 0.8 }, { trigger: "irr", irrHurdle: 0.15, wi: 0.6, nri: 0.48 }] } }),
+  volume_hurdle: base({ forecast: fc(300, 0.3, 0.6), months: 240,
+    ownership: { steps: [{ trigger: "start", wi: 1, nri: 0.8 }, { trigger: "volume", cumBoe: 60_000, wi: 0.75, nri: 0.6, nriOil: 0.62 }] } }),
+  min_life: base({ forecast: fc(20, 1.5, 0.3), loeFixed: 6000, econLimit: { minLifeMonths: 24 } }),
+  limit_oil_gas_min: base({ forecast: fc(120, 0.6, 0.7), econLimit: { mode: "rate", minOilPerDay: 15, minGasPerDay: 40 } }),
+  limit_both_boe_and_oil: base({ forecast: fc(120, 0.6, 0.7), econLimit: { mode: "both", minRateBoePerDay: 8, minOilPerDay: 12 } }),
+  limit_excl_overhead: base({ forecast: fc(20, 1.5, 0.3), loeFixed: 2000, overheadPerMonth: 3000, econLimit: { excludeOverhead: true } }),
+  limit_last_profit: base({
+    forecast: fc(60, 0.5, 0.6), loeFixed: 3000, aroUsd: 40_000,
+    costSteps: [{ from: "2028-01", loeFixed: 60000 }, { from: "2028-07", loeFixed: 3000 }],
+    econLimit: { cut: "last" },
+  }),
+  limit_first_loss: base({
+    forecast: fc(60, 0.5, 0.6), loeFixed: 3000, aroUsd: 40_000,
+    costSteps: [{ from: "2028-01", loeFixed: 60000 }, { from: "2028-07", loeFixed: 3000 }],
+  }),
+  limit_stop_month: base({ forecast: fc(100, 0.4, 0.6), aroUsd: 50_000, econLimit: { stopMonth: "2030-06" } }),
   all_knobs: base({ capex: [{ month: "2027-01", usd: 400_000 }], forecast: { ...fc(120, 0.6, 0.7), water: { qi: 60, di: 0.2, b: 0.5, dmin: 0.05 } }, adjust: { oilPriceMult: 0.9, gasPriceMult: 1.1, oilPriceAdd: -1, gasPriceAdd: 0.25, loeMult: 1.05, capexMult: 1.1, volumeMult: 0.95, declineMult: 1.1, delayMonths: 2, costEscPct: 0.02, overheadMult: 1.5, aroMult: 1.2, waterMult: 1.3, nglYieldMult: 0.8, dminAdd: 0.01 } }),
 };
 const resolve = (c: any) => (c.severanceTable === "STATE" ? { ...c, severanceTable: STATE_SEVERANCE } : c);
@@ -87,7 +120,7 @@ const rowOf = (r: any) => ({
   netNgl: r.netNgl, wi: r.wi, nri: r.nri, wti: r.wti, hh: r.hh, oilPrice: r.oilPrice, gasPrice: r.gasPrice,
   nglPrice: r.nglPrice, grossRev: r.grossRev, taxes: r.taxes, sevBasis: r.sevBasis, loe: r.loe, waterCost: r.waterCost,
   overhead: r.overhead, capex: r.capex, aro: r.aro, salvage: r.salvage, netCf: r.netCf, cumCf: r.cumCf,
-  incomeTax: r.incomeTax, atCf: r.atCf, cumAtCf: r.cumAtCf, payout: r.payout,
+  incomeTax: r.incomeTax, atCf: r.atCf, cumAtCf: r.cumAtCf, payout: r.payout, npi: r.npi ?? 0,
 });
 const econOf = (e: any) => ({
   id: e.id, rowCount: e.rows.length,

@@ -138,6 +138,7 @@ export const STREAMS: Stream[] = [
   { id: "revenue", label: "Revenue", group: "Revenue", kind: "money", bases: ["gross", "wi", "net"], agg: "sum", money: true, get: moneyRev((r) => r.grossRev) },
   { id: "taxes", label: "Production taxes", group: "Costs and taxes", kind: "money", bases: ["gross", "net"], agg: "sum", money: true, get: moneyRev((r) => r.taxes) },
   { id: "royalty", label: "Crown royalty", group: "Costs and taxes", kind: "money", bases: ["net"], agg: "sum", money: true, get: (r) => r.crown ?? 0 },
+  { id: "npi", label: "Net profits interest paid", group: "Costs and taxes", kind: "money", bases: ["net"], agg: "sum", money: true, get: (r) => r.npi ?? 0 },
   { id: "loe", label: "Lease operating cost", group: "Costs and taxes", kind: "money", bases: ["gross", "net"], agg: "sum", money: true, get: moneyCost((r) => r.loe) },
   { id: "waterCost", label: "Water disposal", group: "Costs and taxes", kind: "money", bases: ["gross", "net"], agg: "sum", money: true, get: moneyCost((r) => r.waterCost) },
   { id: "overhead", label: "Overhead", group: "Costs and taxes", kind: "money", bases: ["gross", "net"], agg: "sum", money: true, get: moneyCost((r) => r.overhead) },

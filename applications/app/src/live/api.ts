@@ -63,9 +63,9 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(
+export async function call<T>(
   session: Session,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   path: string,
   body?: unknown,
 ): Promise<T> {

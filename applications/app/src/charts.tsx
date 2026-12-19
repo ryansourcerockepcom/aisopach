@@ -29,6 +29,7 @@ import {
 } from "./graphs.ts";
 import { type ArpsParams, rateAt } from "./engine/engine.ts";
 import { dragStart, endIndex, previewRate, solveDi } from "./curveedit.ts";
+import { FLOW_REGIMES } from "./forecasttools.ts";
 
 export const GROUPS = [
   { key: "proved", label: "Proved", color: "var(--s1)", cats: ["PDP", "PDNP", "PUD"] },
@@ -323,6 +324,21 @@ export function DeclineChart({
     });
     setHover(best);
   };
+  const guides = (() => {
+    if (!(logX && setup.x === "months")) return [];
+    const stream = (["oil", "gas"] as const).find((k) => rows.some((r) => (r.hist?.[k] ?? 0) > 0));
+    if (!stream) return [];
+    const last = [...rows].reverse().find((r) => (r.hist?.[stream] ?? 0) > 0 && r.at > 0);
+    if (!last) return [];
+    const q = last.hist?.[stream] ?? 0;
+    return FLOW_REGIMES.map((g) => ({
+      label: g.label,
+      x1: Math.max(xlo, last.at / 4),
+      y1: q * (Math.max(xlo, last.at / 4) / last.at) ** g.slope,
+      x2: xhi,
+      y2: q * (xhi / last.at) ** g.slope,
+    }));
+  })();
   const hr = hover == null ? undefined : rows[hover];
   const volUnit = (s: "oil" | "gas") => `thousand ${rateUnit(s, disp).replace("/d", "")}`;
   const xTitle = setup.x === "cumOil" ? `Cumulative oil, ${volUnit("oil")}` : setup.x === "cumGas" ? `Cumulative gas, ${volUnit("gas")}` : X_LABEL[setup.x];
@@ -438,6 +454,15 @@ export function DeclineChart({
               <rect x={pad.l} y={pad.t - 4} width={iw + 8} height={ih + 8} />
             </clipPath>
           </defs>
+          {/* Flow-regime guides on a log-log rate vs months plot: slopes of -1/4, -1/2 and -1 through the last month of history. */}
+          {guides.map((g) => (
+            <g key={g.label} clipPath={`url(#${clip})`} className="regime">
+              <line x1={x(g.x1)} y1={y(g.y1)} x2={x(g.x2)} y2={y(g.y2)} className="regime-line" stroke="#8a8f98" strokeWidth={1} strokeDasharray="4 4" />
+              <text x={x(g.x2) - 4} y={y(g.y2) - 4} textAnchor="end" className="tick regime-label">
+                {g.label}
+              </text>
+            </g>
+          ))}
           {[...shown].reverse().map((c) => {
             const st = setup.curves[c.key];
             const pts = series(c.key, c.stream);

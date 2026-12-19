@@ -54,6 +54,9 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     if path.starts_with("/v1/admin/") && !is_admin(cfg, caller) {
         return refused(403, "not_admin", "Only an administrator can do that.");
     }
+    if path == "/v1/teams" || path.starts_with("/v1/teams/") {
+        return crate::teams::route(store, objects, caller, req, path).await;
+    }
     match (req.method.as_str(), path) {
         ("GET", "/v1/me") => me(cfg, store, caller, req).await,
         ("POST", "/v1/uploads") => match gate(cfg, store, caller, req).await {

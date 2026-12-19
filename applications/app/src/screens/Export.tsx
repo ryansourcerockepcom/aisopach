@@ -49,6 +49,9 @@ import { assumptions, reportedCategories } from "../reports.ts";
 import { type Book, type CaseRun, declineSeries, newId, runOne } from "../workbench.ts";
 import { xlsx, zip } from "../xlsx.ts";
 import { download } from "./Reports.tsx";
+import { SECTIONS } from "../qualifiers.ts";
+
+const VERSION_PREFIX = "version:";
 
 type Props = {
   book: Book;
@@ -125,12 +128,21 @@ export function ExportScreen({ book, setBook, runs, onOpen }: Props) {
     setSpecRaw((s) => normaliseSpec({ ...s, ...patch }));
   };
   const cats = reportedCategories(book);
+  const versionNames = [...new Set([...(book.settings.qualifiers?.names ?? []), ...book.cases.flatMap((c) => Object.keys(c.versions ?? {}))])];
 
   // One set of runs per scenario: the book as it runs now, or one of its price decks.
   const scenarioRuns = useMemo(() => {
     const start = addMonths(book.settings.asOf, 1);
     return spec.scenarios.map((id) => {
       if (!id) return { name: "As the book runs now", runs };
+      // A version of the inputs (qualifiers.ts): every section on it, falling back to the base.
+      if (id.startsWith(VERSION_PREFIX)) {
+        const q = id.slice(VERSION_PREFIX.length);
+        const settings = { ...book.settings, qualifiers: { names: [q], use: Object.fromEntries(SECTIONS.map((s) => [s, [q]])) } };
+        const m = new Map<string, CaseRun>();
+        for (const c of book.cases) m.set(c.id, runOne(c, settings));
+        return { name: `Version ${q}`, runs: m };
+      }
       const deck = decks.find((x) => x.id === id);
       if (!deck) return { name: "As the book runs now", runs };
       const pts = deckPoints(deck, start);
@@ -334,8 +346,12 @@ export function ExportScreen({ book, setBook, runs, onOpen }: Props) {
         <WellsStep book={book} setBook={setBook} spec={spec} set={set} cats={cats} />
         <div className="row">
           <fieldset className="field">
-            <legend>Price scenarios (up to four)</legend>
-            {[{ id: "", name: "As the book runs now" }, ...decks].map((x) => (
+            <legend>Price decks and versions to compare (up to four)</legend>
+            {[
+              { id: "", name: "As the book runs now" },
+              ...decks,
+              ...versionNames.map((n) => ({ id: `${VERSION_PREFIX}${n}`, name: `Version: ${n}` })),
+            ].map((x) => (
               <label key={x.id} className="check">
                 <input
                   type="checkbox"

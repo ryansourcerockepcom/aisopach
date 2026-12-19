@@ -71,8 +71,12 @@ export const GUIDES: Guide[] = [
       "Change the graph between semi-log, log-log and Cartesian with the graph template picker.",
       "Tick several wells to edit the same fields on all of them at once.",
       "Use the well list beside the open well, or the previous and next buttons, to move through them.",
+      "Open 'Changes over time' to step costs, market terms and prices by date, set capital escalation and a net profits interest.",
     ],
-    tips: ["Add a well by hand from Find anything (Ctrl+K): type \"add a well\"."],
+    tips: [
+      "Add a well by hand from Find anything (Ctrl+K): type \"add a well\".",
+      "Interests can change at payout, on a date, once the investment earns a set return, or after a set volume. Gas and NGL can carry their own NRI.",
+    ],
   },
   {
     key: "assets",
@@ -152,6 +156,54 @@ export const GUIDES: Guide[] = [
       "Export to other software, or download a full backup of the book.",
       "Build your own report: choose the columns, grouping and totals, then save it.",
     ],
+  },
+  {
+    key: "review",
+    title: "Review forecasts",
+    what: "Walk through the wells one at a time and check every forecast before the numbers go out.",
+    steps: [
+      "Look at the graph and the fit: decline, b-factor, r², flow regime and EUR.",
+      "Press A if it is right, F to flag it with a note, R to refit it automatically.",
+      "Press S or D to try a stretched exponential (SEDM) or Duong fit; open the well to adjust by hand.",
+      "Arrows move between wells. Reviews are kept per effective date, so next year starts fresh.",
+    ],
+  },
+  {
+    key: "table",
+    title: "Edit as a table",
+    what: "Every well's inputs in one grid, and lookup tables that set inputs by county, formation, operator and more.",
+    steps: [
+      "Pick the columns you want and filter the wells.",
+      "Type in a cell, or paste a block from Excel into a cell: it fills right and down from there.",
+      "Change a whole column at once: set it, add to it, multiply it, or change it by a percentage. Month columns move by months.",
+      "Changed cells are marked. Save when ready, or discard. Undo last save puts the wells back.",
+      "Lookup tables: each row matches wells on its key columns (* is anything, lists and Wolf* prefixes work) and sets its inputs. See every change before applying.",
+    ],
+    tips: ["Paste a lookup straight from Excel: a header row of key columns (County, Formation) and inputs (Fixed LOE per month), then the rows."],
+  },
+  {
+    key: "capital",
+    title: "Capital plan",
+    what: "Schedule the rigs that drill your undeveloped wells, and rank every project to see which ones your capital pays for.",
+    steps: [
+      "Set the rigs, the first spud date, rig days a well, and days from spud to first production.",
+      "Put the wells in drilling order with the arrows; leave out any you are not drilling.",
+      "Apply the dates: each well gets its first production month, and its capital moves to its spud month.",
+      "Add workovers, recompletions or refracs on a well's Projects tab. They show here, ranked, funded until the capital runs out.",
+    ],
+    tips: ["A project's value is the well with it less the well without it, so added life past the economic limit counts."],
+  },
+  {
+    key: "versions",
+    title: "Versions",
+    what: "Keep more than one set of inputs on a well, such as last year's forecast or an upside, and choose which one the project runs.",
+    steps: [
+      "Make a version: empty, or a copy of every well's inputs as they run today.",
+      "Open a well and pick the version in its Editing bar. Changes go into that version; the base stays.",
+      "A version holds only the sections you changed in it: forecast, interest, costs, or prices and market.",
+      "Choose what the project runs on, section by section, with a fallback order. Wells without that version use the base.",
+    ],
+    tips: ["Copy every well's inputs into a version before year-end updates, so last year's case can be run again any time."],
   },
   {
     key: "export",

@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { dropSection, patchForVersion, SECTION_LABEL, SECTIONS, versionFor, viewWell } from "../qualifiers.ts";
+import { fitDuong, fitSedm, logLogSlope, type ModelFit, parseRates, ratePoints, segmentFromFit } from "../forecasttools.ts";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
 import { type CurveEdit, DeclineChart } from "../charts.tsx";
@@ -12,10 +14,12 @@ import {
   arpsOf,
   DEFAULT_ECON_LIMIT,
   DEFAULT_INCOME_TAX,
-  type EconLimit,
   IRR_CEILING,
   isSegmented,
   type Market,
+  type CostStep,
+  type MarketStep,
+  type PriceStep,
   RESOURCE_CATEGORIES,
   RESOURCE_CATEGORY_LABEL,
   type ResourceCategory,
@@ -35,6 +39,7 @@ import {
   pct,
   priceFromDisplay,
   priceToDisplay,
+  type PriceKind,
   priceUnit,
   rateUnit,
   usd,
@@ -47,6 +52,8 @@ import {
   declineSeries,
   INTEREST_LABEL,
   type Interest,
+  REVERSION_LABEL,
+  type Reversion,
   isCostFree,
   type StreamMethod,
   type WellCase,
@@ -54,15 +61,20 @@ import {
   type WellForecast,
   areaFor,
   marketFor,
+  runOne,
 } from "../workbench.ts";
+import { EconLimitFields } from "./EconLimitFields.tsx";
 import { ReportView } from "./Reports.tsx";
+import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
 
-type Tab = "forecast" | "facts" | "interest" | "costs" | "cashflow" | "history";
+type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
 const TABS: [Tab, string][] = [
   ["forecast", "Forecast"],
   ["interest", "Category and interest"],
   ["costs", "Costs, prices and taxes"],
+  ["overtime", "Changes over time"],
+  ["projects", "Projects"],
   ["cashflow", "Cash flow"],
   ["history", "Production history"],
   ["facts", "Well facts"],
@@ -139,8 +151,18 @@ export function WellDetail({
   copy: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("forecast");
+  // Which version of the inputs is being edited ("" = the base inputs); see qualifiers.ts.
+  const [editing, setEditing] = useState("");
+  const well = c;
+  const versionRun = useMemo(
+    () => (editing ? runOne(viewWell(well, editing), { ...book.settings, qualifiers: null }) : null),
+    [editing, well, book.settings],
+  );
+  // While a version is edited, the tabs show and change it; the run and graph show that version too.
+  c = editing ? viewWell(well, editing) : well;
+  if (versionRun) run = versionRun;
   const econ = run?.econ;
-  const set = (patch: Partial<WellCase>) => save({ ...c, ...patch });
+  const set = (patch: Partial<WellCase>) => save({ ...well, ...patchForVersion(well, editing, patch) });
   // A well with behind-pipe zones is drawn whole: the producing zone's history, then every zone's forecast added up.
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
@@ -229,6 +251,8 @@ export function WellDetail({
         ) : null}
       </section>
 
+      <VersionBar book={book} well={well} editing={editing} setEditing={setEditing} save={save} />
+
       <nav className="subtabs" aria-label="Well sections">
         {TABS.map(([k, label]) => (
           <button key={k} type="button" className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>
@@ -254,9 +278,95 @@ export function WellDetail({
       {tab === "facts" && <FactsTab book={book} c={c} set={set} />}
       {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
       {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
+      {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
+      {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}
       {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
       {tab === "history" && <HistoryTab c={c} set={set} />}
     </>
+  );
+}
+
+/** Pick which version of the well's inputs to edit, see what it holds, and what the project runs. */
+function VersionBar({
+  book,
+  well,
+  editing,
+  setEditing,
+  save,
+}: {
+  book: Book;
+  well: WellCase;
+  editing: string;
+  setEditing: (q: string) => void;
+  save: (c: WellCase) => void;
+}) {
+  const [adding, setAdding] = useState("");
+  const names = [...new Set([...(book.settings.qualifiers?.names ?? []), ...Object.keys(well.versions ?? {})])];
+  const mine = editing ? well.versions?.[editing] ?? {} : {};
+  const runsOn = SECTIONS.map((s) => [s, versionFor(well, s, book.settings.qualifiers)] as const);
+  const usesVersions = runsOn.some(([, q]) => q);
+  if (!names.length && !editing)
+    return (
+      <p className="versionbar muted small">
+        Inputs: base.{" "}
+        <AddVersion value={adding} onChange={setAdding} onAdd={(n) => (setEditing(n), setAdding(""))} />
+      </p>
+    );
+  return (
+    <section className={`panel versionbar${editing ? " editing" : ""}`}>
+      <div className="row">
+        <label className="field inline">
+          <span>Editing</span>
+          <select value={editing} onChange={(e) => setEditing(e.target.value)}>
+            <option value="">Base inputs</option>
+            {names.map((n) => (
+              <option key={n} value={n}>
+                {n}
+                {well.versions?.[n] ? ` (has ${Object.keys(well.versions[n]).length} of 4 sections)` : " (nothing changed yet)"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <AddVersion value={adding} onChange={setAdding} onAdd={(n) => (setEditing(n), setAdding(""))} />
+        <span className="muted small grow">
+          {usesVersions
+            ? `The project runs this well on ${runsOn.map(([s, q]) => `${SECTION_LABEL[s].toLowerCase()} ${q || "base"}`).join(", ")}.`
+            : "The project runs the base inputs."}
+        </span>
+      </div>
+      {editing && (
+        <p className="small">
+          Changes go into <strong>{editing}</strong>; the base stays as it is. The first change to a section copies that section here.{" "}
+          {SECTIONS.filter((s) => mine[s]).map((s) => (
+            <span key={s} className="chip">
+              {SECTION_LABEL[s]}{" "}
+              <button type="button" className="link" title="Remove this section from the version, so it falls back to the base" onClick={() => save({ ...well, ...dropSection(well, editing, s) })}>
+                ✕
+              </button>
+            </span>
+          ))}
+          {!SECTIONS.some((s) => mine[s]) && <span className="muted">Nothing changed in this version yet.</span>}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function AddVersion({ value, onChange, onAdd }: { value: string; onChange: (v: string) => void; onAdd: (name: string) => void }) {
+  const name = value.trim();
+  return (
+    <form
+      className="inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name) onAdd(name);
+      }}
+    >
+      <input aria-label="New version name" placeholder="New version, e.g. YE 2026" value={value} onChange={(e) => onChange(e.target.value)} />
+      <button type="submit" disabled={!name}>
+        Add version
+      </button>
+    </form>
   );
 }
 
@@ -502,6 +612,9 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
         <p className="muted small">From the forecast start. Leave qi blank to start at today's rate.</p>
       )}
       {method === "segments" && (
+        <ModelFitBar c={c} run={run} stream={stream} k={k} unit={unit} onFit={(seg) => setF({ segments: { ...(f.segments ?? {}), [stream]: { segments: [seg] } } })} />
+      )}
+      {method === "segments" && (
         <SegmentEditor
           unit={unit}
           k={k}
@@ -520,7 +633,65 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
   );
 }
 
-const SEG_KIND: Record<Segment["kind"], string> = { flat: "Flat", ramp: "Ramp to", linear: "Straight line", arps: "Decline" };
+const SEG_KIND: Record<Segment["kind"], string> = {
+  flat: "Flat",
+  ramp: "Ramp to",
+  linear: "Straight line",
+  arps: "Decline (Arps)",
+  sedm: "Stretched exponential (SEDM)",
+  duong: "Duong",
+  table: "Monthly rates typed in",
+};
+
+/** Fit SEDM or Duong to the well's history, and read its flow regime from the log-log slope. */
+function ModelFitBar({
+  c,
+  run,
+  stream,
+  k,
+  unit,
+  onFit,
+}: {
+  c: WellCase;
+  run: CaseRun | undefined;
+  stream: Stream;
+  k: number;
+  unit: string;
+  onFit: (s: Segment) => void;
+}) {
+  const pts = useMemo(() => ratePoints(c.history, stream, c.forecast?.fitFrom ?? null), [c.history, stream, c.forecast?.fitFrom]);
+  const slope = useMemo(() => logLogSlope(pts), [pts]);
+  const [last, setLast] = useState<ModelFit | null>(null);
+  if (pts.length < 4) return null;
+  const tStart = run?.forecast?.tStart ?? pts.length;
+  const go = (kind: "sedm" | "duong") => {
+    const f = kind === "sedm" ? fitSedm(pts) : fitDuong(pts);
+    if (!f) return;
+    setLast(f);
+    onFit(segmentFromFit(f, tStart));
+  };
+  return (
+    <div className="row fitbar">
+      <button type="button" onClick={() => go("sedm")} title="Stretched exponential, often a better fit than Arps for shale wells in transient flow">
+        Fit SEDM to history
+      </button>
+      <button type="button" onClick={() => go("duong")} title="Duong's model for fracture-dominated flow in tight and shale wells">
+        Fit Duong to history
+      </button>
+      {last && (
+        <span className="small">
+          {last.kind === "sedm" ? `SEDM: tau ${r2(last.tau ?? 0)} months, n ${r4(last.n ?? 0)}` : `Duong: a ${r4(last.a ?? 0)}, m ${r4(last.m ?? 0)}`}, qi {r2(last.qi * k)} {unit},
+          r² {last.r2.toFixed(3)} on {last.points} months
+        </span>
+      )}
+      {slope && (
+        <span className="muted small grow" title="Slope of log rate against log time over the last 12 months of history">
+          Flow regime now: {slope.regime} (log-log slope {slope.slope.toFixed(2)})
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Segments in order from the forecast start: a flat or ramp period, then a decline. The last runs to the end. */
 function SegmentEditor({ value, onChange, unit, k }: { value: SegmentedStream; onChange: (s: SegmentedStream) => void; unit: string; k: number }) {
@@ -571,6 +742,56 @@ function SegmentEditor({ value, onChange, unit, k }: { value: SegmentedStream; o
                 <input type="number" step="any" value={s.slope != null ? r2(s.slope * k) : ""} onChange={(e) => upd(i, { slope: e.target.value === "" ? undefined : Number(e.target.value) / k })} />
               </label>
             )}
+            {s.kind === "sedm" && (
+              <>
+                <label className="field inline">
+                  <span>tau, months</span>
+                  <input type="number" step="any" value={s.tau ?? ""} onChange={(e) => upd(i, { tau: n(e.target.value) })} />
+                </label>
+                <label className="field inline">
+                  <span>n (0 to 1)</span>
+                  <input type="number" step="any" value={s.n ?? ""} onChange={(e) => upd(i, { n: n(e.target.value) })} />
+                </label>
+              </>
+            )}
+            {s.kind === "duong" && (
+              <>
+                <label className="field inline">
+                  <span>a</span>
+                  <input type="number" step="any" value={s.a ?? ""} onChange={(e) => upd(i, { a: n(e.target.value) })} />
+                </label>
+                <label className="field inline">
+                  <span>m (above 1)</span>
+                  <input type="number" step="any" value={s.m ?? ""} onChange={(e) => upd(i, { m: n(e.target.value) })} />
+                </label>
+              </>
+            )}
+            {(s.kind === "sedm" || s.kind === "duong") && (
+              <>
+                <label className="field inline">
+                  <span>Months on the curve at start</span>
+                  <input type="number" step="any" value={s.t0 ?? ""} placeholder="0" onChange={(e) => upd(i, { t0: n(e.target.value) })} />
+                </label>
+                <label className="field inline">
+                  <span>Terminal % a year</span>
+                  <input type="number" step="any" value={toPct(s.dmin) ?? ""} onChange={(e) => upd(i, { dmin: fromPct(e.target.value === "" ? null : Number(e.target.value)) ?? undefined })} />
+                </label>
+              </>
+            )}
+            {s.kind === "table" && (
+              <label className="field inline grow">
+                <span>Rates, {unit}, one a month (paste a column from a spreadsheet)</span>
+                <textarea
+                  rows={2}
+                  defaultValue={(s.rates ?? []).map((x) => r2(x * k)).join(", ")}
+                  onBlur={(e) => {
+                    const rates = parseRates(e.target.value).map((x) => x / k);
+                    upd(i, { rates, months: rates.length || undefined });
+                  }}
+                />
+              </label>
+            )}
+            {s.note && <span className="muted small">{s.note}</span>}
             {s.kind === "arps" && (
               <>
                 <label className="field inline">
@@ -794,6 +1015,13 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
               <NumberField label="Working interest, %" value={toPct(c.wi)} onChange={(v) => set({ wi: fromPct(v) ?? 0 })} />
               <NumberField label="Net revenue interest, %" value={toPct(c.nri)} onChange={(v) => set({ nri: fromPct(v) ?? 0 })} />
             </div>
+            <details className="more" open={c.nriGas != null || c.nriNgl != null}>
+              <summary>Different interests in gas and NGL</summary>
+              <div className="row">
+                <NumberField label="Gas NRI, % (blank: same as above)" value={toPct(c.nriGas)} onChange={(v) => set({ nriGas: fromPct(v) })} />
+                <NumberField label="NGL NRI, % (blank: same as above)" value={toPct(c.nriNgl)} onChange={(v) => set({ nriNgl: fromPct(v) })} />
+              </div>
+            </details>
             <label className="field">
               <span>Interest changes</span>
               <select
@@ -801,20 +1029,44 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
                 onChange={(e) =>
                   set({
                     reversion: e.target.value
-                      ? { trigger: e.target.value as "payout" | "month", payoutMultiple: 1, month: null, wi: r?.wi ?? c.wi, nri: r?.nri ?? c.nri }
+                      ? {
+                          trigger: e.target.value as Reversion["trigger"],
+                          payoutMultiple: r?.payoutMultiple ?? 1,
+                          month: r?.month ?? null,
+                          irrHurdle: r?.irrHurdle ?? 0.15,
+                          cumBoe: r?.cumBoe ?? null,
+                          wi: r?.wi ?? c.wi,
+                          nri: r?.nri ?? c.nri,
+                        }
                       : null,
                   })
                 }
               >
                 <option value="">Never (same interest for life)</option>
-                <option value="payout">At payout (before and after payout interests)</option>
-                <option value="month">On a date</option>
+                {(Object.keys(REVERSION_LABEL) as Reversion["trigger"][]).map((k) => (
+                  <option key={k} value={k}>
+                    {REVERSION_LABEL[k]}
+                  </option>
+                ))}
               </select>
             </label>
             {r && (
               <div className="row">
                 {r.trigger === "payout" ? (
                   <NumberField label="Payout at (times capital)" value={r.payoutMultiple ?? 1} onChange={(v) => set({ reversion: { ...r, payoutMultiple: v } })} />
+                ) : r.trigger === "irr" ? (
+                  <NumberField
+                    label="Return to earn first, % a year"
+                    value={toPct(r.irrHurdle ?? 0.15)}
+                    hint="The interest changes in the month the cash flow so far, discounted at this rate, is worth at least nothing."
+                    onChange={(v) => set({ reversion: { ...r, irrHurdle: fromPct(v) } })}
+                  />
+                ) : r.trigger === "volume" ? (
+                  <NumberField
+                    label="After this many BOE produced (8/8, from the forecast start)"
+                    value={r.cumBoe}
+                    onChange={(v) => set({ reversion: { ...r, cumBoe: v } })}
+                  />
                 ) : (
                   <label className="field">
                     <span>Month</span>
@@ -823,6 +1075,12 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
                 )}
                 <NumberField label="WI after, %" value={toPct(r.wi)} onChange={(v) => set({ reversion: { ...r, wi: fromPct(v) ?? 0 } })} />
                 <NumberField label="NRI after, %" value={toPct(r.nri)} onChange={(v) => set({ reversion: { ...r, nri: fromPct(v) ?? 0 } })} />
+                {(c.nriGas != null || c.nriNgl != null || r.nriGas != null || r.nriNgl != null) && (
+                  <>
+                    <NumberField label="Gas NRI after, %" value={toPct(r.nriGas)} onChange={(v) => set({ reversion: { ...r, nriGas: fromPct(v) } })} />
+                    <NumberField label="NGL NRI after, %" value={toPct(r.nriNgl)} onChange={(v) => set({ reversion: { ...r, nriNgl: fromPct(v) } })} />
+                  </>
+                )}
               </div>
             )}
           </>
@@ -845,7 +1103,6 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
   const unmoney = (v: number | null) => (v == null ? null : v / (disp.perUsd > 0 ? disp.perUsd : 1));
   const e: WellEcon = c.econ ?? {};
   const setE = (patch: Partial<WellEcon>) => set({ econ: { ...e, ...patch } });
-  const lim: EconLimit = { ...DEFAULT_ECON_LIMIT, ...(e.econLimit ?? {}) };
   const sev = e.severance;
   const stateRow = sev?.state ? STATE_SEVERANCE[sev.state] : null;
   const costFree = isCostFree(c);
@@ -864,6 +1121,18 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
               value={r2(priceToDisplay("per_boe", c.loeVarBoe, disp))}
               onChange={(v) => set({ loeVarBoe: priceFromDisplay("per_boe", v ?? 0, disp) })}
             />
+            <div className="row">
+              <NumberField
+                label={`Oil LOE, ${priceUnit("per_bbl", disp)}`}
+                value={e.loeOilBbl == null ? null : r2(priceToDisplay("per_bbl", e.loeOilBbl, disp))}
+                onChange={(v) => setE({ loeOilBbl: v == null ? null : priceFromDisplay("per_bbl", v, disp) })}
+              />
+              <NumberField
+                label={`Gas LOE, ${priceUnit("per_mcf", disp)}`}
+                value={e.loeGasMcf == null ? null : r2(priceToDisplay("per_mcf", e.loeGasMcf, disp))}
+                onChange={(v) => setE({ loeGasMcf: v == null ? null : priceFromDisplay("per_mcf", v, disp) })}
+              />
+            </div>
             <NumberField label={`Overhead (COPAS), ${sym} per month`} value={money(e.overheadPerMonth)} onChange={(v) => setE({ overheadPerMonth: unmoney(v) })} />
             <div className="row">
               <NumberField label={`Plugging and abandonment, ${sym} (8/8)`} value={money(e.aroUsd)} onChange={(v) => setE({ aroUsd: unmoney(v) })} />
@@ -905,40 +1174,18 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         )}
         <section className="panel">
           <h2>When the well stops</h2>
-          <label className="field">
-            <span>Economic limit</span>
-            <select value={lim.mode} onChange={(ev) => setE({ econLimit: { ...(e.econLimit ?? {}), mode: ev.target.value as EconLimit["mode"] } })}>
-              <option value="cashflow">When cash flow turns negative</option>
-              <option value="rate">Below a minimum rate</option>
-              <option value="both">Either</option>
-              <option value="none">Never (run to the end of the forecast)</option>
-            </select>
-          </label>
-          {(lim.mode === "cashflow" || lim.mode === "both") && (
-            <div className="row">
-              <NumberField
-                label={`Loss allowed, ${sym} per month`}
-                value={money(lim.lossUsd)}
-                onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), lossUsd: unmoney(v) ?? 0 } })}
-              />
-              <NumberField
-                label="For how many months in a row"
-                value={lim.consecutiveMonths}
-                onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), consecutiveMonths: v ?? 3 } })}
-              />
-            </div>
-          )}
-          {(lim.mode === "rate" || lim.mode === "both") && (
-            <NumberField
-              label="Minimum rate, BOE per day"
-              value={lim.minRateBoePerDay}
-              onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), minRateBoePerDay: v ?? 0 } })}
-            />
-          )}
-          <NumberField
-            label="Longest life, months"
-            value={lim.maxLifeMonths}
-            onChange={(v) => setE({ econLimit: { ...(e.econLimit ?? {}), maxLifeMonths: v ?? DEFAULT_ECON_LIMIT.maxLifeMonths } })}
+          <p className="muted small">
+            {e.econLimit ? "This well has its own limit." : "This well uses the project's limit (Project settings)."}{" "}
+            {e.econLimit && (
+              <button type="button" className="link" onClick={() => setE({ econLimit: null })}>
+                Use the project's limit
+              </button>
+            )}
+          </p>
+          <EconLimitFields
+            value={e.econLimit}
+            base={{ ...DEFAULT_ECON_LIMIT, ...(book.settings.econLimit ?? {}) }}
+            onChange={(v) => setE({ econLimit: v })}
           />
           <h3>Income tax</h3>
           <label className="check">
@@ -1065,6 +1312,231 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
           )}
         </div>
       </section>
+    </>
+  );
+}
+
+// ---------- changes over time (release 2) ----------
+
+type CostKey = "loeFixed" | "loeVarBoe" | "loeOilBbl" | "loeGasMcf" | "overheadPerMonth" | "waterPerBbl";
+const COST_COLS: [CostKey, string, PriceKind | "money"][] = [
+  ["loeFixed", "Fixed LOE / month (8/8)", "money"],
+  ["loeVarBoe", "LOE per BOE", "per_boe"],
+  ["loeOilBbl", "LOE per bbl oil", "per_bbl"],
+  ["loeGasMcf", "LOE per mcf gas", "per_mcf"],
+  ["overheadPerMonth", "Overhead / month", "money"],
+  ["waterPerBbl", "Water per bbl", "per_bbl"],
+];
+
+/** Costs, market terms and prices that change by date; escalation; a net profits interest. */
+function OverTimeTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<WellCase>) => void }) {
+  const disp = getDisplay();
+  const sym = currencySymbol(disp.currency);
+  const e: WellEcon = c.econ ?? {};
+  const setE = (patch: Partial<WellEcon>) => set({ econ: { ...e, ...patch } });
+  const costFree = isCostFree(c);
+  const toShow = (kind: PriceKind | "money" | "pct" | null, v: number | null | undefined) =>
+    v == null ? null : kind === "pct" ? r2(v * 100) : kind === "money" ? r2(v * disp.perUsd) : kind ? r2(priceToDisplay(kind, v, disp)) : v;
+  const toStore = (kind: PriceKind | "money" | "pct" | null, v: number | null) =>
+    v == null ? null : kind === "pct" ? v / 100 : kind === "money" ? v / (disp.perUsd > 0 ? disp.perUsd : 1) : kind ? priceFromDisplay(kind, v, disp) : v;
+  const firstMonth = addMonths(book.settings.asOf, 1);
+  const costSteps = e.costSteps ?? [];
+  const marketSteps = e.marketSteps ?? [];
+  const priceSteps = e.priceSteps ?? [];
+  const npi = e.npi;
+  const setCost = (i: number, patch: Partial<CostStep>) => setE({ costSteps: costSteps.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  const setPrice = (i: number, patch: Partial<PriceStep>) => setE({ priceSteps: priceSteps.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  // Each market row edits one term; the engine merges rows of the same month.
+  const termOf = (st: MarketStep) => (Object.keys(st.market)[0] ?? "oil_diff") as keyof Market;
+  const kindOf = (k: keyof Market) => MARKET_FIELDS.find((f) => f[0] === k)?.[2] ?? null;
+  const setTerm = (i: number, key: keyof Market, value: number | null) =>
+    setE({ marketSteps: marketSteps.map((x, j) => (j === i ? { ...x, market: { [key]: value } } : x)) });
+  return (
+    <>
+      <section className="panel">
+        <h2>Changes over time</h2>
+        <p className="muted small">
+          Set values that change from a month on: costs that step up after a workover, a new gathering contract, a fixed-price sale, a
+          tax holiday ending. Each row holds until the next one. Blank cells keep the value before. Dated costs are in money of their own
+          month, then escalate.
+        </p>
+      </section>
+      {!costFree && (
+        <section className="panel">
+          <h3>Operating costs by date</h3>
+          {costSteps.length > 0 && (
+            <div className="scroll">
+              <table className="grid steps">
+                <thead>
+                  <tr>
+                    <th>From</th>
+                    {COST_COLS.map(([k, label, kind]) => (
+                      <th key={k} className="num">
+                        {label}
+                        <span className="muted small">
+                          {" "}
+                          {kind === "money" ? sym : priceUnit(kind, disp)}
+                        </span>
+                      </th>
+                    ))}
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {costSteps.map((st, i) => (
+                    <tr key={i}>
+                      <td>
+                        <input type="month" aria-label="From month" value={st.from} onChange={(ev) => setCost(i, { from: ev.target.value })} />
+                      </td>
+                      {COST_COLS.map(([k, label, kind]) => (
+                        <td key={k}>
+                          <input
+                            type="number"
+                            step="any"
+                            aria-label={label}
+                            placeholder="same"
+                            value={toShow(kind, st[k]) ?? ""}
+                            onChange={(ev) => setCost(i, { [k]: toStore(kind, ev.target.value === "" ? null : Number(ev.target.value)) })}
+                          />
+                        </td>
+                      ))}
+                      <td>
+                        <button type="button" className="link" onClick={() => setE({ costSteps: costSteps.filter((_, j) => j !== i) })}>
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button type="button" onClick={() => setE({ costSteps: [...costSteps, { from: costSteps.at(-1)?.from ?? firstMonth }] })}>
+            Add a cost change
+          </button>
+        </section>
+      )}
+      <section className="panel">
+        <h3>Market terms by date</h3>
+        <p className="muted small">Differentials, fees, shrink, yields and tax rates that change from a month on.</p>
+        {marketSteps.map((st, i) => {
+          const key = termOf(st);
+          const kind = kindOf(key);
+          return (
+            <div className="row" key={i}>
+              <label className="field inline">
+                <span>From</span>
+                <input
+                  type="month"
+                  value={st.from}
+                  onChange={(ev) => setE({ marketSteps: marketSteps.map((x, j) => (j === i ? { ...x, from: ev.target.value } : x)) })}
+                />
+              </label>
+              <label className="field inline grow">
+                <span>Term</span>
+                <select value={key} onChange={(ev) => setTerm(i, ev.target.value as keyof Market, null)}>
+                  {MARKET_FIELDS.map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field inline">
+                <span>Value{kind === "pct" ? ", %" : kind ? `, ${priceUnit(kind, disp)}` : ""}</span>
+                <input
+                  type="number"
+                  step="any"
+                  value={toShow(kind, st.market[key] as number | null | undefined) ?? ""}
+                  onChange={(ev) => setTerm(i, key, toStore(kind, ev.target.value === "" ? null : Number(ev.target.value)))}
+                />
+              </label>
+              <button type="button" className="link" onClick={() => setE({ marketSteps: marketSteps.filter((_, j) => j !== i) })}>
+                Remove
+              </button>
+            </div>
+          );
+        })}
+        <button type="button" onClick={() => setE({ marketSteps: [...marketSteps, { from: firstMonth, market: { oil_diff: null } }] })}>
+          Add a market change
+        </button>
+      </section>
+      <section className="panel">
+        <h3>Fixed prices (contracts)</h3>
+        <p className="muted small">The price you are paid, after differentials, for a period. Leave a product blank to keep the deck for it.</p>
+        {priceSteps.map((st, i) => (
+          <div className="row" key={i}>
+            <label className="field inline">
+              <span>From</span>
+              <input type="month" value={st.from} onChange={(ev) => setPrice(i, { from: ev.target.value })} />
+            </label>
+            <label className="field inline">
+              <span>To (blank: to the end)</span>
+              <input type="month" value={st.to ?? ""} onChange={(ev) => setPrice(i, { to: ev.target.value || null })} />
+            </label>
+            <label className="field inline">
+              <span>Oil, {priceUnit("per_bbl", disp)}</span>
+              <input type="number" step="any" value={toShow("per_bbl", st.oil) ?? ""} onChange={(ev) => setPrice(i, { oil: toStore("per_bbl", ev.target.value === "" ? null : Number(ev.target.value)) })} />
+            </label>
+            <label className="field inline">
+              <span>Gas, {priceUnit("per_mcf", disp)}</span>
+              <input type="number" step="any" value={toShow("per_mcf", st.gas) ?? ""} onChange={(ev) => setPrice(i, { gas: toStore("per_mcf", ev.target.value === "" ? null : Number(ev.target.value)) })} />
+            </label>
+            <label className="field inline">
+              <span>NGL, {priceUnit("per_bbl", disp)}</span>
+              <input type="number" step="any" value={toShow("per_bbl", st.ngl) ?? ""} onChange={(ev) => setPrice(i, { ngl: toStore("per_bbl", ev.target.value === "" ? null : Number(ev.target.value)) })} />
+            </label>
+            <button type="button" className="link" onClick={() => setE({ priceSteps: priceSteps.filter((_, j) => j !== i) })}>
+              Remove
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={() => setE({ priceSteps: [...priceSteps, { from: firstMonth, to: null }] })}>
+          Add a fixed price
+        </button>
+      </section>
+      <div className="two">
+        <section className="panel">
+          <h3>Escalation</h3>
+          <p className="muted small">
+            Blank uses the project's: costs {r2(book.settings.costEscPct * 100)}% a year
+            {book.settings.capexEscPct != null ? `, capital ${r2(book.settings.capexEscPct * 100)}%` : ", capital the same"}, from{" "}
+            {book.settings.escStart || "the first forecast month"}.
+          </p>
+          <div className="row">
+            <NumberField label="Capital escalation, % a year" value={toPct(e.capexEscPct)} onChange={(v) => setE({ capexEscPct: fromPct(v) })} />
+            <label className="field">
+              <span>Escalation starts</span>
+              <input type="month" value={e.escStart ?? ""} onChange={(ev) => setE({ escStart: ev.target.value || null })} />
+            </label>
+          </div>
+        </section>
+        {!costFree && (
+          <section className="panel">
+            <h3>Net profits interest paid</h3>
+            <p className="muted small">The holder takes a share of profit once earlier losses (and capital, if ticked) are made good.</p>
+            <div className="row">
+              <NumberField
+                label="Share of net profits, %"
+                value={toPct(npi?.pct)}
+                onChange={(v) => setE({ npi: v ? { recoverCapex: true, ...(npi ?? {}), pct: fromPct(v) ?? 0 } : null })}
+              />
+              {npi && (
+                <label className="field">
+                  <span>Starts (blank: from the start)</span>
+                  <input type="month" value={npi.from ?? ""} onChange={(ev) => setE({ npi: { ...npi, from: ev.target.value || null } })} />
+                </label>
+              )}
+            </div>
+            {npi && (
+              <label className="check">
+                <input type="checkbox" checked={npi.recoverCapex !== false} onChange={(ev) => setE({ npi: { ...npi, recoverCapex: ev.target.checked } })} />
+                Capital is recovered before profits are shared
+              </label>
+            )}
+          </section>
+        )}
+      </div>
     </>
   );
 }
