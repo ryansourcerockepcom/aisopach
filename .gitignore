@@ -9,3 +9,4 @@ node_modules/
 target/
 dist/
 !services/lambdas/intake/fixtures/*.zip
+/out/
