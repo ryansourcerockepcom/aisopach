@@ -1989,3 +1989,63 @@ button.kpi.on {
   display: inline;
   margin-left: 8px;
 }
+.bulkhead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+.bulkhead .grow {
+  flex: 1;
+  min-width: 200px;
+}
+.bulk > p {
+  width: 100%;
+  margin: 0;
+}
+.bulkgroups {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 10px;
+}
+.bulkgroup {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 6px 10px 8px;
+  margin: 0;
+  min-width: 0;
+}
+.bulkgroup legend {
+  font-size: 12px;
+  color: var(--fog);
+  padding: 0 4px;
+}
+.bulkrow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 140px 92px;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 4px;
+  border-radius: 6px;
+}
+.bulkrow.on {
+  background: color-mix(in srgb, var(--phos) 12%, transparent);
+}
+.bulkrow .name {
+  font-size: 13px;
+  line-height: 1.25;
+}
+.bulkrow input:not([type="checkbox"]),
+.bulkrow select {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+}
+.bulkrow .now {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
