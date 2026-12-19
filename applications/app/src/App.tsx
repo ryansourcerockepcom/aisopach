@@ -18,6 +18,7 @@ import { GroupsScreen } from "./screens/Groups.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
+import { MassEditScreen } from "./screens/MassEdit.tsx";
 import { CapitalScreen } from "./screens/Capital.tsx";
 import { ReviewScreen } from "./screens/Review.tsx";
 import { useLabel } from "./qualifiers.ts";
@@ -76,6 +77,7 @@ type Tab =
   | "versions"
   | "review"
   | "capital"
+  | "table"
   | "decks"
   | "checks"
   | "history"
@@ -99,6 +101,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["dashboard", "Home", "What the project is worth, its fields, and the next step of the job in hand"],
       ["assets", "Fields and wells", "The project's fields, leases and wells as a tree, each with its own dashboard; drag wells to move them"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
+      ["table", "Edit as a table", "Every well's inputs in one grid: type, paste from Excel, change a column, or set them by lookup tables"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
     ],
   },
@@ -782,6 +785,7 @@ function Workbench({
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "versions" && <VersionsScreen book={book} setBook={setBook} />}
+        {tab === "table" && <MassEditScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "capital" && <CapitalScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "review" && <ReviewScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "assets" && (

@@ -169,6 +169,19 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    key: "table",
+    title: "Edit as a table",
+    what: "Every well's inputs in one grid, and lookup tables that set inputs by county, formation, operator and more.",
+    steps: [
+      "Pick the columns you want and filter the wells.",
+      "Type in a cell, or paste a block from Excel into a cell: it fills right and down from there.",
+      "Change a whole column at once: set it, add to it, multiply it, or change it by a percentage. Month columns move by months.",
+      "Changed cells are marked. Save when ready, or discard. Undo last save puts the wells back.",
+      "Lookup tables: each row matches wells on its key columns (* is anything, lists and Wolf* prefixes work) and sets its inputs. See every change before applying.",
+    ],
+    tips: ["Paste a lookup straight from Excel: a header row of key columns (County, Formation) and inputs (Fixed LOE per month), then the rows."],
+  },
+  {
     key: "capital",
     title: "Capital plan",
     what: "Schedule the rigs that drill your undeveloped wells, and rank every project to see which ones your capital pays for.",

@@ -6,6 +6,7 @@ import type { ExportSpec, ReportFlags, ReportGroup, SavedRun } from "./exportsui
 import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
 import { addsOf, type WellProject } from "./wellprojects.ts";
 import type { DrillSchedule } from "./schedule.ts";
+import type { Lookup } from "./massedit.ts";
 import {
   type CaseClassMeta,
   type Dashboard,
@@ -323,6 +324,8 @@ export interface Book {
   exportRuns?: SavedRun[];
   /** The drilling schedule: rigs, pace and the order undeveloped wells are drilled (schedule.ts). */
   schedule?: DrillSchedule | null;
+  /** Lookup tables that set inputs by county, formation, operator and so on (massedit.ts). */
+  lookups?: Lookup[];
   /** Company name and logo printed on reports. */
   brand?: { company: string; logo: string | null };
   /** Every change to the book, oldest first (audit.ts). */

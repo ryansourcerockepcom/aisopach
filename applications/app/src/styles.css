@@ -2648,3 +2648,27 @@ table.steps input[type="month"] {
   fill: #6b7079;
   font-size: 10px;
 }
+
+/* Release 6: edit as a table */
+.masstable input,
+.masstable select {
+  width: 7.5rem;
+  padding: 2px 4px;
+  font: inherit;
+}
+.masstable td.edited input,
+.masstable td.edited select {
+  background: #fff6d6;
+  border-color: #d9a400;
+}
+.masstable input.bad {
+  border-color: #c0392b;
+  background: #fdecea;
+}
+.masstable th[scope="row"] {
+  text-align: left;
+  white-space: nowrap;
+  position: sticky;
+  left: 0;
+  background: inherit;
+}
