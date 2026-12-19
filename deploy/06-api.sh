@@ -8,7 +8,7 @@ step "API $API_NAME"
 api_id=$(aws apigatewayv2 get-apis --region "$REGION" --query "Items[?Name=='$API_NAME'].ApiId | [0]" --output text)
 if [[ $api_id == None || -z $api_id ]]; then
   change "create $API_NAME (HTTP, CORS https://$APP_DOMAIN)" aws apigatewayv2 create-api --region "$REGION" \
-    --name "$API_NAME" --protocol-type HTTP --disable-execute-api-endpoint false \
+    --name "$API_NAME" --protocol-type HTTP --no-disable-execute-api-endpoint \
     --cors-configuration "AllowOrigins=https://$APP_DOMAIN,AllowMethods=GET,POST,AllowHeaders=authorization,content-type,MaxAge=3000" \
     --tags "$TAG_KEY=$TAG_VALUE"
   (( PLAN )) && { echo "   (the rest needs the API's id; run again after --apply)"; exit 0; }

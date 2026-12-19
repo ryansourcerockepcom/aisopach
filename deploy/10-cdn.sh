@@ -62,7 +62,7 @@ if [[ -n $DIST_ID ]]; then
   have=$(aws cloudfront get-distribution-config --id "$DIST_ID" \
     --query "[join(',', DistributionConfig.Aliases.Items), join(',', sort(DistributionConfig.Origins.Items[].DomainName))]" \
     --output text)
-  [[ $have == "$APP_DOMAIN"$'\t'"$AUTH_ORIGIN_DOMAIN,$S3_ORIGIN" ]] ||
+  [[ $have == "$APP_DOMAIN"$'\t'"$(printf '%s\n' "$AUTH_ORIGIN_DOMAIN" "$S3_ORIGIN" | LC_ALL=C sort | paste -sd,)" ]] ||
     die "$CDN_APP differs from the plan ($have). Fix by hand."
   ok "$DIST_ID"
 elif [[ -z $CERT_ARN ]]; then
