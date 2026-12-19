@@ -17,6 +17,24 @@ const message = (e: unknown) =>
     : "Something went wrong. Try again.";
 
 /** Sign in with a passkey or an e-mailed code, or create an account (the module's self sign-up). */
+// "Remember my e-mail": the address only, in this browser, never a code or token.
+const REMEMBER_KEY = "aisopach-forecast/remember-email";
+function savedEmail(): string {
+  try {
+    return localStorage.getItem(REMEMBER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+function keepEmail(address: string) {
+  try {
+    if (address) localStorage.setItem(REMEMBER_KEY, address);
+    else localStorage.removeItem(REMEMBER_KEY);
+  } catch {
+    // Storage blocked: nothing is remembered.
+  }
+}
+
 export function SignIn({
   session,
   onSignedIn,
@@ -25,7 +43,8 @@ export function SignIn({
   onSignedIn: () => void;
 }) {
   const [step, setStep] = useState<Step>({ at: "email" });
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => savedEmail());
+  const [remember, setRemember] = useState(() => savedEmail() !== "");
   const [code, setCode] = useState("");
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
@@ -65,8 +84,10 @@ export function SignIn({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (step.at === "email")
+    if (step.at === "email") {
+      keepEmail(remember ? email.trim() : "");
       void run(async () => after(await session.client.signIn(email.trim())));
+    }
     else if (step.at === "code")
       void run(async () => after(await session.client.answerCode(code.trim())));
     else if (step.at === "signup")
@@ -84,6 +105,7 @@ export function SignIn({
           first.trim(),
           last.trim(),
         );
+        if (remember) keepEmail(step.email.trim());
         onSignedIn();
       });
   };
@@ -110,6 +132,17 @@ export function SignIn({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => {
+                  setRemember(e.target.checked);
+                  if (!e.target.checked) keepEmail("");
+                }}
+              />
+              Remember my e-mail on this device
             </label>
             <div className="row">
               <button type="submit" className="primary" disabled={busy}>
