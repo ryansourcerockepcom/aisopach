@@ -116,6 +116,8 @@ export interface WellCase {
   startMonth?: string | null;
   /** Named versions of this well's inputs (qualifiers.ts); the project picks which one each section runs on. */
   versions?: Versions;
+  /** Forecast review (walk through the wells): looked at and right, or flagged to come back to. */
+  review?: { status: "ok" | "flag"; note?: string; at: string; asOf: string } | null;
   /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
   report?: ReportFlags | null;
   capex: { month: string; usd: number; note?: string }[];

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { dropSection, patchForVersion, SECTION_LABEL, SECTIONS, versionFor, viewWell } from "../qualifiers.ts";
+import { fitDuong, fitSedm, logLogSlope, type ModelFit, parseRates, ratePoints, segmentFromFit } from "../forecasttools.ts";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
 import { type CurveEdit, DeclineChart } from "../charts.tsx";
@@ -608,6 +609,9 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
         <p className="muted small">From the forecast start. Leave qi blank to start at today's rate.</p>
       )}
       {method === "segments" && (
+        <ModelFitBar c={c} run={run} stream={stream} k={k} unit={unit} onFit={(seg) => setF({ segments: { ...(f.segments ?? {}), [stream]: { segments: [seg] } } })} />
+      )}
+      {method === "segments" && (
         <SegmentEditor
           unit={unit}
           k={k}
@@ -626,7 +630,65 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
   );
 }
 
-const SEG_KIND: Record<Segment["kind"], string> = { flat: "Flat", ramp: "Ramp to", linear: "Straight line", arps: "Decline" };
+const SEG_KIND: Record<Segment["kind"], string> = {
+  flat: "Flat",
+  ramp: "Ramp to",
+  linear: "Straight line",
+  arps: "Decline (Arps)",
+  sedm: "Stretched exponential (SEDM)",
+  duong: "Duong",
+  table: "Monthly rates typed in",
+};
+
+/** Fit SEDM or Duong to the well's history, and read its flow regime from the log-log slope. */
+function ModelFitBar({
+  c,
+  run,
+  stream,
+  k,
+  unit,
+  onFit,
+}: {
+  c: WellCase;
+  run: CaseRun | undefined;
+  stream: Stream;
+  k: number;
+  unit: string;
+  onFit: (s: Segment) => void;
+}) {
+  const pts = useMemo(() => ratePoints(c.history, stream, c.forecast?.fitFrom ?? null), [c.history, stream, c.forecast?.fitFrom]);
+  const slope = useMemo(() => logLogSlope(pts), [pts]);
+  const [last, setLast] = useState<ModelFit | null>(null);
+  if (pts.length < 4) return null;
+  const tStart = run?.forecast?.tStart ?? pts.length;
+  const go = (kind: "sedm" | "duong") => {
+    const f = kind === "sedm" ? fitSedm(pts) : fitDuong(pts);
+    if (!f) return;
+    setLast(f);
+    onFit(segmentFromFit(f, tStart));
+  };
+  return (
+    <div className="row fitbar">
+      <button type="button" onClick={() => go("sedm")} title="Stretched exponential, often a better fit than Arps for shale wells in transient flow">
+        Fit SEDM to history
+      </button>
+      <button type="button" onClick={() => go("duong")} title="Duong's model for fracture-dominated flow in tight and shale wells">
+        Fit Duong to history
+      </button>
+      {last && (
+        <span className="small">
+          {last.kind === "sedm" ? `SEDM: tau ${r2(last.tau ?? 0)} months, n ${r4(last.n ?? 0)}` : `Duong: a ${r4(last.a ?? 0)}, m ${r4(last.m ?? 0)}`}, qi {r2(last.qi * k)} {unit},
+          r² {last.r2.toFixed(3)} on {last.points} months
+        </span>
+      )}
+      {slope && (
+        <span className="muted small grow" title="Slope of log rate against log time over the last 12 months of history">
+          Flow regime now: {slope.regime} (log-log slope {slope.slope.toFixed(2)})
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Segments in order from the forecast start: a flat or ramp period, then a decline. The last runs to the end. */
 function SegmentEditor({ value, onChange, unit, k }: { value: SegmentedStream; onChange: (s: SegmentedStream) => void; unit: string; k: number }) {
@@ -677,6 +739,56 @@ function SegmentEditor({ value, onChange, unit, k }: { value: SegmentedStream; o
                 <input type="number" step="any" value={s.slope != null ? r2(s.slope * k) : ""} onChange={(e) => upd(i, { slope: e.target.value === "" ? undefined : Number(e.target.value) / k })} />
               </label>
             )}
+            {s.kind === "sedm" && (
+              <>
+                <label className="field inline">
+                  <span>tau, months</span>
+                  <input type="number" step="any" value={s.tau ?? ""} onChange={(e) => upd(i, { tau: n(e.target.value) })} />
+                </label>
+                <label className="field inline">
+                  <span>n (0 to 1)</span>
+                  <input type="number" step="any" value={s.n ?? ""} onChange={(e) => upd(i, { n: n(e.target.value) })} />
+                </label>
+              </>
+            )}
+            {s.kind === "duong" && (
+              <>
+                <label className="field inline">
+                  <span>a</span>
+                  <input type="number" step="any" value={s.a ?? ""} onChange={(e) => upd(i, { a: n(e.target.value) })} />
+                </label>
+                <label className="field inline">
+                  <span>m (above 1)</span>
+                  <input type="number" step="any" value={s.m ?? ""} onChange={(e) => upd(i, { m: n(e.target.value) })} />
+                </label>
+              </>
+            )}
+            {(s.kind === "sedm" || s.kind === "duong") && (
+              <>
+                <label className="field inline">
+                  <span>Months on the curve at start</span>
+                  <input type="number" step="any" value={s.t0 ?? ""} placeholder="0" onChange={(e) => upd(i, { t0: n(e.target.value) })} />
+                </label>
+                <label className="field inline">
+                  <span>Terminal % a year</span>
+                  <input type="number" step="any" value={toPct(s.dmin) ?? ""} onChange={(e) => upd(i, { dmin: fromPct(e.target.value === "" ? null : Number(e.target.value)) ?? undefined })} />
+                </label>
+              </>
+            )}
+            {s.kind === "table" && (
+              <label className="field inline grow">
+                <span>Rates, {unit}, one a month (paste a column from a spreadsheet)</span>
+                <textarea
+                  rows={2}
+                  defaultValue={(s.rates ?? []).map((x) => r2(x * k)).join(", ")}
+                  onBlur={(e) => {
+                    const rates = parseRates(e.target.value).map((x) => x / k);
+                    upd(i, { rates, months: rates.length || undefined });
+                  }}
+                />
+              </label>
+            )}
+            {s.note && <span className="muted small">{s.note}</span>}
             {s.kind === "arps" && (
               <>
                 <label className="field inline">

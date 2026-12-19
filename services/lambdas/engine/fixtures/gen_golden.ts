@@ -79,6 +79,10 @@ const cases: Record<string, object> = {
   segments: base({ forecast: { ...fc(100), oil: { segments: [{ kind: "flat", qi: 300, months: 6 }, { kind: "ramp", qEnd: 500, months: 3 }, { kind: "linear", slope: -5, months: 12 }, { kind: "arps", di: 0.5, b: 0.5, dmin: 0.06 }], shift: 0 }, gas: { segments: [{ kind: "arps", qi: 900, di: 0.6, b: 1.2, dmin: 0.07, months: 24 }, { kind: "flat" }], shift: 0 } } }),
   segments_decline_knob: base({ forecast: { ...fc(100), oil: { segments: [{ kind: "flat", qi: 300, months: 6 }, { kind: "arps", di: 0.5, b: 0.5, dmin: 0.06 }], shift: 0 } }, adjust: { declineMult: 1.25, dminAdd: 0.01 } }),
   fitted_auto: base({ forecast: fitted, wi: 0.6, nri: 0.48, months: 360 }),
+  // Release 4: more decline models in segments.
+  sedm: base({ months: 360, forecast: { ...fc(100), oil: { segments: [{ kind: "sedm", qi: 400, tau: 8, n: 0.45, dmin: 0.07 }], shift: 0 } } }),
+  duong: base({ months: 360, forecast: { ...fc(100), gas: { segments: [{ kind: "duong", qi: 2500, a: 1.3, m: 1.15, dmin: 0.06, t0: 3 }], shift: 0 } } }),
+  table_then_arps: base({ months: 240, forecast: { ...fc(100), oil: { segments: [{ kind: "table", rates: [50, 180, 320, 300, 280] }, { kind: "sedm", tau: 10, n: 0.5, dmin: 0.06, months: 60, t0: 7 }, { kind: "arps", di: 0.2, b: 0.5, dmin: 0.06 }], shift: 0 } } }),
   // Release 2: economics over time.
   cost_steps: base({ forecast: fc(150, 0.4, 0.8), months: 120, costEscPct: 0.03, loeOilBbl: 1.5, loeGasMcf: 0.1,
     costSteps: [{ from: "2027-06", loeFixed: 4500, overheadPerMonth: 800 }, { from: "2029-01", loeVarBoe: 3.5, waterPerBbl: 2 }],

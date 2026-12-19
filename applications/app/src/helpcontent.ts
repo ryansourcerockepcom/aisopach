@@ -158,6 +158,17 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    key: "review",
+    title: "Review forecasts",
+    what: "Walk through the wells one at a time and check every forecast before the numbers go out.",
+    steps: [
+      "Look at the graph and the fit: decline, b-factor, r², flow regime and EUR.",
+      "Press A if it is right, F to flag it with a note, R to refit it automatically.",
+      "Press S or D to try a stretched exponential (SEDM) or Duong fit; open the well to adjust by hand.",
+      "Arrows move between wells. Reviews are kept per effective date, so next year starts fresh.",
+    ],
+  },
+  {
     key: "versions",
     title: "Versions",
     what: "Keep more than one set of inputs on a well, such as last year's forecast or an upside, and choose which one the project runs.",

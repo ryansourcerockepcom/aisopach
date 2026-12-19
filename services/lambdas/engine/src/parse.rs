@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ArpsParams, CaseEcon, CaseEconInput, EResult, Refused, SegKind, StreamModel, Trigger, arps_of,
-    effective_annual_decline, fixed, group_int, js_string, normalize_category, stream_rate,
+    effective_annual_decline, fixed, group_int, js_string, normalize_category, rate_in_segment,
+    stream_rate,
 };
 
 pub const REFUSAL_HEADING: &str = "Company analysis. Not a reserve estimate.";
@@ -1308,6 +1309,7 @@ fn flattened(c: &ExportCase) -> bool {
             .as_ref()
             .is_some_and(|o| o.steps.len() > 1)
 }
+const ARIES_MONTHLY_CAP: f64 = 600.0;
 fn aries_de(p: &ArpsParams, rate: f64) -> String {
     let at = ArpsParams { qi: rate, ..*p };
     sn(effective_annual_decline(&at, 0.0) * 100.0, 2)
@@ -1322,14 +1324,35 @@ fn aries_lines(kw: &str, s: &StreamModel, t: i32, unit: &str) -> Vec<String> {
         return seg
             .segments
             .iter()
-            .map(|x| {
+            .flat_map(|x| {
                 let qi = x.qi.unwrap_or(carry);
                 let life = match x.months {
                     Some(m) if m != 0.0 => format!("{} MO", js_string(m)),
                     _ => "LIFE".to_string(),
                 };
                 carry = x.q_end.unwrap_or(qi);
-                match x.kind {
+                // ARIES has no line for a stretched exponential, a Duong curve or a typed table: they leave as
+                // one flat line a month for their length (at most 50 years).
+                if matches!(x.kind, SegKind::Sedm | SegKind::Duong | SegKind::Table) {
+                    #[allow(clippy::cast_precision_loss)]
+                    let own = x.months.unwrap_or(match (&x.kind, x.rates.as_deref()) {
+                        (SegKind::Table, Some(r)) if !r.is_empty() => r.len() as f64,
+                        _ => ARIES_MONTHLY_CAP,
+                    });
+                    let len = own.min(ARIES_MONTHLY_CAP);
+                    let mut lines = Vec::new();
+                    let mut k = 0.0;
+                    while k < len {
+                        lines.push(format!(
+                            "{kw} {} X {unit} 1 MO FLAT 0",
+                            sn(rate_in_segment(x, qi, k + 0.5), 3)
+                        ));
+                        k += 1.0;
+                    }
+                    carry = rate_in_segment(x, qi, len);
+                    return lines;
+                }
+                vec![match x.kind {
                     SegKind::Flat => format!("{kw} {} X {unit} {life} FLAT 0", sn(qi, 3)),
                     SegKind::Ramp => format!(
                         "{kw} {} {} {unit} {life} LIN",
@@ -1357,7 +1380,8 @@ fn aries_lines(kw: &str, s: &StreamModel, t: i32, unit: &str) -> Vec<String> {
                             sn(a.dmin * 100.0, 2)
                         )
                     }
-                }
+                    SegKind::Sedm | SegKind::Duong | SegKind::Table => unreachable!(),
+                }]
             })
             .collect();
     }

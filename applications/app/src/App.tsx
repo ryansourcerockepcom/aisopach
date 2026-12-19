@@ -18,6 +18,7 @@ import { GroupsScreen } from "./screens/Groups.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
+import { ReviewScreen } from "./screens/Review.tsx";
 import { useLabel } from "./qualifiers.ts";
 import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
@@ -72,6 +73,7 @@ type Tab =
   | "reports"
   | "export"
   | "versions"
+  | "review"
   | "decks"
   | "checks"
   | "history"
@@ -103,6 +105,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
     items: [
       ["decks", "Prices", "Price decks, the NYMEX strip, and differentials and gas terms by area"],
       ["typecurves", "Type curves", "Build a type curve from your wells and apply it to new locations"],
+      ["review", "Review forecasts", "Walk through the wells one at a time: mark each forecast right, refit it, or flag it"],
       ["versions", "Versions", "Keep more than one set of inputs on a well (qualifiers) and choose which the project runs"],
     ],
   },
@@ -776,6 +779,7 @@ function Workbench({
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "versions" && <VersionsScreen book={book} setBook={setBook} />}
+        {tab === "review" && <ReviewScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "assets" && (
           <AssetsScreen
             key={sub ?? "assets"}

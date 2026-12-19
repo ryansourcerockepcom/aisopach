@@ -331,11 +331,24 @@ pub enum SegKind {
     Flat,
     Ramp,
     Linear,
+    /// Stretched exponential, q = qi·exp(-(t/tau)^n), tau in months.
+    Sedm,
+    /// Duong, q = qi·t^-m·exp(a/(1-m)·(t^(1-m)-1)), t from 1 at the segment start.
+    Duong,
+    /// Monthly rates typed in, then the last one.
+    Table,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Segment {
     pub kind: SegKind,
     pub months: Option<f64>,
+    pub tau: Option<f64>,
+    pub n: Option<f64>,
+    pub a: Option<f64>,
+    pub m: Option<f64>,
+    /// For sedm and duong: months already run on the curve at the segment start.
+    pub t0: Option<f64>,
+    pub rates: Option<Vec<f64>>,
     pub qi: Option<f64>,
     pub q_end: Option<f64>,
     pub slope: Option<f64>,
@@ -363,8 +376,104 @@ pub struct SegmentedStream {
     pub shift: Option<f64>,
 }
 
-fn rate_in_segment(seg: &Segment, qi: f64, t_local: f64) -> f64 {
+/// Stretched exponential with an exponential tail at dmin (nominal, a year). tau in months.
+pub fn sedm_rate(qi: f64, tau: f64, n: f64, dmin: f64, t_months: f64) -> f64 {
+    if qi <= 0.0 || tau <= 0.0 || n <= 0.0 {
+        return 0.0;
+    }
+    let t = t_months.max(0.0);
+    let q = |x: f64| qi * (-(x / tau).powf(n)).exp();
+    let dm = dmin / 12.0;
+    if dm > 0.0 && n < 1.0 {
+        let t_star = tau * ((dm * tau) / n).powf(1.0 / (n - 1.0));
+        if t > t_star {
+            return q(t_star) * (-dm * (t - t_star)).exp();
+        }
+    }
+    q(t)
+}
+/// Duong with an exponential tail at dmin (nominal, a year); t counts from 1 at the segment start.
+#[allow(clippy::float_cmp)]
+pub fn duong_rate(qi: f64, a: f64, m: f64, dmin: f64, t_months: f64) -> f64 {
+    if qi <= 0.0 || m == 1.0 {
+        return 0.0;
+    }
+    let q = |x: f64| qi * x.powf(-m) * ((a / (1.0 - m)) * (x.powf(1.0 - m) - 1.0)).exp();
+    let t = t_months.max(0.0) + 1.0;
+    let dm = dmin / 12.0;
+    let d = |x: f64| m / x - a * x.powf(-m);
+    // The decline rises to its peak at x = a^(1/(m-1)) (for m > 1), then falls: look for dmin after the peak.
+    let from = if m > 1.0 && a > 0.0 {
+        a.powf(1.0 / (m - 1.0)).max(1.0)
+    } else {
+        1.0
+    };
+    if dm > 0.0 && from.is_finite() && d(from) > dm {
+        let mut lo = from;
+        let mut hi = from * 2.0;
+        let mut k = 0;
+        while d(hi) > dm && k < 60 {
+            lo = hi;
+            hi *= 2.0;
+            k += 1;
+        }
+        if d(hi) <= dm {
+            for _ in 0..100 {
+                let mid = (lo + hi) / 2.0;
+                if d(mid) > dm {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let t_star = hi;
+            if t > t_star {
+                return q(t_star) * (-dm * (t - t_star)).exp();
+            }
+        }
+    }
+    q(t)
+}
+
+pub fn rate_in_segment(seg: &Segment, qi: f64, t_local: f64) -> f64 {
     match seg.kind {
+        SegKind::Sedm | SegKind::Duong => {
+            // The curve from where it stands at the segment start, scaled so it starts at qi.
+            let t0 = seg.t0.unwrap_or(0.0).max(0.0);
+            let g = |x: f64| {
+                if seg.kind == SegKind::Sedm {
+                    sedm_rate(
+                        1.0,
+                        seg.tau.unwrap_or(12.0),
+                        seg.n.unwrap_or(0.5),
+                        seg.dmin.unwrap_or(0.06),
+                        x,
+                    )
+                } else {
+                    duong_rate(
+                        1.0,
+                        seg.a.unwrap_or(1.0),
+                        seg.m.unwrap_or(1.1),
+                        seg.dmin.unwrap_or(0.06),
+                        x,
+                    )
+                }
+            };
+            let g0 = if t0 > 0.0 { g(t0) } else { 1.0 };
+            if g0 > 0.0 {
+                (qi * g(t_local + t0)) / g0
+            } else {
+                0.0
+            }
+        }
+        SegKind::Table => match seg.rates.as_deref() {
+            Some(r) if !r.is_empty() => {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let k = (t_local.max(0.0).floor() as usize).min(r.len() - 1);
+                r[k].max(0.0)
+            }
+            _ => qi,
+        },
         SegKind::Flat => qi,
         SegKind::Ramp => {
             let len = seg.months.unwrap_or(1.0);
@@ -384,7 +493,12 @@ pub fn segment_rate(s: &SegmentedStream, t_months: f64) -> f64 {
     let mut carry = 0.0;
     for (i, seg) in s.segments.iter().enumerate() {
         let last = i + 1 == s.segments.len();
-        let len = match seg.months {
+        #[allow(clippy::cast_precision_loss)]
+        let own = seg.months.or(match (&seg.kind, seg.rates.as_deref()) {
+            (SegKind::Table, Some(r)) if !r.is_empty() => Some(r.len() as f64),
+            _ => None,
+        });
+        let len = match own {
             Some(m) if !last => m.max(0.0),
             _ => f64::INFINITY,
         };

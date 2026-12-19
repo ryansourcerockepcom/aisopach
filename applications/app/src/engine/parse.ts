@@ -11,6 +11,7 @@ import {
   effectiveAnnualDecline,
   isSegmented,
   normalizeCategory,
+  rateInSegment,
   type StreamFit,
   type StreamModel,
   streamRate,
@@ -952,6 +953,7 @@ const flattened = (c: ExportCase) =>
   isSegmented(c.input.forecast.oil) ||
   isSegmented(c.input.forecast.gas) ||
   (c.input.ownership?.steps.length ?? 0) > 1;
+const ARIES_MONTHLY_CAP = 600;
 const ariesDe = (s: StreamFit, rate: number) =>
   n(effectiveAnnualDecline({ ...s, qi: rate }, 0) * 100, 2);
 function ariesLines(
@@ -963,10 +965,19 @@ function ariesLines(
   // Ruling 67, defect 28: segments leave as sequential forecast lines, never as their last Arps.
   if (isSegmented(s)) {
     let carry = streamRate(s, t + 0.5);
-    return s.segments.map((seg) => {
+    return s.segments.flatMap((seg) => {
       const qi = seg.qi ?? carry;
       const life = seg.months ? `${seg.months} MO` : "LIFE";
       carry = seg.qEnd ?? qi;
+      // ARIES has no line for a stretched exponential, a Duong curve or a typed table: they leave as one flat
+      // line a month for their length (at most 50 years), which ARIES reads back to the same volumes.
+      if (seg.kind === "sedm" || seg.kind === "duong" || seg.kind === "table") {
+        const len = Math.min(ARIES_MONTHLY_CAP, seg.months ?? (seg.kind === "table" && seg.rates?.length ? seg.rates.length : ARIES_MONTHLY_CAP));
+        const lines: string[] = [];
+        for (let k = 0; k < len; k++) lines.push(`${kw} ${n(rateInSegment(seg, qi, k + 0.5), 3)} X ${unit} 1 MO FLAT 0`);
+        carry = rateInSegment(seg, qi, len);
+        return lines;
+      }
       if (seg.kind === "flat")
         return `${kw} ${n(qi, 3)} X ${unit} ${life} FLAT 0`;
       if (seg.kind === "ramp")

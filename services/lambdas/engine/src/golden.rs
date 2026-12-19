@@ -72,6 +72,9 @@ fn segmented(v: &Value) -> SegmentedStream {
                     "flat" => SegKind::Flat,
                     "ramp" => SegKind::Ramp,
                     "linear" => SegKind::Linear,
+                    "sedm" => SegKind::Sedm,
+                    "duong" => SegKind::Duong,
+                    "table" => SegKind::Table,
                     _ => SegKind::Arps,
                 },
                 months: f(x, "months"),
@@ -83,6 +86,14 @@ fn segmented(v: &Value) -> SegmentedStream {
                 dmin: f(x, "dmin"),
                 form: form_of_word(x),
                 note: s(x, "note"),
+                tau: f(x, "tau"),
+                n: f(x, "n"),
+                a: f(x, "a"),
+                m: f(x, "m"),
+                t0: f(x, "t0"),
+                rates: x["rates"]
+                    .as_array()
+                    .map(|r| r.iter().filter_map(Value::as_f64).collect()),
             })
             .collect(),
     }

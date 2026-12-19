@@ -2638,3 +2638,13 @@ table.steps input[type="month"] {
   gap: 0.4rem;
   align-items: center;
 }
+/* Flow-regime guides on log-log plots */
+.regime-line {
+  stroke: #8a8f98;
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.regime-label {
+  fill: #6b7079;
+  font-size: 10px;
+}

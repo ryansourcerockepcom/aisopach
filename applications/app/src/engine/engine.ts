@@ -181,8 +181,20 @@ export function effectiveAnnualDecline(p: ArpsParams, tMonths: number): number {
 }
 
 export interface Segment {
-  kind: "arps" | "flat" | "ramp" | "linear";
+  /**
+   * `sedm`: stretched exponential, q = qi·exp(-(t/tau)^n), tau in months. `duong`: q = qi·t^-m·exp(a/(1-m)·(t^(1-m)-1)),
+   * t in months counted from 1 at the segment start. Both turn exponential at `dmin` (nominal, a year) when their own
+   * decline falls to it. `table`: the monthly rates in `rates`, one a month, then the last one.
+   */
+  kind: "arps" | "flat" | "ramp" | "linear" | "sedm" | "duong" | "table";
   months?: number;
+  tau?: number;
+  n?: number;
+  a?: number;
+  m?: number;
+  /** For sedm and duong: months already run on the curve at the segment start (a fit to history sets it). */
+  t0?: number;
+  rates?: number[];
   qi?: number;
   qEnd?: number;
   slope?: number;
@@ -203,8 +215,70 @@ export const isSegmented = (s: unknown): s is SegmentedStream =>
   Array.isArray((s as SegmentedStream).segments) &&
   (s as SegmentedStream).segments.length > 0;
 
-function rateInSegment(seg: Segment, qi: number, tLocal: number): number {
+/** Stretched exponential with an exponential tail at dmin (nominal, a year). tau in months. */
+export function sedmRate(qi: number, tau: number, n: number, dmin: number, tMonths: number): number {
+  if (qi <= 0 || tau <= 0 || n <= 0) return 0;
+  const t = Math.max(0, tMonths);
+  const q = (x: number) => qi * Math.exp(-((x / tau) ** n));
+  // Its decline, per month, is n/tau·(t/tau)^(n-1): falling for n < 1, so it meets dmin once.
+  const dm = dmin / 12;
+  if (dm > 0 && n < 1) {
+    const tStar = tau * ((dm * tau) / n) ** (1 / (n - 1));
+    if (t > tStar) return q(tStar) * Math.exp(-dm * (t - tStar));
+  }
+  return q(t);
+}
+/** Duong with an exponential tail at dmin (nominal, a year); t counts from 1 at the segment start. */
+export function duongRate(qi: number, a: number, m: number, dmin: number, tMonths: number): number {
+  if (qi <= 0 || m === 1) return 0;
+  const q = (x: number) => qi * x ** -m * Math.exp((a / (1 - m)) * (x ** (1 - m) - 1));
+  const t = Math.max(0, tMonths) + 1;
+  const dm = dmin / 12;
+  // Its decline, per month, is m/t - a·t^-m; find where it falls to dmin by bisection (fixed steps, so the
+  // server engine gives the same month).
+  const d = (x: number) => m / x - a * x ** -m;
+  // The decline rises to its peak at x = a^(1/(m-1)) (for m > 1), then falls: look for dmin after the peak.
+  const from = m > 1 && a > 0 ? Math.max(1, a ** (1 / (m - 1))) : 1;
+  if (dm > 0 && Number.isFinite(from) && d(from) > dm) {
+    let lo = from;
+    let hi = from * 2;
+    let k = 0;
+    while (d(hi) > dm && k < 60) {
+      lo = hi;
+      hi *= 2;
+      k++;
+    }
+    if (d(hi) <= dm) {
+      for (let i = 0; i < 100; i++) {
+        const mid = (lo + hi) / 2;
+        if (d(mid) > dm) lo = mid;
+        else hi = mid;
+      }
+      const tStar = hi;
+      if (t > tStar) return q(tStar) * Math.exp(-dm * (t - tStar));
+    }
+  }
+  return q(t);
+}
+
+export function rateInSegment(seg: Segment, qi: number, tLocal: number): number {
   switch (seg.kind) {
+    case "sedm":
+    case "duong": {
+      // The curve from where it stands at the segment start, scaled so it starts at qi.
+      const t0 = Math.max(0, seg.t0 ?? 0);
+      const g = (x: number) =>
+        seg.kind === "sedm"
+          ? sedmRate(1, seg.tau ?? 12, seg.n ?? 0.5, seg.dmin ?? 0.06, x)
+          : duongRate(1, seg.a ?? 1, seg.m ?? 1.1, seg.dmin ?? 0.06, x);
+      const g0 = t0 > 0 ? g(t0) : 1;
+      return g0 > 0 ? (qi * g(tLocal + t0)) / g0 : 0;
+    }
+    case "table": {
+      const r = seg.rates ?? [];
+      if (!r.length) return qi;
+      return Math.max(0, r[Math.min(r.length - 1, Math.max(0, Math.floor(tLocal)))] ?? 0);
+    }
     case "flat":
       return qi;
     case "ramp": {
@@ -233,7 +307,8 @@ export function segmentRate(s: SegmentedStream, tMonths: number): number {
   for (let i = 0; i < s.segments.length; i++) {
     const seg = at(s.segments, i);
     const last = i === s.segments.length - 1;
-    const len = last || seg.months == null ? Infinity : Math.max(0, seg.months);
+    const own = seg.months ?? (seg.kind === "table" && seg.rates?.length ? seg.rates.length : null);
+    const len = last || own == null ? Infinity : Math.max(0, own);
     const qi = seg.qi ?? carry;
     if (t < len || last) return rateInSegment(seg, qi, t);
     carry = rateInSegment(seg, qi, len);
