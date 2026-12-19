@@ -33,6 +33,7 @@ import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbe
 import { syncOrg } from "./org.ts";
 import { loadIndex, openProject, type ProjectIndex, readBook, renameProject, writeBook } from "./projects.ts";
 import { ProjectsScreen } from "./screens/Projects.tsx";
+import { ProjectsHome } from "./screens/ProjectsHome.tsx";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -75,7 +76,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["dashboard", "Home", "What your reserves are worth, and the next step of the job in hand"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
       ["cases", "Wells", "Every well: its forecast, costs and interest"],
-      ["projects", "Projects, fields and leases", "Switch project, and see or arrange wells by field and lease"],
+      ["projects", "Fields, leases and wells", "This project's fields, the leases in them and their wells; arrange them here"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
     ],
   },
@@ -134,9 +135,46 @@ export function App() {
 /** Each project is its own book; switching project opens the workbench afresh on that book. */
 function Projects({ session, onSignOut }: { session: Session | null; onSignOut: () => void }) {
   const [projects, setProjects] = useState<ProjectIndex>(() => loadIndex(localStorage));
+  // The app opens on the list of projects (back from a payment, it goes straight to the account page).
+  const [home, setHome] = useState(() => !new URLSearchParams(location.search).has("checkout"));
+  // Going into a project from the list lands on its fields and wells.
+  const [entered, setEntered] = useState(false);
+  if (home)
+    return (
+      <div className="shell">
+        <header className="top">
+          <div className="brand">
+            <img src="/mark.svg" alt="" width={28} height={28} />
+            <span className="word">
+              <b>AI</b>sopach
+            </span>
+            <span className="product">Forecast</span>
+          </div>
+          <span className="where">All projects</span>
+        </header>
+        <div className="main">
+          <main className="page" id="content" tabIndex={-1}>
+            <ProjectsHome
+              projects={projects}
+              setProjects={setProjects}
+              onOpen={() => {
+                setEntered(true);
+                setHome(false);
+                window.scrollTo(0, 0);
+              }}
+            />
+          </main>
+        </div>
+      </div>
+    );
   return (
     <Workbench
       key={projects.active}
+      startTab={entered ? "projects" : undefined}
+      onHome={() => {
+        setProjects(loadIndex(localStorage));
+        setHome(true);
+      }}
       session={session}
       onSignOut={onSignOut}
       projects={projects}
@@ -146,11 +184,15 @@ function Projects({ session, onSignOut }: { session: Session | null; onSignOut: 
 }
 
 function Workbench({
+  startTab,
+  onHome,
   session,
   onSignOut,
   projects,
   setProjects,
 }: {
+  startTab?: Tab;
+  onHome: () => void;
   session: Session | null;
   onSignOut: () => void;
   projects: ProjectIndex;
@@ -171,7 +213,7 @@ function Workbench({
     [who],
   );
   const [tab, setTab] = useState<Tab>(() =>
-    new URLSearchParams(location.search).has("checkout") ? "account" : book.cases.length ? "dashboard" : "import",
+    new URLSearchParams(location.search).has("checkout") ? "account" : book.cases.length ? (startTab ?? "dashboard") : "import",
   );
   const [open, setOpen] = useState<string | null>(null);
   const [large, setLarge] = useState(() => localStorage.getItem(LARGE) === "1");
@@ -279,8 +321,9 @@ function Workbench({
       run: () => setStandard(m),
     }));
     const actions: PaletteItem[] = [
-      { id: "do:project", group: "Do", label: "New project", hint: "Projects, fields and leases", run: () => go("projects", "new") },
-      { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Projects, fields and leases", run: () => go("projects") },
+      { id: "do:project", group: "Do", label: "New project", hint: "All projects", run: onHome },
+      { id: "go:home", group: "Go to", label: "All projects", hint: "Every project, to open or start one", run: onHome },
+      { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields, leases and wells", run: () => go("projects") },
       {
         id: "do:addwell",
         group: "Do",
@@ -330,18 +373,21 @@ function Workbench({
         Skip to the page
       </a>
       <header className="top">
-        <div className="brand">
+        <button type="button" className="brand" title="All projects" onClick={onHome} style={{ background: "none", border: 0, cursor: "pointer", padding: 0 }}>
           <img src="/mark.svg" alt="" width={28} height={28} />
           <span className="word">
             <b>AI</b>sopach
           </span>
           <span className="product">Forecast</span>
-        </div>
+        </button>
+        <button type="button" className="link" onClick={onHome} title="See every project">
+          All projects
+        </button>
         <label className="projectpick" title="The project open now. Each project has its own fields, leases, wells, prices and reports.">
           <span className="sr">Project</span>
           <select
             value={projectId}
-            onChange={(e) => (e.target.value === "+" ? go("projects", "new") : setProjects(openProject(localStorage, e.target.value)))}
+            onChange={(e) => (e.target.value === "+" ? onHome() : setProjects(openProject(localStorage, e.target.value)))}
           >
             {projects.list.map((p) => (
               <option key={p.id} value={p.id}>
@@ -462,8 +508,8 @@ function Workbench({
             setBook={setBook}
             runs={ev.runs}
             projects={projects}
-            setProjects={setProjects}
             onOpen={openCase}
+            onHome={onHome}
             focus={sub}
           />
         )}

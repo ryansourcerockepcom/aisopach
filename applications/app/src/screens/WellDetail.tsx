@@ -616,12 +616,12 @@ function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         <h2>Identity</h2>
         <TextField label="Name" value={c.name} onChange={(v) => set({ name: v })} />
         <TextField label="API or UWI" value={c.api} onChange={(v) => set({ api: v })} placeholder="42-329-41001 or 100/01-02-003-04W5/00" />
-        {/* Typing a new name makes that field or lease in the project (Projects, fields and leases). */}
+        {/* Typing a new name makes that field or lease in the project (Fields, leases and wells). */}
         <TextField label="Lease or unit" value={c.lease} onChange={(v) => set({ lease: v })} list="org-leases" />
         {leaseField ? (
           <label className="field">
             <span>Field</span>
-            <input value={c.field ?? ""} readOnly title="Set by the lease. Move the lease to another field on Projects, fields and leases." />
+            <input value={c.field ?? ""} readOnly title="Set by the lease. Move the lease to another field on Fields, leases and wells." />
             <small className="muted">From its lease, {c.lease}</small>
           </label>
         ) : (

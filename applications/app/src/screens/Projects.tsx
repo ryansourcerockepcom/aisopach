@@ -14,7 +14,7 @@ import {
   type OrgNode,
   orgTree,
 } from "../org.ts";
-import { createProject, deleteProject, openProject, type ProjectIndex, readBook, renameProject, settingsSummary, withSettingsOf } from "../projects.ts";
+import type { ProjectIndex } from "../projects.ts";
 import type { Book, CaseRun, WellCase } from "../workbench.ts";
 
 type Props = {
@@ -22,14 +22,15 @@ type Props = {
   setBook: (f: Book | ((b: Book) => Book)) => void;
   runs: Map<string, CaseRun>;
   projects: ProjectIndex;
-  setProjects: (ix: ProjectIndex) => void;
   onOpen: (id: string) => void;
-  /** "new" opens the new-project box; "field:<id>" or "lease:<id>" opens that field or lease. */
+  /** Back to the list of every project. */
+  onHome: () => void;
+  /** "field:<id>" or "lease:<id>" opens that field or lease. */
   focus?: string;
 };
 
 /** Projects, and within the open one its fields, leases and wells, as in PHDWin. */
-export function ProjectsScreen({ book, setBook, runs, projects, setProjects, onOpen, focus }: Props) {
+export function ProjectsScreen({ book, setBook, runs, projects, onOpen, onHome, focus }: Props) {
   const [error, setError] = useState<string | null>(null);
   // Every edit that can be refused (a name already used) goes through here.
   const tryEdit = (f: (b: Book) => Book) => {
@@ -49,11 +50,16 @@ export function ProjectsScreen({ book, setBook, runs, projects, setProjects, onO
     <>
       <section className="head">
         <div>
-          <p className="eyebrow">Projects, fields and leases</p>
-          <h1>{current?.name ?? "Project"}</h1>
+          <p className="eyebrow">
+            <button type="button" className="link" onClick={onHome}>
+              All projects
+            </button>{" "}
+            › {current?.name ?? "Project"}
+          </p>
+          <h1>Fields, leases and wells</h1>
           <p className="lede">
-            A project is a book of its own: its fields, leases, wells, prices and reports. Within it, a lease can sit in a
-            field, and a well can be on a lease, in a field, or both.
+            Each field, the leases in it and their wells. Click a lease to see its wells, and a well to open it. A lease
+            can sit in a field; a well can be on a lease, in a field, or both.
           </p>
         </div>
       </section>
@@ -62,162 +68,9 @@ export function ProjectsScreen({ book, setBook, runs, projects, setProjects, onO
           {error}
         </p>
       )}
-      <ProjectList book={book} projects={projects} setProjects={setProjects} startNew={focus === "new"} />
       <OrgTree book={book} runs={runs} tryEdit={tryEdit} onOpen={onOpen} focus={focus} />
       <AssignWells book={book} setBook={setBook} />
     </>
-  );
-}
-
-// ---------- the projects ----------
-
-function ProjectList({
-  book,
-  projects,
-  setProjects,
-  startNew,
-}: {
-  book: Book;
-  projects: ProjectIndex;
-  setProjects: (ix: ProjectIndex) => void;
-  startNew: boolean;
-}) {
-  const [name, setName] = useState("");
-  // A new project starts with the open project's settings unless asked for the defaults.
-  const [sameSettings, setSameSettings] = useState(true);
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const nameBox = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (startNew) nameBox.current?.focus();
-  }, [startNew]);
-  const kv = localStorage;
-  const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-
-  return (
-    <section className="panel">
-      <h2>Projects</h2>
-      <table className="grid">
-        <thead>
-          <tr>
-            <th>Project</th>
-            <th>Wells</th>
-            <th>Standard</th>
-            <th>Currency and units</th>
-            <th>Last saved</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {projects.list.map((p) => {
-            const open = p.id === projects.active;
-            return (
-              <tr key={p.id}>
-                <td>
-                  {renaming?.id === p.id ? (
-                    <form
-                      className="row"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        setProjects(renameProject(kv, p.id, renaming.name));
-                        setRenaming(null);
-                      }}
-                    >
-                      <input aria-label="Project name" value={renaming.name} autoFocus onChange={(e) => setRenaming({ id: p.id, name: e.target.value })} />
-                      <button type="submit" className="primary">
-                        Save
-                      </button>
-                      <button type="button" className="link" onClick={() => setRenaming(null)}>
-                        Cancel
-                      </button>
-                    </form>
-                  ) : open ? (
-                    <b>{p.name}</b>
-                  ) : (
-                    <button type="button" className="link" onClick={() => setProjects(openProject(kv, p.id))}>
-                      {p.name}
-                    </button>
-                  )}{" "}
-                  {open && <span className="tag added">Open now</span>}
-                </td>
-                <td className="num">{open ? book.cases.length : p.wells}</td>
-                {(() => {
-                  const sum = open ? settingsSummary(book) : p.standard ? p : ((b) => (b ? settingsSummary(b) : p))(readBook(kv, p.id));
-                  return (
-                    <>
-                      <td>{sum.standard ?? "—"}</td>
-                      <td>{sum.currency ? `${sum.currency}, ${sum.units}` : "—"}</td>
-                    </>
-                  );
-                })()}
-                <td>{when(p.updated)}</td>
-                <td>
-                  <div className="row">
-                    {!open && (
-                      <button type="button" onClick={() => setProjects(openProject(kv, p.id))}>
-                        Open
-                      </button>
-                    )}
-                    <button type="button" className="link" onClick={() => setRenaming({ id: p.id, name: p.name })}>
-                      Rename
-                    </button>
-                    {projects.list.length > 1 &&
-                      (deleting === p.id ? (
-                        <>
-                          <span>Delete {p.name} and its {open ? book.cases.length : p.wells} wells?</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProjects(deleteProject(kv, p.id));
-                              setDeleting(null);
-                            }}
-                          >
-                            Yes, delete
-                          </button>
-                          <button type="button" className="link" onClick={() => setDeleting(null)}>
-                            Keep it
-                          </button>
-                        </>
-                      ) : (
-                        <button type="button" className="link" onClick={() => setDeleting(p.id)}>
-                          Delete
-                        </button>
-                      ))}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setProjects(createProject(kv, name, sameSettings ? withSettingsOf(book) : undefined));
-        }}
-      >
-        <label className="field inline">
-          <span>New project</span>
-          <input ref={nameBox} value={name} placeholder="e.g. Permian acquisition, YE 2026 reserves" onChange={(e) => setName(e.target.value)} />
-        </label>
-        <button type="submit" className="primary">
-          Start an empty project
-        </button>
-        <label className="check" title="Reporting standard, effective date, prices and decks, differentials, currency and units, Canadian and bank terms">
-          <input type="checkbox" checked={sameSettings} onChange={(e) => setSameSettings(e.target.checked)} />
-          with this project's settings
-        </label>
-        <button
-          type="button"
-          title="A copy of the open project: its fields, leases, wells, prices and reports"
-          onClick={() => setProjects(createProject(kv, name || `${projects.list.find((p) => p.id === projects.active)?.name ?? "Project"} copy`, JSON.parse(JSON.stringify(book)) as Book))}
-        >
-          Copy the open project
-        </button>
-      </form>
-      <p className="muted small">Projects are kept in this browser. Download a backup from Reports to move one to another computer.</p>
-    </section>
   );
 }
 
@@ -246,7 +99,8 @@ function OrgTree({
   const fields = book.fields ?? [];
   // A field or lease picked in Find anything opens on arrival.
   const [open, setOpen] = useState<Set<string>>(() => {
-    const s = new Set<string>();
+    // Every field starts open, showing its leases; a lease opens to show its wells.
+    const s = new Set<string>(orgTree(book).map((f) => `f/${f.id}`));
     const [kind, id] = (focus ?? "").split(":");
     if (kind === "field" && id) s.add(`f/${id}`);
     if (kind === "lease" && id) {
@@ -382,7 +236,7 @@ function OrgTree({
 
   return (
     <section className="panel">
-      <h2>Fields, leases and wells</h2>
+      <h2>Fields and leases in this project</h2>
       <div className="row">
         <form
           className="row"
