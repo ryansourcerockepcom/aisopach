@@ -18,7 +18,31 @@ pub fn stripe_product(plan_id: &str) -> String {
     format!("ais_licence_{plan_id}")
 }
 
-/// The plans on sale now: what the admin set in the app, else the configuration's `plans`, else its old `plan`.
+/// Ryan's prices (2026-12-19): $79 per user per month, $499 per user per year. Used until he saves others in the
+/// admin panel or the configuration names its own.
+pub fn default_plans() -> Vec<Plan> {
+    vec![
+        Plan {
+            id: "monthly".into(),
+            name: "AIsopach Forecast (monthly)".into(),
+            price_cents: 7_900,
+            term: Term::Monthly,
+            seats: Seats::PerUser,
+            starter_credit_micros: 0,
+        },
+        Plan {
+            id: "annual".into(),
+            name: "AIsopach Forecast (annual)".into(),
+            price_cents: 49_900,
+            term: Term::Annual,
+            seats: Seats::PerUser,
+            starter_credit_micros: 0,
+        },
+    ]
+}
+
+/// The plans on sale now: what the admin set in the app, else the configuration's `plans` (or its old `plan`), else
+/// the default prices.
 pub async fn plans_on_sale<S: Store>(cfg: &Config, store: &S) -> Result<Vec<Plan>, String> {
     if let Some(p) = store.site_plans().await? {
         return Ok(p);
@@ -26,7 +50,10 @@ pub async fn plans_on_sale<S: Store>(cfg: &Config, store: &S) -> Result<Vec<Plan
     if !cfg.plans.is_empty() {
         return Ok(cfg.plans.clone());
     }
-    Ok(cfg.plan.clone().into_iter().collect())
+    if let Some(p) = &cfg.plan {
+        return Ok(vec![p.clone()]);
+    }
+    Ok(default_plans())
 }
 
 pub async fn route<S: Store + Sync, P: Payments + Sync>(
@@ -68,7 +95,13 @@ async fn get_plans<S: Store>(cfg: &Config, store: &S) -> Resp {
         200,
         json!({
             "plans": on_sale,
-            "source": if saved.is_some() { "admin" } else { "config" },
+            "source": if saved.is_some() {
+                "admin"
+            } else if cfg.plans.is_empty() && cfg.plan.is_none() {
+                "default"
+            } else {
+                "config"
+            },
         }),
     )
 }
@@ -131,7 +164,7 @@ pub fn plans_from(input: &Value) -> Result<Vec<Plan>, String> {
             name,
             price_cents: price,
             term,
-            seats: p.seats.unwrap_or(Seats::PerCompany),
+            seats: p.seats.unwrap_or(Seats::PerUser),
             starter_credit_micros: p.starter_credit_micros.unwrap_or(0),
         };
         plan.validate().map_err(|r| r.message)?;

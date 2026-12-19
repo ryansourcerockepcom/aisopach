@@ -29,11 +29,11 @@ export function Account({
     me(session).then(setInfo, (e: Error) => setError(e.message));
   }, [session]);
 
-  async function buy(product: string, plan?: string) {
+  async function buy(product: string, plan?: string, seats?: number) {
     setBusy(true);
     setError(null);
     try {
-      location.assign((await checkout(session, product, { plan })).url);
+      location.assign((await checkout(session, product, { plan, seats })).url);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -121,7 +121,8 @@ export function Account({
   );
 }
 
-/** Monthly and annual side by side, with what the annual one saves; a promo code goes in on Stripe's page. */
+/** Monthly and annual side by side, priced per user, with what the annual one saves; a promo code goes in on
+ * Stripe's page. */
 function Plans({
   plans,
   busy,
@@ -129,26 +130,57 @@ function Plans({
 }: {
   plans: Plan[];
   busy: boolean;
-  buy: (product: string, plan?: string) => void;
+  buy: (product: string, plan?: string, seats?: number) => void;
 }) {
+  const [users, setUsers] = useState(1);
   if (!plans.length) return <p className="muted">Licences go on sale soon.</p>;
   const monthly = plans.find((p) => p.term === "monthly");
   const annual = plans.find((p) => p.term === "annual");
+  const perUser = plans.some((p) => p.seats === "per_user");
   const saves =
     monthly && annual && annual.price_cents < monthly.price_cents * 12
       ? Math.round((1 - annual.price_cents / (monthly.price_cents * 12)) * 100)
       : 0;
+  const each = (p: Plan) => (p.seats === "per_user" ? " per user" : "");
   return (
     <>
+      {perUser && (
+        <label className="field inline">
+          <span>Users</span>
+          <input
+            type="number"
+            min={1}
+            max={500}
+            style={{ width: "6em" }}
+            value={users}
+            onChange={(e) => setUsers(Math.min(500, Math.max(1, Math.floor(Number(e.target.value) || 1))))}
+          />
+        </label>
+      )}
       <div className="row">
         {plans.map((p) => (
-          <button key={p.id} type="button" className="primary" disabled={busy} onClick={() => buy("licence", p.id)}>
-            {p.term === "annual" ? "Annual" : p.term === "monthly" ? "Monthly" : p.name}: {dollars(p.price_cents)}{" "}
-            {TERM[p.term]}
+          <button
+            key={p.id}
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => buy("licence", p.id, p.seats === "per_user" ? users : undefined)}
+          >
+            {p.term === "annual" ? "Annual" : p.term === "monthly" ? "Monthly" : p.name}: {dollars(p.price_cents)}
+            {each(p)} {TERM[p.term]}
             {p.term === "annual" && saves > 0 ? ` (save ${saves}%)` : ""}
           </button>
         ))}
       </div>
+      {perUser && users > 1 && (
+        <p className="muted small">
+          For {users} users:{" "}
+          {plans
+            .map((p) => `${dollars(p.price_cents * (p.seats === "per_user" ? users : 1))} ${TERM[p.term]}`)
+            .join(" or ")}
+          .
+        </p>
+      )}
       {monthly && (
         <p className="muted small">
           Have a promo code? Choose Monthly, then enter the code on the checkout page under "Add promotion code". With a

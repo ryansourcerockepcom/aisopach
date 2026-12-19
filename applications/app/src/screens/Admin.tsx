@@ -46,7 +46,7 @@ export function Admin({ session }: { session: Session }) {
 
 function Prices({ session }: { session: Session }) {
   const [plans, setPlans] = useState<Plan[] | null>(null);
-  const [source, setSource] = useState<"admin" | "config">("config");
+  const [source, setSource] = useState<"admin" | "config" | "default">("default");
   const [monthly, setMonthly] = useState("");
   const [annual, setAnnual] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -74,8 +74,8 @@ function Prices({ session }: { session: Session }) {
     setSaved(false);
     try {
       const r = await saveAdminPlans(session, [
-        { id: "monthly", priceCents: toCents(monthly) },
-        { id: "annual", priceCents: toCents(annual) },
+        { id: "monthly", priceCents: toCents(monthly), seats: "per_user" },
+        { id: "annual", priceCents: toCents(annual), seats: "per_user" },
       ]);
       show(r.plans);
       setSource("admin");
@@ -97,7 +97,7 @@ function Prices({ session }: { session: Session }) {
     <section className="panel">
       <h2>Prices</h2>
       <p className="muted small">
-        What a licence costs, in US dollars. Leave a box empty to take that plan off sale. A change applies to new
+        What a licence costs per user, in US dollars. Leave a box empty to take that plan off sale. A change applies to new
         checkouts; people already subscribed keep the price they signed up at.
       </p>
       <form
@@ -108,11 +108,11 @@ function Prices({ session }: { session: Session }) {
         }}
       >
         <label className="field inline">
-          <span>Monthly, $</span>
+          <span>Monthly, $ per user</span>
           <input inputMode="decimal" value={monthly} placeholder="not on sale" onChange={(e) => setMonthly(e.target.value)} />
         </label>
         <label className="field inline">
-          <span>Annual, $</span>
+          <span>Annual, $ per user</span>
           <input inputMode="decimal" value={annual} placeholder="not on sale" onChange={(e) => setAnnual(e.target.value)} />
         </label>
         <button type="submit" className="primary" disabled={busy || !changed}>
@@ -128,6 +128,7 @@ function Prices({ session }: { session: Session }) {
       {plans && source === "config" && (
         <p className="muted small">No prices saved here yet{plans.length ? "; the deploy configuration's are in use" : ""}.</p>
       )}
+      {plans && source === "default" && <p className="muted small">These are the standard prices; save to change them.</p>}
       {saved && <p className="notes">Saved. New checkouts use these prices now.</p>}
       {error && (
         <p className="warn" role="alert">

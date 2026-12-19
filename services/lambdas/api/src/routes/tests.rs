@@ -712,7 +712,12 @@ async fn the_admin_sets_monthly_and_annual_prices_and_customers_buy_either() {
         Pay::default(),
     );
     c.plan = None;
-    let none = route(
+    // With nothing saved or configured, Ryan's prices are on sale: $79 a user a month, $499 a user a year.
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["plans"][0]["price_cents"], 7_900);
+    assert_eq!(me.body["plans"][1]["price_cents"], 49_900);
+    assert_eq!(me.body["plans"][1]["seats"], "per_user");
+    let seats = route(
         &c,
         &s,
         &o,
@@ -721,12 +726,15 @@ async fn the_admin_sets_monthly_and_annual_prices_and_customers_buy_either() {
         &req(
             "POST",
             "/v1/billing/checkout",
-            r#"{"product":"licence"}"#,
-            Some("t1"),
+            r#"{"product":"licence","plan":"annual","seats":4}"#,
+            Some("t9"),
         ),
     )
     .await;
-    assert_eq!(none.body["code"], "no_plan");
+    assert_eq!(
+        seats.body["url"],
+        "https://checkout.example/licence?q=4&p=49900&r=year&plan=annual&sp=ais_licence_annual"
+    );
 
     let bad = route(
         &c,
@@ -841,6 +849,19 @@ async fn promo_codes_give_free_monthly_months_and_are_checked_before_stripe() {
     );
     c.plan = None;
     let code = |body: &str| admin_req("POST", "/v1/admin/promos", body);
+    route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req(
+            "POST",
+            "/v1/admin/plans",
+            r#"{"plans":[{"id":"annual","priceCents":49900}]}"#,
+        ),
+    )
+    .await;
     let early = route(&c, &s, &o, &p, &s, &code(r#"{"code":"BETA3","months":3}"#)).await;
     assert_eq!(early.body["code"], "no_monthly_plan");
     route(

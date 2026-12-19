@@ -223,7 +223,7 @@ export interface Subscriber {
 }
 
 export const adminPlans = (s: Session) =>
-  call<{ plans: Plan[]; source: "admin" | "config" }>(s, "GET", "/v1/admin/plans");
+  call<{ plans: Plan[]; source: "admin" | "config" | "default" }>(s, "GET", "/v1/admin/plans");
 export const saveAdminPlans = (s: Session, plans: PlanInput[]) =>
   call<{ plans: Plan[]; source: "admin" }>(s, "POST", "/v1/admin/plans", { plans });
 export const adminPromos = (s: Session) =>
