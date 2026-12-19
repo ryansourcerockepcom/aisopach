@@ -26,8 +26,55 @@ struct Mem {
     started: Mutex<Vec<String>>,
     requests: Mutex<Vec<crate::feedback::Request>>,
     site_plans: Mutex<Option<Vec<Plan>>>,
+    docs: Mutex<std::collections::BTreeMap<(String, String), (String, u64)>>,
 }
 impl Store for Mem {
+    async fn doc(&self, pk: &str, sk: &str) -> Result<Option<(String, u64)>, String> {
+        Ok(self
+            .docs
+            .lock()
+            .unwrap()
+            .get(&(pk.to_string(), sk.to_string()))
+            .cloned())
+    }
+    async fn docs(&self, pk: &str, prefix: &str) -> Result<Vec<(String, String, u64)>, String> {
+        Ok(self
+            .docs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((p, k), _)| p == pk && k.starts_with(prefix))
+            .map(|((_, k), (j, v))| (k.clone(), j.clone(), *v))
+            .collect())
+    }
+    async fn put_doc(
+        &self,
+        pk: &str,
+        sk: &str,
+        json: &str,
+        ver: u64,
+        expect: crate::Expect,
+    ) -> Result<bool, String> {
+        let mut d = self.docs.lock().unwrap();
+        let k = (pk.to_string(), sk.to_string());
+        let ok = match expect {
+            crate::Expect::Any => true,
+            crate::Expect::Absent => !d.contains_key(&k),
+            crate::Expect::Version(v) => d.get(&k).is_some_and(|x| x.1 == v),
+        };
+        if ok {
+            d.insert(k, (json.to_string(), ver));
+        }
+        Ok(ok)
+    }
+    async fn delete_doc(&self, pk: &str, sk: &str) -> Result<bool, String> {
+        Ok(self
+            .docs
+            .lock()
+            .unwrap()
+            .remove(&(pk.to_string(), sk.to_string()))
+            .is_some())
+    }
     async fn licence(&self, t: &str) -> Result<Option<Licence>, String> {
         Ok(self.licences.lock().unwrap().get(t).cloned())
     }
@@ -111,6 +158,9 @@ impl Objects for Bucket {
     }
     async fn get(&self, key: &str, _: u64) -> Result<Option<Vec<u8>>, String> {
         Ok(self.0.lock().unwrap().get(key).cloned())
+    }
+    async fn presign_get(&self, key: &str) -> Result<String, String> {
+        Ok(format!("https://uploads.example/{key}?get"))
     }
 }
 
@@ -1226,4 +1276,198 @@ async fn free_months_renew_on_zero_invoices_and_end_when_stripe_ends_the_subscri
     later.today = "2027-02-17".into();
     let me = route(&c, &s, &o, &p, &s, &later).await;
     assert_eq!(me.body["entitled"], false);
+}
+
+fn team_req(method: &str, path: &str, body: &str, user: &str) -> Req {
+    let mut r = req(method, path, body, Some("t1"));
+    if let Some(c) = r.caller.as_mut() {
+        c.user_id = user.into();
+        c.email = Some(format!("{user}@example.com"));
+    }
+    r
+}
+
+#[tokio::test]
+async fn a_team_shares_projects_by_invite_and_refuses_a_save_over_someone_elses() {
+    let (c, s, o, p) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let go = |r: Req| {
+        let (c, s, o, p) = (&c, &s, &o, &p);
+        async move { route(c, s, o, p, s, &r).await }
+    };
+    // Ann makes a team and invites Bob as an editor.
+    let r = go(team_req(
+        "POST",
+        "/v1/teams",
+        r#"{"name":"Permian team"}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 201);
+    let team = r.body["team"]["id"].as_str().unwrap().to_string();
+    let r = go(team_req(
+        "POST",
+        &format!("/v1/teams/{team}/invites"),
+        r#"{"role":"owner"}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 201);
+    assert_eq!(
+        r.body["invite"]["role"], "editor",
+        "an invite never makes an owner"
+    );
+    let code = r.body["invite"]["code"].as_str().unwrap().to_string();
+    // Bob cannot see the team before joining, then joins; the code is spent.
+    assert_eq!(
+        go(team_req(
+            "GET",
+            &format!("/v1/teams/{team}/projects"),
+            "",
+            "bob"
+        ))
+        .await
+        .status,
+        404
+    );
+    let r = go(team_req(
+        "POST",
+        "/v1/teams/join",
+        &format!(r#"{{"code":"{}"}}"#, code.to_lowercase()),
+        "bob",
+    ))
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body["role"], "editor");
+    assert_eq!(
+        go(team_req(
+            "POST",
+            "/v1/teams/join",
+            &format!(r#"{{"code":"{code}"}}"#),
+            "cat"
+        ))
+        .await
+        .status,
+        404
+    );
+    // Ann shares a project (version 1).
+    let up = go(team_req(
+        "POST",
+        &format!("/v1/teams/{team}/projects/p1/upload"),
+        r#"{"bytes":100,"baseVersion":0}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(up.status, 200);
+    let key = up.body["key"].as_str().unwrap().to_string();
+    assert!(key.starts_with(&format!("projects/{team}/p1/v1-")));
+    let commit = |key: &str, base: u64, who: &str| {
+        team_req(
+            "POST",
+            &format!("/v1/teams/{team}/projects/p1/commit"),
+            &format!(
+                r#"{{"name":"Midland","key":"{key}","bytes":100,"baseVersion":{base},"wells":3}}"#
+            ),
+            who,
+        )
+    };
+    assert_eq!(go(commit(&key, 0, "ann")).await.status, 200);
+    // Bob saves version 2 from version 1.
+    let up = go(team_req(
+        "POST",
+        &format!("/v1/teams/{team}/projects/p1/upload"),
+        r#"{"bytes":120,"baseVersion":1}"#,
+        "bob",
+    ))
+    .await;
+    let k2 = up.body["key"].as_str().unwrap().to_string();
+    let r = go(commit(&k2, 1, "bob")).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body["project"]["version"], 2);
+    // Ann, still on version 1, is refused and told who saved.
+    let r = go(team_req(
+        "POST",
+        &format!("/v1/teams/{team}/projects/p1/upload"),
+        r#"{"bytes":100,"baseVersion":1}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.body["project"]["savedBy"], "bob");
+    let r = go(commit(&key.replace("/v1-", "/v2-"), 1, "ann")).await;
+    assert_eq!(r.status, 409);
+    // A commit for another project's key is refused.
+    let r = go(team_req(
+        "POST",
+        &format!("/v1/teams/{team}/projects/p1/commit"),
+        r#"{"name":"x","key":"projects/other/p1/v3-aa.json","bytes":1,"baseVersion":2}"#,
+        "bob",
+    ))
+    .await;
+    assert_eq!(r.status, 400);
+    // Opening gives a download link; the list shows both people.
+    let r = go(team_req(
+        "GET",
+        &format!("/v1/teams/{team}/projects/p1"),
+        "",
+        "bob",
+    ))
+    .await;
+    assert!(r.body["url"].as_str().unwrap().contains("/v2-"));
+    let r = go(team_req("GET", "/v1/teams", "", "bob")).await;
+    assert_eq!(r.body["teams"][0]["members"].as_array().unwrap().len(), 2);
+    // A viewer cannot save; the last owner cannot leave; Bob can leave.
+    let r = go(team_req(
+        "POST",
+        &format!("/v1/teams/{team}/members/bob"),
+        r#"{"role":"viewer"}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 200);
+    let r = go(team_req(
+        "POST",
+        &format!("/v1/teams/{team}/projects/p1/upload"),
+        r#"{"bytes":1,"baseVersion":2}"#,
+        "bob",
+    ))
+    .await;
+    assert_eq!(r.status, 403);
+    assert_eq!(
+        go(team_req(
+            "DELETE",
+            &format!("/v1/teams/{team}/members/ann"),
+            "",
+            "ann"
+        ))
+        .await
+        .status,
+        409
+    );
+    assert_eq!(
+        go(team_req(
+            "DELETE",
+            &format!("/v1/teams/{team}/members/bob"),
+            "",
+            "bob"
+        ))
+        .await
+        .status,
+        200
+    );
+    assert_eq!(
+        go(team_req(
+            "GET",
+            &format!("/v1/teams/{team}/projects"),
+            "",
+            "bob"
+        ))
+        .await
+        .status,
+        404
+    );
 }

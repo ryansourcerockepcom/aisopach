@@ -2617,6 +2617,63 @@ button.kpi.on {
 .checkrow legend {
   width: 100%;
 }
+/* Changes over time: compact dated-cost grid */
+table.steps input[type="number"] {
+  width: 7.5rem;
+}
+table.steps input[type="month"] {
+  width: 10rem;
+}
+/* Versions (qualifiers) */
+.versionbar.editing {
+  border-left: 4px solid var(--accent, #1f6feb);
+}
+.versionbar .chip {
+  display: inline-block;
+  padding: 0 0.4rem;
+  margin: 0 0.3rem 0 0;
+  border: 1px solid var(--line, #ccc);
+  border-radius: 1rem;
+}
+.inline-form {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+/* Flow-regime guides on log-log plots */
+.regime-line {
+  stroke: #8a8f98;
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.regime-label {
+  fill: #6b7079;
+  font-size: 10px;
+}
+
+/* Release 6: edit as a table */
+.masstable input,
+.masstable select {
+  width: 7.5rem;
+  padding: 2px 4px;
+  font: inherit;
+}
+.masstable td.edited input,
+.masstable td.edited select {
+  background: #fff6d6;
+  border-color: #d9a400;
+}
+.masstable input.bad {
+  border-color: #c0392b;
+  background: #fdecea;
+}
+.masstable th[scope="row"] {
+  text-align: left;
+  white-space: nowrap;
+  position: sticky;
+  left: 0;
+  background: inherit;
+}
 
 /* Project icons: an oil and gas symbol on the project's colour (projecticons.ts), and the picker. */
 .projbadge {

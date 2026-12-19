@@ -9,12 +9,18 @@ api_id=$(aws apigatewayv2 get-apis --region "$REGION" --query "Items[?Name=='$AP
 if [[ $api_id == None || -z $api_id ]]; then
   change "create $API_NAME (HTTP, CORS https://$APP_DOMAIN)" aws apigatewayv2 create-api --region "$REGION" \
     --name "$API_NAME" --protocol-type HTTP --no-disable-execute-api-endpoint \
-    --cors-configuration "AllowOrigins=https://$APP_DOMAIN,AllowMethods=GET,POST,AllowHeaders=authorization,content-type,MaxAge=3000" \
+    --cors-configuration "AllowOrigins=https://$APP_DOMAIN,AllowMethods=GET,POST,DELETE,AllowHeaders=authorization,content-type,MaxAge=3000" \
     --tags "$TAG_KEY=$TAG_VALUE"
   (( PLAN )) && { echo "   (the rest needs the API's id; run again after --apply)"; exit 0; }
   api_id=$(aws apigatewayv2 get-apis --region "$REGION" --query "Items[?Name=='$API_NAME'].ApiId | [0]" --output text)
 else
   ok "id $api_id"
+  # DELETE joined GET and POST with teams (leave a team, take a project out of it).
+  methods=$(aws apigatewayv2 get-api --region "$REGION" --api-id "$api_id" --query "CorsConfiguration.AllowMethods" --output text)
+  if [[ $methods == *DELETE* ]]; then ok "CORS allows DELETE"; else
+    change "CORS: allow DELETE" aws apigatewayv2 update-api --region "$REGION" --api-id "$api_id" \
+      --cors-configuration "AllowOrigins=https://$APP_DOMAIN,AllowMethods=GET,POST,DELETE,AllowHeaders=authorization,content-type,MaxAge=3000"
+  fi
 fi
 
 fn_arn="arn:aws:lambda:$REGION:$ACCOUNT_ID:function:$FUNCTION_API"
@@ -87,6 +93,15 @@ done
 # function itself refuses anyone whose sub is not in the config's "admins" (deploy/14-admin.sh).
 for key in "GET /v1/admin/plans" "POST /v1/admin/plans" "GET /v1/admin/promos" "POST /v1/admin/promos" \
     "POST /v1/admin/promos/{id}" "GET /v1/admin/subscribers"; do
+  ensure_route "$key" "$auth"
+done
+
+# Teams: shared projects (api/src/teams.rs). Every route checks the caller is in the team.
+for key in "GET /v1/teams" "POST /v1/teams" "POST /v1/teams/join" "POST /v1/teams/{team}/invites" \
+    "POST /v1/teams/{team}/members/{user}" "DELETE /v1/teams/{team}/members/{user}" \
+    "GET /v1/teams/{team}/projects" "GET /v1/teams/{team}/projects/{project}" \
+    "DELETE /v1/teams/{team}/projects/{project}" \
+    "POST /v1/teams/{team}/projects/{project}/upload" "POST /v1/teams/{team}/projects/{project}/commit"; do
   ensure_route "$key" "$auth"
 done
 

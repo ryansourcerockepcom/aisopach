@@ -24,7 +24,7 @@ ensure_bucket() {
 ensure_bucket "$BUCKET_UPLOADS"
 change "uploads expire after $UPLOAD_EXPIRE_DAYS days" aws s3api put-bucket-lifecycle-configuration \
   --bucket "$BUCKET_UPLOADS" --lifecycle-configuration "{\"Rules\":[{\"ID\":\"expire-uploads\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"tenants/\"},\"Expiration\":{\"Days\":$UPLOAD_EXPIRE_DAYS},\"AbortIncompleteMultipartUpload\":{\"DaysAfterInitiation\":1}}]}"
-change "CORS: PUT from https://$APP_DOMAIN only" aws s3api put-bucket-cors --bucket "$BUCKET_UPLOADS" \
-  --cors-configuration "{\"CORSRules\":[{\"AllowedOrigins\":[\"https://$APP_DOMAIN\"],\"AllowedMethods\":[\"PUT\"],\"AllowedHeaders\":[\"content-type\",\"content-length\"],\"MaxAgeSeconds\":3000}]}"
+change "CORS: PUT and GET from https://$APP_DOMAIN only (GET: shared team projects)" aws s3api put-bucket-cors --bucket "$BUCKET_UPLOADS" \
+  --cors-configuration "{\"CORSRules\":[{\"AllowedOrigins\":[\"https://$APP_DOMAIN\"],\"AllowedMethods\":[\"PUT\",\"GET\"],\"AllowedHeaders\":[\"content-type\",\"content-length\"],\"MaxAgeSeconds\":3000}]}"
 
 ensure_bucket "$BUCKET_APP"

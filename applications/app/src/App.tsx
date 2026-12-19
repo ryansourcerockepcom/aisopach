@@ -17,6 +17,12 @@ import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
+import { VersionsScreen } from "./screens/Versions.tsx";
+import { MassEditScreen } from "./screens/MassEdit.tsx";
+import { TeamScreen } from "./screens/Team.tsx";
+import { CapitalScreen } from "./screens/Capital.tsx";
+import { ReviewScreen } from "./screens/Review.tsx";
+import { useLabel } from "./qualifiers.ts";
 import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
@@ -34,7 +40,7 @@ import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
 import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
 import { projectLook } from "./projecticons.ts";
-import { loadIndex, openProject, type ProjectIndex, readBook, renameProject, setProjectLook, writeBook } from "./projects.ts";
+import { createProject, loadIndex, openProject, type ProjectIndex, readBook, renameProject, setProjectLook, writeBook } from "./projects.ts";
 import { ProjectBadge } from "./screens/ProjectIcon.tsx";
 import { AssetsScreen, type Target } from "./screens/Assets.tsx";
 import { PortfolioScreen } from "./screens/Portfolio.tsx";
@@ -71,6 +77,11 @@ type Tab =
   | "typecurves"
   | "reports"
   | "export"
+  | "versions"
+  | "review"
+  | "capital"
+  | "table"
+  | "team"
   | "decks"
   | "checks"
   | "history"
@@ -94,6 +105,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["dashboard", "Home", "What the project is worth, its fields, and the next step of the job in hand"],
       ["assets", "Fields and wells", "The project's fields, leases and wells as a tree, each with its own dashboard; drag wells to move them"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
+      ["table", "Edit as a table", "Every well's inputs in one grid: type, paste from Excel, change a column, or set them by lookup tables"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
     ],
   },
@@ -102,6 +114,8 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
     items: [
       ["decks", "Prices", "Price decks, the NYMEX strip, and differentials and gas terms by area"],
       ["typecurves", "Type curves", "Build a type curve from your wells and apply it to new locations"],
+      ["review", "Review forecasts", "Walk through the wells one at a time: mark each forecast right, refit it, or flag it"],
+      ["versions", "Versions", "Keep more than one set of inputs on a well (qualifiers) and choose which the project runs"],
     ],
   },
   {
@@ -110,6 +124,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["groups", "Where the value is", "Totals by county, operator, lease or any field, down to the well"],
       ["scenarios", "What if", "The book under different prices, costs and timing, side by side"],
       ["risk", "Risk", "What moves the value most, and the range of outcomes"],
+      ["capital", "Capital plan", "Drilling schedule, and which workovers, recompletions and new wells the capital pays for"],
     ],
   },
   {
@@ -125,6 +140,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
 ];
 const FOOT_NAV: [Tab, string, string][] = [
   ["settings", "Project settings", "This project's standard, jurisdiction, effective date, prices, units and currency"],
+  ...(LIVE ? ([["team", "Team", "Share this project with your team, save versions, invite people"]] as [Tab, string, string][]) : []),
   ["history", "History", "Every change to the book: who, what, from and to, and when"],
 ];
 /** Under the view menu at the top right, and in Find anything. */
@@ -778,6 +794,10 @@ function Workbench({
         )}
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
+        {tab === "versions" && <VersionsScreen book={book} setBook={setBook} />}
+        {tab === "table" && <MassEditScreen book={book} setBook={setBook} onOpen={openCase} />}
+        {tab === "capital" && <CapitalScreen book={book} setBook={setBook} onOpen={openCase} />}
+        {tab === "review" && <ReviewScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "assets" && (
           <AssetsScreen
             key={sub ?? "assets"}
@@ -812,6 +832,15 @@ function Workbench({
           <BankScreen key={sub ?? "bank"} book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} who={who} initialView={sub} />
         )}
         {tab === "glossary" && <GlossaryScreen />}
+        {tab === "team" && session && (
+          <TeamScreen
+            session={session}
+            book={book}
+            setBook={setBook}
+            projectName={projectName}
+            onOpenCopy={(b, name) => setProjects(createProject(localStorage, name, b))}
+          />
+        )}
         {tab === "history" && <HistoryScreen book={book} who={who} setWho={setWho} onOpen={openCase} />}
         {tab === "checks" && <ChecksScreen book={book} setBook={setBook} issues={issues} onOpen={openCase} />}
         {tab === "decks" && <DecksScreen book={book} setBook={setBook} />}
@@ -839,6 +868,11 @@ function Workbench({
         <span className="cell">
           {(book.settings.priceDecks ?? []).find((d) => d.id === book.settings.deckId)?.name ?? "Flat prices"}
         </span>
+        {Object.values(book.settings.qualifiers?.use ?? {}).some((l) => l?.length) ? (
+          <button type="button" className="cell link" title={useLabel(book.settings.qualifiers)} onClick={() => go("versions")}>
+            Versions in use
+          </button>
+        ) : null}
         {toFix ? <span className="cell warn">{toFix} to check</span> : null}
         <span className="cell grow">
           Evaluator's analysis, computed by the AIsopach engine. Not a reserves report until signed by a qualified

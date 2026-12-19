@@ -3,6 +3,11 @@
 // Rust engine); this file only wires it together. Until sign-in and the API land (phase 3) the book lives in
 // the browser.
 import type { ExportSpec, ReportFlags, ReportGroup, SavedRun } from "./exportsuite.ts";
+import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
+import { addsOf, type WellProject } from "./wellprojects.ts";
+import type { DrillSchedule } from "./schedule.ts";
+import type { Lookup } from "./massedit.ts";
+import { fromVendor } from "./vendors.ts";
 import {
   type CaseClassMeta,
   type Dashboard,
@@ -18,6 +23,10 @@ import {
   type IncomeTaxParams,
   monthIndex,
   type OwnershipStep,
+  type CostStep,
+  type MarketStep,
+  type PriceStep,
+  type NpiBurden,
   type SegmentedStream,
   type Trend,
   buildForecast,
@@ -33,6 +42,7 @@ import {
   type ProdMonth,
   type ResourceCategory,
   runCase,
+  runGroup,
 } from "./engine/engine.ts";
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
@@ -84,6 +94,9 @@ export interface WellCase {
   leaseEnd?: string | null;
   wi: number;
   nri: number;
+  /** Gas and NGL revenue interests when they differ from `nri` (which then is the oil interest). */
+  nriGas?: number | null;
+  nriNgl?: number | null;
   /** Monthly production, gross. */
   history: ProdMonth[];
   /** Fit to history ("auto") or set by hand; an undeveloped case uses its type curve. */
@@ -106,6 +119,12 @@ export interface WellCase {
   typeCurveName?: string | null;
   /** First production month for a case with no history. */
   startMonth?: string | null;
+  /** Named versions of this well's inputs (qualifiers.ts); the project picks which one each section runs on. */
+  versions?: Versions;
+  /** Forecast review (walk through the wells): looked at and right, or flagged to come back to. */
+  review?: { status: "ok" | "flag"; note?: string; at: string; asOf: string } | null;
+  /** Incremental projects on the well: workovers, recompletions, refracs, lift (wellprojects.ts). */
+  projects?: WellProject[];
   /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
   report?: ReportFlags | null;
   capex: { month: string; usd: number; note?: string }[];
@@ -148,15 +167,39 @@ export interface WellEcon {
   severance?: { state: string; incentive?: string | null; until?: string | null } | null;
   /** Income tax on for this well, with its rates. */
   tax?: Partial<IncomeTaxParams> | null;
+  /** Operating cost per gross bbl of oil and per mcf of gas, on top of fixed and per-BOE LOE. */
+  loeOilBbl?: number | null;
+  loeGasMcf?: number | null;
+  /** Economics over time: costs, market terms and fixed prices that change by date. */
+  costSteps?: CostStep[] | null;
+  marketSteps?: MarketStep[] | null;
+  priceSteps?: PriceStep[] | null;
+  /** Capital escalation and escalation start, when they differ from the project's. */
+  capexEscPct?: number | null;
+  escStart?: string | null;
+  /** A net profits interest this well's working interest pays. */
+  npi?: NpiBurden | null;
 }
 export interface Reversion {
-  trigger: "payout" | "month";
+  trigger: "payout" | "month" | "irr" | "volume";
   /** For payout: the multiple of capital (1 = simple payout). */
   payoutMultiple?: number | null;
   month?: string | null;
+  /** For irr: the annual return the cash flow must earn first. */
+  irrHurdle?: number | null;
+  /** For volume: gross BOE produced from the first forecast month. */
+  cumBoe?: number | null;
   wi: number;
   nri: number;
+  nriGas?: number | null;
+  nriNgl?: number | null;
 }
+export const REVERSION_LABEL: Record<Reversion["trigger"], string> = {
+  payout: "At payout (before and after payout interests)",
+  irr: "Once the investment earns a set return (IRR hurdle)",
+  volume: "Once a set volume has been produced",
+  month: "On a date",
+};
 
 export type Interest = "wi" | "royalty" | "orri";
 export const INTEREST_LABEL: Record<Interest, string> = {
@@ -175,6 +218,14 @@ export interface Settings {
   /** True when wti/hh are the SEC twelve-month first-day-of-month averages. */
   secPrices: boolean;
   costEscPct: number;
+  /** Capital escalates at its own rate (missing: costEscPct). */
+  capexEscPct?: number | null;
+  /** Escalation starts in this month (missing: the first forecast month). */
+  escStart?: string | null;
+  /** The economic limit every well uses unless it has its own (missing: stop when cash flow turns negative). */
+  econLimit?: Partial<EconLimit> | null;
+  /** Versions of well inputs (qualifiers) and which each section runs on. */
+  qualifiers?: QualifierUse | null;
   market: Market;
   /** Units and currency on screen. The engine and the stored book stay in bbl, mcf and US dollars. */
   display: Display;
@@ -246,10 +297,29 @@ export interface Field {
   /** Made because a well named it (not added by hand); goes again when no well uses it. */
   auto?: boolean;
 }
+export interface SharedLink {
+  teamId: string;
+  teamName: string;
+  projectId: string;
+  version: number;
+  savedAt: number;
+  savedBy: string;
+}
+export interface LeaseLimit {
+  on: boolean;
+  /** Months in a row of combined operating loss before every well stops. */
+  consecutiveMonths: number;
+  /** Lease costs not on any well (compressor, battery), a month, shared by BOE. */
+  sharedFixedPerMonth: number;
+  /** Plugging and abandonment of the lease's own facilities, when it stops. */
+  aroUsd: number;
+}
 /** A lease or unit: holds wells, and may sit in a field. */
 export interface Lease {
   id: string;
   name: string;
+  /** The lease's own economic limit: its wells stop together when their combined cash flow stays negative. */
+  limit?: LeaseLimit | null;
   fieldId?: string | null;
   /** The lease or unit number, a lessor or a contract reference. */
   number?: string;
@@ -275,6 +345,12 @@ export interface Book {
   exportFormats?: ExportSpec[];
   reportGroups?: ReportGroup[];
   exportRuns?: SavedRun[];
+  /** The drilling schedule: rigs, pace and the order undeveloped wells are drilled (schedule.ts). */
+  schedule?: DrillSchedule | null;
+  /** Lookup tables that set inputs by county, formation, operator and so on (massedit.ts). */
+  lookups?: Lookup[];
+  /** When this project is a team's shared project: which, and the team's version this copy is from (live/teams.ts). */
+  shared?: SharedLink | null;
   /** Company name and logo printed on reports. */
   brand?: { company: string; logo: string | null };
   /** Every change to the book, oldest first (audit.ts). */
@@ -395,16 +471,29 @@ export function forecastFor(c: WellCase, s: Settings): ForecastParams {
 /** The ownership steps: the interest at start, after payout or a date, and the lease end. */
 export function ownershipFor(c: WellCase, wi: number): CaseEconInput["ownership"] {
   const costFree = isCostFree(c);
-  const steps: OwnershipStep[] = [{ trigger: "start", wi, nri: c.nri }];
+  const byProduct = (x: { nriGas?: number | null; nriNgl?: number | null }) => ({
+    ...(x.nriGas != null ? { nriGas: x.nriGas } : {}),
+    ...(x.nriNgl != null ? { nriNgl: x.nriNgl } : {}),
+  });
+  const steps: OwnershipStep[] = [{ trigger: "start", wi, nri: c.nri, ...byProduct(c) }];
   const r = c.reversion;
-  if (r && !costFree)
+  if (r && !costFree) {
+    const after = { wi: r.wi, nri: r.nri, ...byProduct(r) };
     steps.push(
       r.trigger === "payout"
-        ? { trigger: "payout", payoutMultiple: r.payoutMultiple ?? 1, wi: r.wi, nri: r.nri, label: "After payout" }
-        : { trigger: "month", month: r.month ?? null, wi: r.wi, nri: r.nri, label: "Reversion" },
+        ? { trigger: "payout", payoutMultiple: r.payoutMultiple ?? 1, ...after, label: "After payout" }
+        : r.trigger === "irr"
+          ? { trigger: "irr", irrHurdle: r.irrHurdle ?? 0.1, ...after, label: "After the return hurdle" }
+          : r.trigger === "volume"
+            ? { trigger: "volume", cumBoe: r.cumBoe ?? 0, ...after, label: "After the volume hurdle" }
+            : { trigger: "month", month: r.month ?? null, ...after, label: "Reversion" },
     );
-  if (c.leaseEnd) steps.push({ trigger: "lease_end", month: c.leaseEnd, wi: steps.at(-1)?.wi ?? wi, nri: steps.at(-1)?.nri ?? c.nri });
-  return steps.length > 1 ? { steps } : null;
+  }
+  if (c.leaseEnd) {
+    const last = steps.at(-1) as OwnershipStep;
+    steps.push({ ...last, trigger: "lease_end", month: c.leaseEnd, label: null });
+  }
+  return steps.length > 1 || c.nriGas != null || c.nriNgl != null ? { steps } : null;
 }
 
 /** The engine's input for one case under the book's settings (flat deck from the month after the as-of). */
@@ -449,7 +538,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     aroUsd: costFree ? 0 : (e.aroUsd ?? 0),
     salvageUsd: costFree ? 0 : (e.salvageUsd ?? 0),
     econLimitUsd: 0,
-    econLimit: e.econLimit ?? null,
+    econLimit: s.econLimit || e.econLimit ? { ...(s.econLimit ?? {}), ...(e.econLimit ?? {}) } : null,
     severance: e.severance?.state
       ? { source: "state", state: e.severance.state, incentive: e.severance.incentive ?? null, incentiveUntil: e.severance.until ?? null }
       : null,
@@ -459,10 +548,32 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     cumOil: c.history.reduce((a, h) => a + h.oil, 0),
     cumGas: c.history.reduce((a, h) => a + h.gas, 0),
     crown: c.canada ? crownSpecFor(c, canadaSettings(s)) : null,
+    adds: addsOf(c.projects),
+    ...overTime(c, s, costFree),
   };
 }
 
-export function runOne(c: WellCase, s: Settings, basis: RunBasis = {}): CaseRun {
+/** Release 2: the economics that change over time, for a working interest; a cost-free one takes prices only. */
+function overTime(c: WellCase, s: Settings, costFree: boolean): Partial<CaseEconInput> {
+  const e = c.econ ?? {};
+  const out: Partial<CaseEconInput> = {};
+  if (e.priceSteps?.length) out.priceSteps = e.priceSteps;
+  if (e.marketSteps?.length) out.marketSteps = e.marketSteps;
+  const capEsc = e.capexEscPct ?? s.capexEscPct;
+  if (capEsc != null) out.capexEscPct = capEsc;
+  const escStart = e.escStart || s.escStart;
+  if (escStart) out.escStart = escStart;
+  if (costFree) return out;
+  if (e.costSteps?.length) out.costSteps = e.costSteps;
+  if (e.loeOilBbl) out.loeOilBbl = e.loeOilBbl;
+  if (e.loeGasMcf) out.loeGasMcf = e.loeGasMcf;
+  if (e.npi && e.npi.pct > 0) out.npi = e.npi;
+  return out;
+}
+
+export function runOne(well: WellCase, s: Settings, basis: RunBasis = {}): CaseRun {
+  // The well as it runs: each section from the version the project picks (qualifiers.ts).
+  const c = resolveWell(well, s.qualifiers);
   let forecast: ForecastParams | null = null;
   try {
     forecast = forecastFor(c, s);
@@ -483,7 +594,41 @@ export interface Evaluation {
 export function evaluate(book: Book): Evaluation {
   // Behind-pipe zones start when the zone above stops, so cases run in that order (zones.ts).
   const { runs } = zoneReady(book);
-  return { runs, dashboard: dashboardOf(book, runs) };
+  const out = leaseLimits(book, runs);
+  return { runs: out, dashboard: dashboardOf(book, out) };
+}
+
+/**
+ * Leases with their own limit: their wells (not behind-pipe zones) run together, with the lease's shared costs, and
+ * all stop when the combined operating cash flow stays negative (engine runGroup). Other wells keep their own runs.
+ */
+export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string, CaseRun> {
+  const leases = (book.leases ?? []).filter((l) => l.limit?.on);
+  if (!leases.length) return runs;
+  const out = new Map(runs);
+  for (const l of leases) {
+    const members = book.cases.filter((c) => c.leaseId === l.id && !c.zone && runs.get(c.id)?.econ && runs.get(c.id)?.forecast);
+    if (!members.length) continue;
+    try {
+      const inputs = members.map((c) => inputFor(resolveWell(c, book.settings.qualifiers), book.settings, runs.get(c.id)!.forecast!));
+      const g = runGroup(inputs, {
+        id: l.id,
+        name: l.name,
+        sharedFixedPerMonth: l.limit!.sharedFixedPerMonth,
+        allocation: "boe",
+        consecutiveMonths: Math.max(1, l.limit!.consecutiveMonths),
+        aroUsd: l.limit!.aroUsd,
+        costEscPct: book.settings.costEscPct,
+      });
+      members.forEach((c, i) => {
+        const econ = g.members[i];
+        if (econ) out.set(c.id, { ...runs.get(c.id)!, econ });
+      });
+    } catch {
+      // A lease that cannot run together keeps each well's own run.
+    }
+  }
+  return out;
 }
 
 /** The dashboard for some of the book's wells (a field, a lease, one well), or all of them. */
@@ -539,8 +684,10 @@ export function importText(
   book: Book,
   confirmed?: ConfirmedMapping,
 ): { book: Book; result: ImportResult } {
-  const a = analyzeText(text, IMPORT_LIMITS, confirmed ? () => confirmed : undefined);
-  const base = { file, added: 0, merged: 0, wells: 0, months: 0, vendor: a.vendor };
+  // A vendor's or regulator's download is put into plain columns first (vendors.ts).
+  const v = confirmed ? null : fromVendor(text);
+  const a = analyzeText(v?.text ?? text, IMPORT_LIMITS, confirmed ? () => confirmed : undefined);
+  const base = { file, added: 0, merged: 0, wells: 0, months: 0, vendor: v?.vendor ?? a.vendor };
   if (a.status === "failed")
     return { book, result: { ...base, status: "failed", message: a.reason ?? "The file could not be read." } };
   if (!a.extracted)
