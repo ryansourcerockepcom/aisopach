@@ -1989,3 +1989,67 @@ button.kpi.on {
   display: inline;
   margin-left: 8px;
 }
+/* Dragging a forecast on the decline graph */
+.editbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.editbar.on {
+  border-color: var(--phos);
+}
+.editbar .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.editbar .seg label {
+  font-size: 12px;
+}
+.editbar .field.inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.editbar .num input {
+  width: 84px;
+}
+.chart .hitline {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.chart .legsel {
+  fill: none;
+  stroke: var(--phos);
+  stroke-width: 6;
+  stroke-opacity: 0.25;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.chart .dragline {
+  fill: none;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+.chart .handle {
+  fill: var(--ink-1);
+  stroke-width: 3;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.chart .handle:hover,
+.chart .handle.held {
+  stroke-width: 4;
+  r: 9;
+}
