@@ -300,7 +300,7 @@ impl AwsProviders {
                 .ok_or(Error::Unavailable)?
                 .clone()
                 .into();
-        } else {
+        } else if kind == "passkey" {
             step["challenge"]["challengeId"] = parameters
                 .get("challengeId")
                 .ok_or(Error::Unavailable)?
