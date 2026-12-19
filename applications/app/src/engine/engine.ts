@@ -1324,12 +1324,20 @@ export function buildForecast(i: ForecastInput): ForecastParams {
 
 export interface OwnershipStep {
   /** Ruling 59: `lease_end` is new. An ORRI's revenue ends at that month; a working interest ends with ARO. */
-  trigger: "start" | "month" | "payout" | "lease_end";
+  trigger: "start" | "month" | "payout" | "lease_end" | "irr" | "volume";
   month?: string | null;
   payoutMultiple?: number | null;
   payoutUsd?: number | null;
+  /** For `irr`: the step starts once the cash flow so far earns this annual rate (its PV at the rate reaches 0). */
+  irrHurdle?: number | null;
+  /** For `volume`: the step starts once this much gross BOE has been produced from the first forecast month. */
+  cumBoe?: number | null;
   wi: number;
   nri?: number | null;
+  /** Revenue interests by product, when oil, gas and NGL are owned differently; missing means `nri`. */
+  nriOil?: number | null;
+  nriGas?: number | null;
+  nriNgl?: number | null;
   capexWi?: number | null;
   label?: string | null;
 }
@@ -1349,6 +1357,8 @@ export const nriOf = (
         0,
         step.wi * (1 - (o.royalty ?? 0) - (o.orri ?? 0) - (o.other ?? 0)),
       );
+/** The triggers that move the interest on a result of the run (not on a date). */
+export const isHurdle = (t: OwnershipStep["trigger"]) => t === "payout" || t === "irr" || t === "volume";
 export const simpleOwnership = (wi: number, nri: number): Ownership => ({
   steps: [{ trigger: "start", wi, nri }],
 });
@@ -1609,6 +1619,8 @@ export interface EconLimit {
   consecutiveMonths: number;
   minRateBoePerDay: number;
   maxLifeMonths: number;
+  /** The limit is not tested before this many months from the first forecast month (0: from the second month). */
+  minLifeMonths?: number;
 }
 export const DEFAULT_ECON_LIMIT: EconLimit = {
   mode: "cashflow",
@@ -1683,6 +1695,96 @@ export const ADJUST_KEYS: {
     neutral: 0,
   },
 ];
+// ---------- economics over time (release 2) ----------
+
+/**
+ * Operating costs from a month on (PHDWin expense segments, ARIES dated LOE lines). Each step holds until the
+ * next; a field left out keeps the value in force before it. Values are in money of the step's own month:
+ * escalation runs from the later of the step's month and the escalation start.
+ */
+export interface CostStep {
+  from: string;
+  loeFixed?: number | null;
+  loeVarBoe?: number | null;
+  loeOilBbl?: number | null;
+  loeGasMcf?: number | null;
+  overheadPerMonth?: number | null;
+  waterPerBbl?: number | null;
+}
+/** Market terms (differentials, fees, tax rates, yields) from a month on; fields left out keep earlier values. */
+export interface MarketStep {
+  from: string;
+  /** A blank (null) term keeps the earlier value. */
+  market: { [K in keyof Market]?: Market[K] | null };
+}
+/** A fixed realized price for a period (a contract or a hedge on the product), in place of deck less differential. */
+export interface PriceStep {
+  from: string;
+  /** Last month the price holds, inclusive; missing holds to the end. */
+  to?: string | null;
+  oil?: number | null;
+  gas?: number | null;
+  ngl?: number | null;
+}
+/**
+ * A net profits interest carried by this working interest: the holder takes `pct` of the profit once earlier
+ * losses (and capital, when `recoverCapex`) are made good. Paid as a burden in `taxes`, shown in `npi`.
+ */
+export interface NpiBurden {
+  pct: number;
+  recoverCapex?: boolean;
+  from?: string | null;
+}
+type Dated = { from: string };
+const sortedSteps = <T extends Dated>(xs: T[] | null | undefined): T[] =>
+  (xs ?? []).filter((x) => x.from).map((x) => ({ ...x, from: x.from.slice(0, 7) })).sort((a, b) => a.from.localeCompare(b.from));
+export interface CostsAt {
+  loeFixed: number;
+  loeVarBoe: number;
+  loeOilBbl: number;
+  loeGasMcf: number;
+  overheadPerMonth: number;
+  waterPerBbl: number;
+  /** Month each value's escalation runs from. */
+  since: Record<"loeFixed" | "loeVarBoe" | "loeOilBbl" | "loeGasMcf" | "overheadPerMonth" | "waterPerBbl", string>;
+}
+const COST_KEYS = ["loeFixed", "loeVarBoe", "loeOilBbl", "loeGasMcf", "overheadPerMonth", "waterPerBbl"] as const;
+/** The operating costs in force in month `m`: the base values overlaid with every step from on or before it. */
+export function costsAt(base: Omit<CostsAt, "since">, steps: CostStep[], m: string, escFrom: string): CostsAt {
+  const out: CostsAt = { ...base, since: Object.fromEntries(COST_KEYS.map((k) => [k, escFrom])) as CostsAt["since"] };
+  for (const st of steps) {
+    if (st.from > m) break;
+    for (const k of COST_KEYS) {
+      const v = st[k];
+      if (v != null) {
+        out[k] = v;
+        out.since[k] = st.from > escFrom ? st.from : escFrom;
+      }
+    }
+  }
+  return out;
+}
+export function marketAt(base: Market, steps: MarketStep[], m: string): Market {
+  let out = base;
+  for (const st of steps) {
+    if (st.from > m) break;
+    const clean = Object.fromEntries(Object.entries(st.market).filter(([, v]) => v != null));
+    out = { ...out, ...clean };
+  }
+  return out;
+}
+export function fixedPriceAt(steps: PriceStep[], m: string): { oil: number | null; gas: number | null; ngl: number | null } {
+  const out: { oil: number | null; gas: number | null; ngl: number | null } = { oil: null, gas: null, ngl: null };
+  for (const st of steps) {
+    if (st.from > m) break;
+    if (st.to && m > st.to.slice(0, 7)) continue;
+    if (st.oil != null) out.oil = st.oil;
+    if (st.gas != null) out.gas = st.gas;
+    if (st.ngl != null) out.ngl = st.ngl;
+  }
+  return out;
+}
+
 export interface ProjectAdd {
   id: string;
   name: string;
@@ -1737,6 +1839,19 @@ export interface CaseEconInput {
   knobs?: ReserveKnobs;
   /** Canadian Crown royalty, charged month by month with the severance taxes (engine/crown.ts). */
   crown?: CrownSpec | null;
+  /** Operating cost per gross barrel of oil and per gross mcf of sales gas, on top of fixed and per-BOE costs. */
+  loeOilBbl?: number | null;
+  loeGasMcf?: number | null;
+  /** Costs, market terms and fixed prices that change by date. */
+  costSteps?: CostStep[] | null;
+  marketSteps?: MarketStep[] | null;
+  priceSteps?: PriceStep[] | null;
+  /** Capital escalates at its own annual rate (missing: `costEscPct`). */
+  capexEscPct?: number | null;
+  /** Escalation runs from this month (missing: the first forecast month). */
+  escStart?: string | null;
+  /** A net profits interest this working interest pays. */
+  npi?: NpiBurden | null;
 }
 export interface EconRow {
   month: string;
@@ -1772,6 +1887,8 @@ export interface EconRow {
   payout: boolean;
   /** The Crown royalty in this month, US dollars, included in taxes. */
   crown?: number;
+  /** The net profits interest paid this month, US dollars, included in taxes. */
+  npi?: number;
 }
 export interface CaseEcon {
   id: string;
@@ -1940,7 +2057,19 @@ export function runCase(c: CaseEconInput): CaseEcon {
     ? c.forecast.firstProdMonth
     : addMonths(c.startMonth?.slice(0, 7) ?? c.forecast.firstProdMonth, delay);
   const esc = adj.costEscPct ?? c.costEscPct ?? 0;
-  const escAt = (i: number) => (1 + esc) ** (i / 12);
+  const capEsc = adj.costEscPct ?? c.capexEscPct ?? c.costEscPct ?? 0;
+  // Escalation runs from the first forecast month unless the case names its own start.
+  const escFrom = c.escStart ? c.escStart.slice(0, 7) : start;
+  const escSince = (from: string, m: string, rate = esc) =>
+    (1 + rate) ** (Math.max(0, monthIndex(from, m)) / 12);
+  const costSteps = sortedSteps(c.costSteps);
+  const marketSteps = sortedSteps(c.marketSteps);
+  const priceSteps = sortedSteps(c.priceSteps);
+  const npi = c.npi && c.npi.pct > 0 ? c.npi : null;
+  const npiFrom = npi?.from ? npi.from.slice(0, 7) : "";
+  let npiAcct = 0;
+  const hurdleFlows: number[] = [];
+  let hurdleBoe = 0;
   const capMult = adj.capexMult ?? 1;
   const loeMult = adj.loeMult ?? 1;
   const volMult = adj.volumeMult ?? 1;
@@ -1991,8 +2120,6 @@ export function runCase(c: CaseEconInput): CaseEcon {
   const gasS = withDecline(c.forecast.gas);
   const waterS = c.forecast.water ? withDecline(c.forecast.water) : null;
   const ratios = c.forecast.ratios ?? {};
-  const waterPrice =
-    c.waterDisposalPerBbl ?? c.market.water_disposal_per_bbl ?? 0;
 
   const leaseEnd =
     own.steps.find((s) => s.trigger === "lease_end")?.month?.slice(0, 7) ??
@@ -2030,16 +2157,37 @@ export function runCase(c: CaseEconInput): CaseEcon {
     const days = daysInMonth(m); // Ruling 55.
     const t = monthIndex(clockStart, m);
     const p = price(m);
+    const mk = marketSteps.length ? marketAt(c.market, marketSteps, m) : c.market;
     const step = stepAt(m);
     const wi = step.wi;
     const nri = nriOf(step, own);
+    const nriO = step.nriOil ?? nri;
+    const nriG = step.nriGas ?? nri;
+    const nriN = step.nriNgl ?? nri;
+    const oneNri = nriO === nri && nriG === nri && nriN === nri;
     const capWi = step.capexWi ?? wi;
     const isWI = wi > 0;
-    const e = escAt(i);
+    const e = escSince(escFrom, m);
+    const eCap = escSince(escFrom, m, capEsc);
+    const cs = costsAt(
+      {
+        loeFixed: c.loeFixed,
+        loeVarBoe: c.loeVarBoe,
+        loeOilBbl: c.loeOilBbl ?? 0,
+        loeGasMcf: c.loeGasMcf ?? 0,
+        overheadPerMonth: c.overheadPerMonth,
+        waterPerBbl: c.waterDisposalPerBbl ?? mk.water_disposal_per_bbl ?? 0,
+      },
+      costSteps,
+      m,
+      escFrom,
+    );
+    const eOf = (k: keyof CostsAt["since"]) =>
+      cs.since[k] === escFrom ? e : escSince(cs.since[k], m);
     // Ruling 58, defect 22: a cost-free interest never bears capital.
     const capex =
       (capexBy.get(m) ?? []).reduce(
-        (a, k) => a + k.usd * (k.escalate ? e : 1),
+        (a, k) => a + k.usd * (k.escalate ? eCap : 1),
         0,
       ) * (isWI ? capWi : 0);
 
@@ -2103,40 +2251,48 @@ export function runCase(c: CaseEconInput): CaseEcon {
     }
     const yieldT = trendAt(ratios.nglYield, t);
     let ngl =
-      (gas / 1000) * (yieldT ?? c.market.ngl_yield_bbl_per_mmcf) * nglMult;
+      (gas / 1000) * (yieldT ?? mk.ngl_yield_bbl_per_mmcf) * nglMult;
     // Shrink: NGL comes from the wellhead gas; the sales gas left after fuel, flare and processing is what
     // is paid for and booked.
-    const shrink = Math.min(0.99, Math.max(0, c.market.shrink_pct ?? 0));
+    const shrink = Math.min(0.99, Math.max(0, mk.shrink_pct ?? 0));
     gas *= 1 - shrink;
-    const pop = Math.min(1, Math.max(0, c.market.pop_pct ?? 1));
-    const processing = (c.market.processing_per_mcf ?? 0) / (1 - shrink);
+    const pop = Math.min(1, Math.max(0, mk.pop_pct ?? 1));
+    const processing = (mk.processing_per_mcf ?? 0) / (1 - shrink);
 
-    const oilPrice = Math.max(
+    let oilPrice = Math.max(
       0,
       (p.wti + (adj.oilPriceAdd ?? 0)) * (adj.oilPriceMult ?? 1) +
-        c.market.oil_diff -
-        c.market.transport_per_bbl,
+        mk.oil_diff -
+        mk.transport_per_bbl,
     );
-    const gasPrice = Math.max(
+    let gasPrice = Math.max(
       0,
       ((p.hh + (adj.gasPriceAdd ?? 0)) * (adj.gasPriceMult ?? 1) +
-        c.market.gas_diff) *
-        c.market.btu_factor *
+        mk.gas_diff) *
+        mk.btu_factor *
         pop -
-        c.market.gathering_per_mcf -
+        mk.gathering_per_mcf -
         processing,
     );
-    const nglPrice = Math.max(
+    let nglPrice = Math.max(
       0,
       (p.wti + (adj.oilPriceAdd ?? 0)) *
         (adj.oilPriceMult ?? 1) *
-        c.market.ngl_pct_wti *
+        mk.ngl_pct_wti *
         pop -
-        (c.market.ngl_tf_per_bbl ?? 0),
+        (mk.ngl_tf_per_bbl ?? 0),
     );
-    let grossRev = (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * nri;
+    if (priceSteps.length) {
+      const fx = fixedPriceAt(priceSteps, m);
+      if (fx.oil != null) oilPrice = Math.max(0, fx.oil);
+      if (fx.gas != null) gasPrice = Math.max(0, fx.gas);
+      if (fx.ngl != null) nglPrice = Math.max(0, fx.ngl);
+    }
+    let grossRev = oneNri
+      ? (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * nri
+      : oil * oilPrice * nriO + gas * gasPrice * nriG + ngl * nglPrice * nriN;
     const sev: SeveranceResult = c.severance
-      ? severanceFor(c.severance, c.market, m, c.severanceTable)
+      ? severanceFor(c.severance, mk, m, c.severanceTable)
       : severanceFor(
           {
             source: c.sevTaxOilPct != null ? "case" : "market",
@@ -2144,17 +2300,21 @@ export function runCase(c: CaseEconInput): CaseEcon {
             gas: c.sevTaxGasPct ?? c.sevTaxOilPct,
             ngl: c.sevTaxNglPct,
           },
-          c.market,
+          mk,
           m,
         );
     if (sev.nglNote && ngl > 0) nglNote = sev.nglNote;
-    const adv = c.adValPct ?? c.market.ad_val_pct;
+    const adv = c.adValPct ?? mk.ad_val_pct;
     // Ruling 60, defect 23: NGL at its own severance rate.
     let taxes =
-      (oil * oilPrice * sev.oil +
-        gas * gasPrice * sev.gas +
-        ngl * nglPrice * sev.ngl) *
-        nri +
+      (oneNri
+        ? (oil * oilPrice * sev.oil +
+            gas * gasPrice * sev.gas +
+            ngl * nglPrice * sev.ngl) *
+          nri
+        : oil * oilPrice * sev.oil * nriO +
+          gas * gasPrice * sev.gas * nriG +
+          ngl * nglPrice * sev.ngl * nriN) +
       grossRev * adv;
     // Canada: the Crown takes its royalty on the working interest's Crown share, at this month's rates.
     let crown = 0;
@@ -2162,7 +2322,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
     let crownGas = 0;
     let crownNgl = 0;
     if (c.crown && c.crown.share > 0 && isWI) {
-      const cm: CrownMonthIn = { oil, gas, ngl, oilPrice, gasPrice, nglPrice, btu: c.market.btu_factor || 1, boeGas: knobs.boeGas };
+      const cm: CrownMonthIn = { oil, gas, ngl, oilPrice, gasPrice, nglPrice, btu: mk.btu_factor || 1, boeGas: knobs.boeGas };
       if (Number.isNaN(crownSt.cumRevCad))
         crownSt.cumRevCad = ((c.cumOil ?? 0) * oilPrice + (c.cumGas ?? 0) * gasPrice) * c.crown.cadPerUsd;
       if (!dead) {
@@ -2178,17 +2338,28 @@ export function runCase(c: CaseEconInput): CaseEcon {
     }
     const boe8 = oil + gas / knobs.boeGas + ngl;
     const producing = !dead && t >= 0;
+    const unitLoe = cs.loeOilBbl * oil + cs.loeGasMcf * gas;
     let loe =
       producing && isWI
-        ? (c.loeFixed + c.loeVarBoe * boe8 + addLoe) * loeMult * e * wi
+        ? costSteps.length
+          ? (cs.loeFixed * eOf("loeFixed") +
+              cs.loeVarBoe * boe8 * eOf("loeVarBoe") +
+              cs.loeOilBbl * oil * eOf("loeOilBbl") +
+              cs.loeGasMcf * gas * eOf("loeGasMcf") +
+              addLoe * e) *
+            loeMult *
+            wi
+          : (cs.loeFixed + cs.loeVarBoe * boe8 + unitLoe + addLoe) * loeMult * e * wi
         : 0;
-    let wCost = producing && isWI ? water * waterPrice * loeMult * e * wi : 0;
-    let overhead = producing && isWI ? c.overheadPerMonth * ohMult * e * wi : 0;
+    let wCost =
+      producing && isWI ? water * cs.waterPerBbl * loeMult * eOf("waterPerBbl") * wi : 0;
+    let overhead =
+      producing && isWI ? cs.overheadPerMonth * ohMult * eOf("overheadPerMonth") * wi : 0;
     let aro = 0;
     let salvage = 0;
     let opCf = grossRev - taxes - loe - wCost - overhead;
 
-    if (producing && i > 0 && lim.mode !== "none") {
+    if (producing && i > 0 && i >= (lim.minLifeMonths ?? 0) && lim.mode !== "none") {
       const boed = boe8 / days;
       const cashDead =
         isWI &&
@@ -2236,22 +2407,45 @@ export function runCase(c: CaseEconInput): CaseEcon {
       aro = (c.aroUsd + addAro) * aroMult * e * wi;
       salvage = (c.salvageUsd ?? 0) * e * wi;
     }
+    // Net profits interest: the holder's share of profit once earlier losses (and capital) are made good.
+    let npiPaid = 0;
+    if (npi && isWI && (!npiFrom || m >= npiFrom)) {
+      npiAcct += opCf - (npi.recoverCapex === false ? 0 : capex);
+      if (npiAcct > 0) {
+        npiPaid = npiAcct * npi.pct;
+        npiAcct = 0;
+        taxes += npiPaid;
+        opCf -= npiPaid;
+      }
+    }
     const netCf = opCf - capex - aro + salvage;
     cum += netCf;
     spent += capex;
 
+    hurdleBoe += oil + gas / knobs.boeGas + ngl;
     const nextIdx = own.steps.findIndex(
-      (s, k) => k > stepIdx && s.trigger === "payout",
+      (s, k) => k > stepIdx && isHurdle(s.trigger),
     );
     if (nextIdx > 0) {
       payoutCum += opCf;
       payoutCapex += capex;
+      hurdleFlows.push(opCf - capex);
       const nxt = at(own.steps, nextIdx);
-      const reached =
-        nxt.payoutUsd != null
-          ? payoutCum >= nxt.payoutUsd
-          : payoutCapex > 0 &&
-            payoutCum >= payoutCapex * (nxt.payoutMultiple ?? 1);
+      let reached: boolean;
+      if (nxt.trigger === "volume") reached = hurdleBoe >= (nxt.cumBoe ?? Number.POSITIVE_INFINITY);
+      else if (nxt.trigger === "irr") {
+        // Earned the hurdle rate: the flows so far, discounted at it, are worth at least nothing.
+        const rm = (1 + (nxt.irrHurdle ?? 0)) ** (1 / 12) - 1;
+        reached =
+          payoutCapex > 0 &&
+          payoutCum >= payoutCapex &&
+          hurdleFlows.reduce((a, x, k) => a + x / (1 + rm) ** (k + 0.5), 0) >= 0;
+      } else
+        reached =
+          nxt.payoutUsd != null
+            ? payoutCum >= nxt.payoutUsd
+            : payoutCapex > 0 &&
+              payoutCum >= payoutCapex * (nxt.payoutMultiple ?? 1);
       if (reached) {
         stepIdx = nextIdx;
         reversionMonth = addMonths(m, 1);
@@ -2265,9 +2459,9 @@ export function runCase(c: CaseEconInput): CaseEcon {
       gas,
       ngl,
       water,
-      netOil: Math.max(0, oil * nri - crownOil),
-      netGas: Math.max(0, gas * nri - crownGas),
-      netNgl: Math.max(0, ngl * nri - crownNgl),
+      netOil: Math.max(0, oil * nriO - crownOil),
+      netGas: Math.max(0, gas * nriG - crownGas),
+      netNgl: Math.max(0, ngl * nriN - crownNgl),
       wi,
       nri,
       wti: p.wti,
@@ -2291,6 +2485,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
       cumAtCf: 0,
       payout: payout === i,
       ...(crown > 0 ? { crown } : {}),
+      ...(npiPaid > 0 ? { npi: npiPaid } : {}),
     });
     if (dead && [...capexBy.keys()].every((k) => k <= m)) break;
   }
@@ -2604,6 +2799,7 @@ export function runGroup(
         incomeTax: 0,
         atCf: -aro + salvage,
         crown: 0,
+        npi: 0,
       });
       hit = true;
       reason = `group limit: ${group.consecutiveMonths} consecutive months of combined operating loss on ${group.name}`;

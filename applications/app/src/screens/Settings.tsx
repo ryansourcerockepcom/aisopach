@@ -227,6 +227,21 @@ export function SettingsScreen({
               onChange={(e) => set({ costEscPct: num(e.target.value) / 100 })}
             />
           </label>
+          <div className="row">
+            <label className="field">
+              <span>Capital increase, % a year (blank: same as costs)</span>
+              <input
+                type="number"
+                step="any"
+                value={s.capexEscPct == null ? "" : round(s.capexEscPct * 100)}
+                onChange={(e) => set({ capexEscPct: e.target.value === "" ? null : num(e.target.value) / 100 })}
+              />
+            </label>
+            <label className="field">
+              <span>Increases start (blank: first forecast month)</span>
+              <input type="month" value={s.escStart ?? ""} onChange={(e) => set({ escStart: e.target.value || null })} />
+            </label>
+          </div>
           <label className="field">
             <span>Price deck this project runs on</span>
             <select value={s.deckId ?? ""} onChange={(e) => set({ deckId: e.target.value || null })}>

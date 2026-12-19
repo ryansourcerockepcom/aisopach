@@ -71,8 +71,12 @@ export const GUIDES: Guide[] = [
       "Change the graph between semi-log, log-log and Cartesian with the graph template picker.",
       "Tick several wells to edit the same fields on all of them at once.",
       "Use the well list beside the open well, or the previous and next buttons, to move through them.",
+      "Open 'Changes over time' to step costs, market terms and prices by date, set capital escalation and a net profits interest.",
     ],
-    tips: ["Add a well by hand from Find anything (Ctrl+K): type \"add a well\"."],
+    tips: [
+      "Add a well by hand from Find anything (Ctrl+K): type \"add a well\".",
+      "Interests can change at payout, on a date, once the investment earns a set return, or after a set volume. Gas and NGL can carry their own NRI.",
+    ],
   },
   {
     key: "assets",

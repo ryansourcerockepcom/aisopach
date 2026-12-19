@@ -18,6 +18,10 @@ import {
   type IncomeTaxParams,
   monthIndex,
   type OwnershipStep,
+  type CostStep,
+  type MarketStep,
+  type PriceStep,
+  type NpiBurden,
   type SegmentedStream,
   type Trend,
   buildForecast,
@@ -84,6 +88,9 @@ export interface WellCase {
   leaseEnd?: string | null;
   wi: number;
   nri: number;
+  /** Gas and NGL revenue interests when they differ from `nri` (which then is the oil interest). */
+  nriGas?: number | null;
+  nriNgl?: number | null;
   /** Monthly production, gross. */
   history: ProdMonth[];
   /** Fit to history ("auto") or set by hand; an undeveloped case uses its type curve. */
@@ -148,15 +155,39 @@ export interface WellEcon {
   severance?: { state: string; incentive?: string | null; until?: string | null } | null;
   /** Income tax on for this well, with its rates. */
   tax?: Partial<IncomeTaxParams> | null;
+  /** Operating cost per gross bbl of oil and per mcf of gas, on top of fixed and per-BOE LOE. */
+  loeOilBbl?: number | null;
+  loeGasMcf?: number | null;
+  /** Economics over time: costs, market terms and fixed prices that change by date. */
+  costSteps?: CostStep[] | null;
+  marketSteps?: MarketStep[] | null;
+  priceSteps?: PriceStep[] | null;
+  /** Capital escalation and escalation start, when they differ from the project's. */
+  capexEscPct?: number | null;
+  escStart?: string | null;
+  /** A net profits interest this well's working interest pays. */
+  npi?: NpiBurden | null;
 }
 export interface Reversion {
-  trigger: "payout" | "month";
+  trigger: "payout" | "month" | "irr" | "volume";
   /** For payout: the multiple of capital (1 = simple payout). */
   payoutMultiple?: number | null;
   month?: string | null;
+  /** For irr: the annual return the cash flow must earn first. */
+  irrHurdle?: number | null;
+  /** For volume: gross BOE produced from the first forecast month. */
+  cumBoe?: number | null;
   wi: number;
   nri: number;
+  nriGas?: number | null;
+  nriNgl?: number | null;
 }
+export const REVERSION_LABEL: Record<Reversion["trigger"], string> = {
+  payout: "At payout (before and after payout interests)",
+  irr: "Once the investment earns a set return (IRR hurdle)",
+  volume: "Once a set volume has been produced",
+  month: "On a date",
+};
 
 export type Interest = "wi" | "royalty" | "orri";
 export const INTEREST_LABEL: Record<Interest, string> = {
@@ -175,6 +206,10 @@ export interface Settings {
   /** True when wti/hh are the SEC twelve-month first-day-of-month averages. */
   secPrices: boolean;
   costEscPct: number;
+  /** Capital escalates at its own rate (missing: costEscPct). */
+  capexEscPct?: number | null;
+  /** Escalation starts in this month (missing: the first forecast month). */
+  escStart?: string | null;
   market: Market;
   /** Units and currency on screen. The engine and the stored book stay in bbl, mcf and US dollars. */
   display: Display;
@@ -395,16 +430,29 @@ export function forecastFor(c: WellCase, s: Settings): ForecastParams {
 /** The ownership steps: the interest at start, after payout or a date, and the lease end. */
 export function ownershipFor(c: WellCase, wi: number): CaseEconInput["ownership"] {
   const costFree = isCostFree(c);
-  const steps: OwnershipStep[] = [{ trigger: "start", wi, nri: c.nri }];
+  const byProduct = (x: { nriGas?: number | null; nriNgl?: number | null }) => ({
+    ...(x.nriGas != null ? { nriGas: x.nriGas } : {}),
+    ...(x.nriNgl != null ? { nriNgl: x.nriNgl } : {}),
+  });
+  const steps: OwnershipStep[] = [{ trigger: "start", wi, nri: c.nri, ...byProduct(c) }];
   const r = c.reversion;
-  if (r && !costFree)
+  if (r && !costFree) {
+    const after = { wi: r.wi, nri: r.nri, ...byProduct(r) };
     steps.push(
       r.trigger === "payout"
-        ? { trigger: "payout", payoutMultiple: r.payoutMultiple ?? 1, wi: r.wi, nri: r.nri, label: "After payout" }
-        : { trigger: "month", month: r.month ?? null, wi: r.wi, nri: r.nri, label: "Reversion" },
+        ? { trigger: "payout", payoutMultiple: r.payoutMultiple ?? 1, ...after, label: "After payout" }
+        : r.trigger === "irr"
+          ? { trigger: "irr", irrHurdle: r.irrHurdle ?? 0.1, ...after, label: "After the return hurdle" }
+          : r.trigger === "volume"
+            ? { trigger: "volume", cumBoe: r.cumBoe ?? 0, ...after, label: "After the volume hurdle" }
+            : { trigger: "month", month: r.month ?? null, ...after, label: "Reversion" },
     );
-  if (c.leaseEnd) steps.push({ trigger: "lease_end", month: c.leaseEnd, wi: steps.at(-1)?.wi ?? wi, nri: steps.at(-1)?.nri ?? c.nri });
-  return steps.length > 1 ? { steps } : null;
+  }
+  if (c.leaseEnd) {
+    const last = steps.at(-1) as OwnershipStep;
+    steps.push({ ...last, trigger: "lease_end", month: c.leaseEnd, label: null });
+  }
+  return steps.length > 1 || c.nriGas != null || c.nriNgl != null ? { steps } : null;
 }
 
 /** The engine's input for one case under the book's settings (flat deck from the month after the as-of). */
@@ -459,7 +507,26 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     cumOil: c.history.reduce((a, h) => a + h.oil, 0),
     cumGas: c.history.reduce((a, h) => a + h.gas, 0),
     crown: c.canada ? crownSpecFor(c, canadaSettings(s)) : null,
+    ...overTime(c, s, costFree),
   };
+}
+
+/** Release 2: the economics that change over time, for a working interest; a cost-free one takes prices only. */
+function overTime(c: WellCase, s: Settings, costFree: boolean): Partial<CaseEconInput> {
+  const e = c.econ ?? {};
+  const out: Partial<CaseEconInput> = {};
+  if (e.priceSteps?.length) out.priceSteps = e.priceSteps;
+  if (e.marketSteps?.length) out.marketSteps = e.marketSteps;
+  const capEsc = e.capexEscPct ?? s.capexEscPct;
+  if (capEsc != null) out.capexEscPct = capEsc;
+  const escStart = e.escStart || s.escStart;
+  if (escStart) out.escStart = escStart;
+  if (costFree) return out;
+  if (e.costSteps?.length) out.costSteps = e.costSteps;
+  if (e.loeOilBbl) out.loeOilBbl = e.loeOilBbl;
+  if (e.loeGasMcf) out.loeGasMcf = e.loeGasMcf;
+  if (e.npi && e.npi.pct > 0) out.npi = e.npi;
+  return out;
 }
 
 export function runOne(c: WellCase, s: Settings, basis: RunBasis = {}): CaseRun {

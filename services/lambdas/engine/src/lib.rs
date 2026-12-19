@@ -1753,6 +1753,16 @@ pub enum Trigger {
     Month,
     Payout,
     LeaseEnd,
+    /// Starts once the cash flow so far, discounted at `irr_hurdle`, is worth at least nothing.
+    Irr,
+    /// Starts once `cum_boe` gross BOE has been produced from the first forecast month.
+    Volume,
+}
+impl Trigger {
+    /// The triggers that move the interest on a result of the run (not on a date).
+    pub fn is_hurdle(self) -> bool {
+        matches!(self, Trigger::Payout | Trigger::Irr | Trigger::Volume)
+    }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnershipStep {
@@ -1761,8 +1771,14 @@ pub struct OwnershipStep {
     pub month: Option<String>,
     pub payout_multiple: Option<f64>,
     pub payout_usd: Option<f64>,
+    pub irr_hurdle: Option<f64>,
+    pub cum_boe: Option<f64>,
     pub wi: f64,
     pub nri: Option<f64>,
+    /// Revenue interests by product; `None` means `nri`.
+    pub nri_oil: Option<f64>,
+    pub nri_gas: Option<f64>,
+    pub nri_ngl: Option<f64>,
     pub capex_wi: Option<f64>,
     pub label: Option<String>,
 }
@@ -2101,6 +2117,8 @@ pub struct EconLimit {
     pub consecutive_months: Option<i64>,
     pub min_rate_boe_per_day: Option<f64>,
     pub max_life_months: Option<i32>,
+    /// The limit is not tested before this many months from the first forecast month.
+    pub min_life_months: Option<i32>,
 }
 /// Ruling 63: all fifteen knobs, each neutral by default. Scenarios never touch the case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -2359,6 +2377,158 @@ pub struct CaseEconInput {
     pub knobs: Option<ReserveKnobs>,
     /// Canadian Crown royalty, charged with the severance taxes (see `crown`).
     pub crown: Option<crown::CrownSpec>,
+    /// Operating cost per gross barrel of oil and per mcf of sales gas.
+    pub loe_oil_bbl: Option<f64>,
+    pub loe_gas_mcf: Option<f64>,
+    /// Costs, market terms and fixed prices that change by date (release 2: economics over time).
+    pub cost_steps: Vec<CostStep>,
+    pub market_steps: Vec<MarketStep>,
+    pub price_steps: Vec<PriceStep>,
+    /// Capital escalates at its own annual rate (`None`: `cost_esc_pct`).
+    pub capex_esc_pct: Option<f64>,
+    /// Escalation runs from this month (`None`: the first forecast month).
+    pub esc_start: Option<String>,
+    /// A net profits interest this working interest pays.
+    pub npi: Option<NpiBurden>,
+}
+
+// ---------- economics over time (release 2) ----------
+
+/// Operating costs from a month on. Each step holds until the next; a field left out keeps the value in
+/// force before it. Values are in money of the step's own month: escalation runs from the later of the
+/// step's month and the escalation start.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CostStep {
+    pub from: String,
+    pub loe_fixed: Option<f64>,
+    pub loe_var_boe: Option<f64>,
+    pub loe_oil_bbl: Option<f64>,
+    pub loe_gas_mcf: Option<f64>,
+    pub overhead_per_month: Option<f64>,
+    pub water_per_bbl: Option<f64>,
+}
+/// Market terms that change from a month on; fields left out keep earlier values.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MarketPatch {
+    pub oil_diff: Option<f64>,
+    pub gas_diff: Option<f64>,
+    pub btu_factor: Option<f64>,
+    pub ngl_pct_wti: Option<f64>,
+    pub ngl_yield_bbl_per_mmcf: Option<f64>,
+    pub gathering_per_mcf: Option<f64>,
+    pub transport_per_bbl: Option<f64>,
+    pub sev_tax_oil_pct: Option<f64>,
+    pub sev_tax_gas_pct: Option<f64>,
+    pub sev_tax_ngl_pct: Option<f64>,
+    pub ad_val_pct: Option<f64>,
+    pub water_disposal_per_bbl: Option<f64>,
+    pub shrink_pct: Option<f64>,
+    pub processing_per_mcf: Option<f64>,
+    pub pop_pct: Option<f64>,
+    pub ngl_tf_per_bbl: Option<f64>,
+}
+impl MarketPatch {
+    pub fn apply(&self, m: &mut Market) {
+        macro_rules! set {
+            ($($f:ident),*) => { $( if let Some(v) = self.$f { m.$f = v; } )* };
+        }
+        macro_rules! set_opt {
+            ($($f:ident),*) => { $( if self.$f.is_some() { m.$f = self.$f; } )* };
+        }
+        set!(
+            oil_diff,
+            gas_diff,
+            btu_factor,
+            ngl_pct_wti,
+            ngl_yield_bbl_per_mmcf,
+            gathering_per_mcf,
+            transport_per_bbl,
+            sev_tax_oil_pct,
+            sev_tax_gas_pct,
+            ad_val_pct
+        );
+        set_opt!(
+            sev_tax_ngl_pct,
+            water_disposal_per_bbl,
+            shrink_pct,
+            processing_per_mcf,
+            pop_pct,
+            ngl_tf_per_bbl
+        );
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarketStep {
+    pub from: String,
+    pub market: MarketPatch,
+}
+/// A fixed realized price for a period, in place of deck less differential.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PriceStep {
+    pub from: String,
+    /// Last month the price holds, inclusive; `None` holds to the end.
+    pub to: Option<String>,
+    pub oil: Option<f64>,
+    pub gas: Option<f64>,
+    pub ngl: Option<f64>,
+}
+/// A net profits interest: the holder takes `pct` of profit once earlier losses (and capital, when
+/// `recover_capex`) are made good. Paid as a burden in `taxes`, shown in `npi`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NpiBurden {
+    pub pct: f64,
+    pub recover_capex: bool,
+    pub from: Option<String>,
+}
+impl Default for NpiBurden {
+    fn default() -> Self {
+        NpiBurden {
+            pct: 0.0,
+            recover_capex: true,
+            from: None,
+        }
+    }
+}
+const COST_FIELDS: usize = 6;
+/// The operating costs in force at month index `mi`, each with the month index its escalation runs from.
+/// Order: fixed, per BOE, per bbl oil, per mcf gas, overhead, water per bbl.
+fn costs_at(
+    base: [f64; COST_FIELDS],
+    steps: &[(i32, &CostStep)],
+    mi: i32,
+    esc_from: i32,
+) -> ([f64; COST_FIELDS], [i32; COST_FIELDS]) {
+    let mut v = base;
+    let mut since = [esc_from; COST_FIELDS];
+    for (from, st) in steps {
+        if *from > mi {
+            break;
+        }
+        let vals = [
+            st.loe_fixed,
+            st.loe_var_boe,
+            st.loe_oil_bbl,
+            st.loe_gas_mcf,
+            st.overhead_per_month,
+            st.water_per_bbl,
+        ];
+        for (k, x) in vals.iter().enumerate() {
+            if let Some(x) = x {
+                v[k] = *x;
+                since[k] = (*from).max(esc_from);
+            }
+        }
+    }
+    (v, since)
+}
+fn sorted_by_from<T>(xs: &[T], from: impl Fn(&T) -> &str) -> Vec<(i32, &T)> {
+    let mut out: Vec<(i32, &T)> = xs
+        .iter()
+        .filter(|x| !from(x).is_empty())
+        .map(|x| (to_index(ym(from(x))), x))
+        .collect();
+    out.sort_by_key(|(k, _)| *k);
+    out
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EconRow {
@@ -2395,6 +2565,8 @@ pub struct EconRow {
     pub payout: bool,
     /// The Crown royalty in this month, US dollars, included in `taxes`.
     pub crown: f64,
+    /// The net profits interest paid this month, US dollars, included in `taxes`.
+    pub npi: f64,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gross {
@@ -2608,6 +2780,7 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
     let lim_consecutive = over.consecutive_months.unwrap_or(3);
     let lim_min_rate = over.min_rate_boe_per_day.unwrap_or(0.0);
     let lim_max_life = over.max_life_months.unwrap_or(FORECAST_HORIZON_MONTHS);
+    let lim_min_life = over.min_life_months.unwrap_or(0);
     let n = c
         .months
         .unwrap_or(FORECAST_HORIZON_MONTHS)
@@ -2644,7 +2817,26 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
         .get(AdjustKey::CostEscPct)
         .or(c.cost_esc_pct)
         .unwrap_or(0.0);
-    let esc_at = |i: i32| (1.0 + esc).powf(f64::from(i) / 12.0);
+    let cap_esc = adj
+        .get(AdjustKey::CostEscPct)
+        .or(c.capex_esc_pct)
+        .or(c.cost_esc_pct)
+        .unwrap_or(0.0);
+    // Escalation runs from the first forecast month unless the case names its own start.
+    let esc_from = c.esc_start.as_deref().map_or(start, |m| to_index(ym(m)));
+    let esc_since =
+        |from: i32, mi: i32, rate: f64| (1.0 + rate).powf(f64::from((mi - from).max(0)) / 12.0);
+    let cost_steps = sorted_by_from(&c.cost_steps, |x| &x.from);
+    let market_steps = sorted_by_from(&c.market_steps, |x| &x.from);
+    let price_steps = sorted_by_from(&c.price_steps, |x| &x.from);
+    let npi = c.npi.as_ref().filter(|k| k.pct > 0.0);
+    let npi_from = npi
+        .and_then(|k| k.from.as_deref())
+        .filter(|m| !m.is_empty())
+        .map(|m| to_index(ym(m)));
+    let mut npi_acct = 0.0;
+    let mut hurdle_flows: Vec<f64> = Vec::new();
+    let mut hurdle_boe = 0.0;
     let cap_mult = adj.or(AdjustKey::CapexMult, 1.0);
     let loe_mult = adj.or(AdjustKey::LoeMult, 1.0);
     let vol_mult = adj.or(AdjustKey::VolumeMult, 1.0);
@@ -2730,10 +2922,6 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
     let water_s = c.forecast.water.as_ref().map(&mut with_decline);
     let no_ratios = Ratios::default();
     let ratios = c.forecast.ratios.as_ref().unwrap_or(&no_ratios);
-    let water_price = c
-        .water_disposal_per_bbl
-        .or(c.market.water_disposal_per_bbl)
-        .unwrap_or(0.0);
 
     let lease_end: Option<String> = own
         .steps
@@ -2805,16 +2993,50 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
                 step_idx = s;
             }
         }
+        let mut mk = c.market;
+        for (from, st) in &market_steps {
+            if *from > mi {
+                break;
+            }
+            st.market.apply(&mut mk);
+        }
         let step = &own.steps[step_idx];
         let wi = step.wi;
         let nri = nri_of(step, own);
+        let nri_o = step.nri_oil.unwrap_or(nri);
+        let nri_g = step.nri_gas.unwrap_or(nri);
+        let nri_n = step.nri_ngl.unwrap_or(nri);
+        let one_nri = nri_o == nri && nri_g == nri && nri_n == nri;
         let cap_wi = step.capex_wi.unwrap_or(wi);
         let is_wi = wi > 0.0;
-        let e = esc_at(i);
+        let e = esc_since(esc_from, mi, esc);
+        let e_cap = esc_since(esc_from, mi, cap_esc);
+        let (cs, cs_since) = costs_at(
+            [
+                c.loe_fixed,
+                c.loe_var_boe,
+                c.loe_oil_bbl.unwrap_or(0.0),
+                c.loe_gas_mcf.unwrap_or(0.0),
+                c.overhead_per_month,
+                c.water_disposal_per_bbl
+                    .or(mk.water_disposal_per_bbl)
+                    .unwrap_or(0.0),
+            ],
+            &cost_steps,
+            mi,
+            esc_from,
+        );
+        let e_of = |k: usize| {
+            if cs_since[k] == esc_from {
+                e
+            } else {
+                esc_since(cs_since[k], mi, esc)
+            }
+        };
         // Ruling 58, defect 22: a cost-free interest never bears capital.
         let capex = capex_by.get(&mi).map_or(0.0, |list| {
             list.iter()
-                .map(|(usd, escalate)| usd * if *escalate { e } else { 1.0 })
+                .map(|(usd, escalate)| usd * if *escalate { e_cap } else { 1.0 })
                 .sum::<f64>()
         }) * if is_wi { cap_wi } else { 0.0 };
 
@@ -2876,37 +3098,63 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             add_aro += a.aro_delta_usd;
         }
         let yield_t = trend_at(ratios.ngl_yield.as_ref(), tf);
-        let mut ngl =
-            (gas / 1000.0) * yield_t.unwrap_or(c.market.ngl_yield_bbl_per_mmcf) * ngl_mult;
+        let mut ngl = (gas / 1000.0) * yield_t.unwrap_or(mk.ngl_yield_bbl_per_mmcf) * ngl_mult;
         // Shrink: NGL comes from the wellhead gas; the sales gas left after fuel, flare and processing is
         // what is paid for and booked.
-        let shrink = c.market.shrink_pct.unwrap_or(0.0).clamp(0.0, 0.99);
+        let shrink = mk.shrink_pct.unwrap_or(0.0).clamp(0.0, 0.99);
         gas *= 1.0 - shrink;
-        let pop = c.market.pop_pct.unwrap_or(1.0).clamp(0.0, 1.0);
-        let processing = c.market.processing_per_mcf.unwrap_or(0.0) / (1.0 - shrink);
+        let pop = mk.pop_pct.unwrap_or(1.0).clamp(0.0, 1.0);
+        let processing = mk.processing_per_mcf.unwrap_or(0.0) / (1.0 - shrink);
 
-        let oil_price = ((p_wti + oil_add) * oil_price_mult + c.market.oil_diff
-            - c.market.transport_per_bbl)
-            .max(0.0);
-        let gas_price =
-            (((p_hh + gas_add) * gas_price_mult + c.market.gas_diff) * c.market.btu_factor * pop
-                - c.market.gathering_per_mcf
+        let mut oil_price =
+            ((p_wti + oil_add) * oil_price_mult + mk.oil_diff - mk.transport_per_bbl).max(0.0);
+        let mut gas_price =
+            (((p_hh + gas_add) * gas_price_mult + mk.gas_diff) * mk.btu_factor * pop
+                - mk.gathering_per_mcf
                 - processing)
                 .max(0.0);
-        let ngl_price = ((p_wti + oil_add) * oil_price_mult * c.market.ngl_pct_wti * pop
-            - c.market.ngl_tf_per_bbl.unwrap_or(0.0))
+        let mut ngl_price = ((p_wti + oil_add) * oil_price_mult * mk.ngl_pct_wti * pop
+            - mk.ngl_tf_per_bbl.unwrap_or(0.0))
         .max(0.0);
-        let mut gross_rev = (oil * oil_price + gas * gas_price + ngl * ngl_price) * nri;
-        let sev = severance_for(choice, &c.market, &m, table);
+        for (from, st) in &price_steps {
+            if *from > mi {
+                break;
+            }
+            if let Some(to) = st.to.as_deref()
+                && !to.is_empty()
+                && mi > to_index(ym(to))
+            {
+                continue;
+            }
+            if let Some(x) = st.oil {
+                oil_price = x.max(0.0);
+            }
+            if let Some(x) = st.gas {
+                gas_price = x.max(0.0);
+            }
+            if let Some(x) = st.ngl {
+                ngl_price = x.max(0.0);
+            }
+        }
+        let mut gross_rev = if one_nri {
+            (oil * oil_price + gas * gas_price + ngl * ngl_price) * nri
+        } else {
+            oil * oil_price * nri_o + gas * gas_price * nri_g + ngl * ngl_price * nri_n
+        };
+        let sev = severance_for(choice, &mk, &m, table);
         if sev.ngl_note.is_some() && ngl > 0.0 {
             ngl_note = sev.ngl_note;
         }
-        let adv = c.ad_val_pct.unwrap_or(c.market.ad_val_pct);
+        let adv = c.ad_val_pct.unwrap_or(mk.ad_val_pct);
         // Ruling 60, defect 23: NGL at its own severance rate.
-        let mut taxes =
+        let mut taxes = if one_nri {
             (oil * oil_price * sev.oil + gas * gas_price * sev.gas + ngl * ngl_price * sev.ngl)
                 * nri
-                + gross_rev * adv;
+        } else {
+            oil * oil_price * sev.oil * nri_o
+                + gas * gas_price * sev.gas * nri_g
+                + ngl * ngl_price * sev.ngl * nri_n
+        } + gross_rev * adv;
         // Canada: the Crown takes its royalty on the working interest's Crown share, at this month's rates.
         let mut crown_usd = 0.0;
         let mut crown_vol = (0.0, 0.0, 0.0);
@@ -2918,8 +3166,8 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
                 oil_price,
                 gas_price,
                 ngl_price,
-                btu: if c.market.btu_factor != 0.0 {
-                    c.market.btu_factor
+                btu: if mk.btu_factor != 0.0 {
+                    mk.btu_factor
                 } else {
                     1.0
                 },
@@ -2941,18 +3189,27 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
         }
         let boe8 = oil + gas / knobs.boe_gas + ngl;
         let producing = !dead && t >= 0;
-        let mut loe = if producing && is_wi {
-            (c.loe_fixed + c.loe_var_boe * boe8 + add_loe) * loe_mult * e * wi
-        } else {
+        let unit_loe = cs[2] * oil + cs[3] * gas;
+        let mut loe = if !(producing && is_wi) {
             0.0
+        } else if cost_steps.is_empty() {
+            (cs[0] + cs[1] * boe8 + unit_loe + add_loe) * loe_mult * e * wi
+        } else {
+            (cs[0] * e_of(0)
+                + cs[1] * boe8 * e_of(1)
+                + cs[2] * oil * e_of(2)
+                + cs[3] * gas * e_of(3)
+                + add_loe * e)
+                * loe_mult
+                * wi
         };
         let mut w_cost = if producing && is_wi {
-            water * water_price * loe_mult * e * wi
+            water * cs[5] * loe_mult * e_of(5) * wi
         } else {
             0.0
         };
         let mut overhead = if producing && is_wi {
-            c.overhead_per_month * oh_mult * e * wi
+            cs[4] * oh_mult * e_of(4) * wi
         } else {
             0.0
         };
@@ -2960,7 +3217,7 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
         let mut salvage = 0.0;
         let mut op_cf = gross_rev - taxes - loe - w_cost - overhead;
 
-        if producing && i > 0 && lim_mode != LimitMode::None {
+        if producing && i > 0 && i >= lim_min_life && lim_mode != LimitMode::None {
             let boed = boe8 / days;
             let cash_dead = is_wi
                 && matches!(lim_mode, LimitMode::Cashflow | LimitMode::Both)
@@ -3012,25 +3269,56 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             aro = (c.aro_usd + add_aro) * aro_mult * e * wi;
             salvage = c.salvage_usd * e * wi;
         }
+        // Net profits interest: the holder's share of profit once earlier losses (and capital) are made good.
+        let mut npi_paid = 0.0;
+        if let Some(k) = npi
+            && is_wi
+            && npi_from.is_none_or(|f| mi >= f)
+        {
+            npi_acct += op_cf - if k.recover_capex { capex } else { 0.0 };
+            if npi_acct > 0.0 {
+                npi_paid = npi_acct * k.pct;
+                npi_acct = 0.0;
+                taxes += npi_paid;
+                op_cf -= npi_paid;
+            }
+        }
         let net_cf = op_cf - capex - aro + salvage;
         cum += net_cf;
         spent += capex;
 
+        hurdle_boe += oil + gas / knobs.boe_gas + ngl;
         let next_idx = own
             .steps
             .iter()
             .enumerate()
-            .position(|(k, s)| k > step_idx && s.trigger == Trigger::Payout);
+            .position(|(k, s)| k > step_idx && s.trigger.is_hurdle());
         if let Some(next_idx) = next_idx.filter(|x| *x > 0) {
             payout_cum += op_cf;
             payout_capex += capex;
+            hurdle_flows.push(op_cf - capex);
             let nxt = &own.steps[next_idx];
-            let reached = match nxt.payout_usd {
-                Some(usd) => payout_cum >= usd,
-                None => {
+            let reached = match nxt.trigger {
+                Trigger::Volume => hurdle_boe >= nxt.cum_boe.unwrap_or(f64::INFINITY),
+                Trigger::Irr => {
+                    // Earned the hurdle rate: the flows so far, discounted at it, are worth at least nothing.
+                    let rm = (1.0 + nxt.irr_hurdle.unwrap_or(0.0)).powf(1.0 / 12.0) - 1.0;
                     payout_capex > 0.0
-                        && payout_cum >= payout_capex * nxt.payout_multiple.unwrap_or(1.0)
+                        && payout_cum >= payout_capex
+                        && hurdle_flows
+                            .iter()
+                            .enumerate()
+                            .map(|(k, x)| x / (1.0 + rm).powf(k as f64 + 0.5))
+                            .sum::<f64>()
+                            >= 0.0
                 }
+                _ => match nxt.payout_usd {
+                    Some(usd) => payout_cum >= usd,
+                    None => {
+                        payout_capex > 0.0
+                            && payout_cum >= payout_capex * nxt.payout_multiple.unwrap_or(1.0)
+                    }
+                },
             };
             if reached {
                 step_idx = next_idx;
@@ -3044,9 +3332,9 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             gas,
             ngl,
             water,
-            net_oil: (oil * nri - crown_vol.0).max(0.0),
-            net_gas: (gas * nri - crown_vol.1).max(0.0),
-            net_ngl: (ngl * nri - crown_vol.2).max(0.0),
+            net_oil: (oil * nri_o - crown_vol.0).max(0.0),
+            net_gas: (gas * nri_g - crown_vol.1).max(0.0),
+            net_ngl: (ngl * nri_n - crown_vol.2).max(0.0),
             wi,
             nri,
             wti: p_wti,
@@ -3075,6 +3363,7 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             cum_at_cf: 0.0,
             payout: false,
             crown: crown_usd,
+            npi: npi_paid,
         });
         let _ = spent;
         if dead && capex_last.is_none_or(|k| k <= mi) {
@@ -3415,6 +3704,7 @@ pub fn run_group(members: &[CaseEconInput], group: &GroupSpec) -> EResult<GroupE
                 income_tax: 0.0,
                 at_cf: -aro + salvage,
                 crown: 0.0,
+                npi: 0.0,
                 ..last
             });
             hit = true;
