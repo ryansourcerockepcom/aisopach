@@ -200,3 +200,38 @@ export function axisRange(values: number[], log: boolean): [number, number] {
   const t = axisTicks(0, max || 1, false);
   return [0, Math.max(t[t.length - 1] ?? 1, max || 1)];
 }
+
+// ---- the four-graph well view ----
+// A well opens on four graphs at once, the way desktop evaluation tools lay out their workspace: rate against
+// cumulative volume, rate against time on semi-log, log-log rate against months, and rate against time on a
+// Cartesian scale. Each pane keeps its own template; the choice and the layout are kept in this browser.
+
+export type Layout = "four" | "one";
+const KEY_PANES = "aisopach-forecast/graph-panes";
+const KEY_LAYOUT = "aisopach-forecast/graph-layout";
+/** "cum" in the first pane means cumulative of the well's main stream (gas for a gas well, oil otherwise). */
+export const DEFAULT_PANES = ["cum", "rate-time-semilog", "rate-months-loglog", "rate-time-cartesian"];
+
+let panes: string[] = (() => {
+  const v = read<unknown>(KEY_PANES, null);
+  return Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === "string") ? (v as string[]) : DEFAULT_PANES;
+})();
+let layout: Layout = read<Layout>(KEY_LAYOUT, "four") === "one" ? "one" : "four";
+
+export const paneIds = () => panes;
+export const currentLayout = () => layout;
+export function setPane(i: number, id: string) {
+  panes = panes.map((x, j) => (j === i ? id : x));
+  write(KEY_PANES, panes);
+  emit();
+}
+export function setLayout(next: Layout) {
+  layout = next;
+  write(KEY_LAYOUT, layout);
+  emit();
+}
+/** The setup a pane draws: its template, or a built-in when the template was deleted. */
+export function paneSetup(id: string, gasWell: boolean): GraphSetup {
+  const want = id === "cum" ? (gasWell ? "rate-cumgas-semilog" : "rate-cumoil-semilog") : id;
+  return all.find((t) => t.id === want) ?? (BUILT_IN.find((t) => t.id === DEFAULT_PANES[1]) as GraphSetup);
+}

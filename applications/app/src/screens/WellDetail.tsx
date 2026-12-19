@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { dropSection, patchForVersion, SECTION_LABEL, SECTIONS, versionFor, viewWell } from "../qualifiers.ts";
 import { fitDuong, fitSedm, logLogSlope, type ModelFit, parseRates, ratePoints, segmentFromFit } from "../forecasttools.ts";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
-import { type CurveEdit, DeclineChart } from "../charts.tsx";
-import { GraphSaver } from "../graphexport.tsx";
+import type { CurveEdit } from "../charts.tsx";
+import { LayoutSwitch, WellGraphs } from "./WellGraphs.tsx";
 import { fromStart } from "../curveedit.ts";
 import {
   addMonths,
@@ -167,6 +167,9 @@ export function WellDetail({
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
   const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run);
+  const edit = curveEdit(c, run, set, chain.length > 1);
+  // A gas well's first graph runs along cumulative gas; an oil well's along cumulative oil.
+  const gasWell = econ ? econ.eur.gas / 6 > econ.eur.oil : (c.forecast?.gas ?? null) != null && !(c.forecast?.oil ?? null);
   // [ and ] step through the wells, Esc goes back to the list (not while typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -181,53 +184,75 @@ export function WellDetail({
   }, [position, back]);
   return (
     <>
-      <nav className="wellnav" aria-label="Wells">
-        <button type="button" className="link" onClick={back} title="Back to the list (Esc)">
-          ← {backLabel ?? "All wells"}
-        </button>
-        {position && position.of > 1 && (
-          <div className="stepper">
-            <button type="button" onClick={position.prev} title={`${position.prevName} ( [ )`}>
-              ‹ Previous
-            </button>
-            <span className="muted small">
-              {position.at} of {position.of}
-            </span>
-            <button type="button" onClick={position.next} title={`${position.nextName} ( ] )`}>
-              Next ›
-            </button>
-          </div>
-        )}
-      </nav>
-      <section className="head">
-        <div>
+      <section className="wellribbon" aria-label="This well">
+        <div className="ribbonrow">
+          <button type="button" className="link" onClick={back} title="Back to the list (Esc)">
+            ← {backLabel ?? "All wells"}
+          </button>
           <h1>{c.name}</h1>
-          <p className="muted">
+          <p className="meta">
             {[c.api, c.lease, c.operator, c.county && `${c.county} ${c.state ?? ""}`, c.basin, c.formation, c.typeCurveName && `Type curve: ${c.typeCurveName}`, c.source]
               .filter(Boolean)
               .join(" · ")}
           </p>
+          <span className="grow" />
+          {position && position.of > 1 && (
+            <div className="stepper">
+              <button type="button" onClick={position.prev} title={`${position.prevName} ( [ )`}>
+                ‹ Previous
+              </button>
+              <span className="small">
+                {position.at} of {position.of}
+              </span>
+              <button type="button" onClick={position.next} title={`${position.nextName} ( ] )`}>
+                Next ›
+              </button>
+            </div>
+          )}
         </div>
-        {econ && (
-          <div className="kpis compact four">
-            <div className="kpi">
-              <span className="label">Net {boeUnit(getDisplay())}</span>
-              <span className="num">{boe(econ.net.boe)}</span>
-            </div>
-            <div className="kpi">
-              <span className="label">PV10</span>
-              <span className="num">{usd(econ.pv["10"] ?? 0)}</span>
-            </div>
-            <div className="kpi">
-              <span className="label">Return (IRR)</span>
-              <span className="num">{econ.irr == null || econ.irr >= IRR_CEILING ? "n/a" : pct(econ.irr)}</span>
-            </div>
-            <div className="kpi">
-              <span className="label">EUR oil</span>
-              <span className="num">{oil(econ.eur.oil)}</span>
-            </div>
-          </div>
-        )}
+        <div className="ribbongroups">
+          <RibbonGroup caption="Forecast">
+            {(["oil", "gas", "water"] as const).map((k) => {
+              const p = edit.params[k];
+              const fc = c.forecast?.[k];
+              return (
+                <div key={k} className={`rstream ${k}`}>
+                  <b>{k === "oil" ? "Oil" : k === "gas" ? "Gas" : "Water"}</b>
+                  {p ? (
+                    <span>
+                      qi {(p.qi * (k === "gas" ? volumeScale("gas", getDisplay()) : volumeScale("oil", getDisplay()))).toFixed(1)} · Di {(p.di * 100).toFixed(1)}% · b {p.b.toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="dim">{fc === "segments" ? "segments" : fc === "ratio" ? "ratio" : "no decline"}</span>
+                  )}
+                </div>
+              );
+            })}
+          </RibbonGroup>
+          {econ && (
+            <RibbonGroup caption="Value">
+              <div className="rkpi">
+                <span>Net {boeUnit(getDisplay())}</span>
+                <b>{boe(econ.net.boe)}</b>
+              </div>
+              <div className="rkpi">
+                <span>PV10</span>
+                <b>{usd(econ.pv["10"] ?? 0)}</b>
+              </div>
+              <div className="rkpi">
+                <span>Return (IRR)</span>
+                <b>{econ.irr == null || econ.irr >= IRR_CEILING ? "n/a" : pct(econ.irr)}</b>
+              </div>
+              <div className="rkpi">
+                <span>EUR oil</span>
+                <b>{oil(econ.eur.oil)}</b>
+              </div>
+            </RibbonGroup>
+          )}
+          <RibbonGroup caption="Graphs">
+            <LayoutSwitch />
+          </RibbonGroup>
+        </div>
       </section>
 
       {run?.error && <p className="warn panel">{run.error}</p>}
@@ -236,9 +261,7 @@ export function WellDetail({
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
-        <GraphSaver name={`${c.name} graph`}>
-          <DeclineChart history={history} forecast={forecast} edit={curveEdit(c, run, set, chain.length > 1)} />
-        </GraphSaver>
+        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} />
         {run?.forecast?.notes.length ? (
           <ul className="notes">
             {run.forecast.notes.map((n) => (
@@ -283,6 +306,16 @@ export function WellDetail({
       {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
       {tab === "history" && <HistoryTab c={c} set={set} />}
     </>
+  );
+}
+
+/** A labelled group of the well's ribbon, the caption underneath like a desktop ribbon. */
+function RibbonGroup({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="rgroup">
+      <div className="rbody">{children}</div>
+      <div className="rcap">{caption}</div>
+    </div>
   );
 }
 
