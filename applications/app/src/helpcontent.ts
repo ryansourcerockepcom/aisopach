@@ -1,0 +1,283 @@
+// In-app help: for each screen, what it is for and how to do the job on it, plus common questions. The Help panel
+// (screens/HelpPanel.tsx) opens on the screen in hand; its search runs over every guide, every question and every
+// word in the glossary.
+
+export interface Guide {
+  /** The screen's key (App.tsx's Tab), or "projects-home" for the list of all projects. */
+  key: string;
+  title: string;
+  /** One sentence: what this screen is for. */
+  what: string;
+  /** How to do the main job here, in order. */
+  steps: string[];
+  tips?: string[];
+}
+
+export interface Faq {
+  q: string;
+  a: string;
+}
+
+export const GUIDES: Guide[] = [
+  {
+    key: "projects-home",
+    title: "All projects",
+    what: "Every project you keep in this browser. Each project is its own book: fields, leases, wells, prices and reports.",
+    steps: [
+      "Click a project's card to open it. It opens on its fields, leases and wells.",
+      "Start a new project with New project. It starts with the open project's settings, which you can change.",
+      "Come back here any time with All projects at the top, or the AIsopach logo.",
+    ],
+    tips: ["Projects are saved in this browser. Download a backup from Reports before clearing your browser."],
+  },
+  {
+    key: "dashboard",
+    title: "Home",
+    what: "What the book is worth, by reserves category, and the next step of the job you are doing.",
+    steps: [
+      "Pick the job you are working on under What are you working on? (year-end, bank, a deal, new wells).",
+      "Follow the next step it shows: the button goes straight to the right screen.",
+      "Click a well in Top cases to open its forecast.",
+    ],
+    tips: ["No data yet? Load the demo book to look around, or go to Add data."],
+  },
+  {
+    key: "import",
+    title: "Add data",
+    what: "Bring in production, well headers, reports or exports from other software.",
+    steps: [
+      "Drag every file onto the drop area at once: Excel, CSV, PDF, Word, PHDWin or ARIES exports.",
+      "Check how each file was read. If the columns were not recognised, match them by hand (or ask the AI to propose a match, when it is on).",
+      "Add what was read to the book. Every change is recorded in History.",
+    ],
+    tips: ["Files up to 50 MB. Split or zip a larger one."],
+  },
+  {
+    key: "cases",
+    title: "Wells",
+    what: "Every well in the project, with its forecast, costs and interest.",
+    steps: [
+      "Click a well to open it: its production graph, decline fit, costs, interest and category.",
+      "Change the graph between semi-log, log-log and Cartesian with the graph template picker.",
+      "Tick several wells to edit the same fields on all of them at once.",
+      "Use the well list beside the open well, or the previous and next buttons, to move through them.",
+    ],
+    tips: ["Add a well by hand from Find anything (Ctrl+K): type \"add a well\"."],
+  },
+  {
+    key: "projects",
+    title: "Fields, leases and wells",
+    what: "This project's fields, the leases in them, and the wells on each lease.",
+    steps: [
+      "Add a field, then add leases to it.",
+      "Put wells in a field or on a lease. Typing a field or lease name on a well links it, or creates it.",
+      "Click a field or lease to see its wells and totals.",
+    ],
+    tips: ["A lease's field wins over a field typed on one of its wells."],
+  },
+  {
+    key: "checks",
+    title: "Checks",
+    what: "What to fix in the data before the numbers go out.",
+    steps: [
+      "Work down the list: errors first, then warnings.",
+      "Each item says what is wrong and opens the well or setting to fix it.",
+      "The count in the menu goes to zero when nothing is left to fix.",
+    ],
+  },
+  {
+    key: "decks",
+    title: "Prices and differentials",
+    what: "The price decks the book runs on, the NYMEX strip, and differentials and gas terms by area.",
+    steps: [
+      "Choose which deck the book runs on, or add a deck.",
+      "Paste prices or a futures strip straight from a spreadsheet.",
+      "Set differentials, shrink, processing and NGL terms for each basin or area.",
+      "Compare the book's value on every deck side by side.",
+    ],
+    tips: ["The NYMEX pull uses the free EIA service and needs your own EIA key, kept in this browser."],
+  },
+  {
+    key: "typecurves",
+    title: "New wells (type curves)",
+    what: "Build a type curve from wells you already have and apply it to locations not yet drilled.",
+    steps: [
+      "Pick the analog wells: by area, formation or by hand.",
+      "Review the curve. Normalise to lateral length if the wells differ.",
+      "Check the spread of outcomes on the probit plot.",
+      "Save the type curve and apply it, risked, to the wells not yet drilled.",
+    ],
+  },
+  {
+    key: "groups",
+    title: "Where the value is",
+    what: "Totals by county, operator, lease or any field, down to the well.",
+    steps: ["Choose what to group by.", "Click a group to open it, and a well to open the well."],
+  },
+  {
+    key: "scenarios",
+    title: "What if",
+    what: "The book under different prices, costs and timing, side by side.",
+    steps: [
+      "Pick the reserves class to run (1P, 2P, 3P or a resource class).",
+      "Add a scenario and change prices, costs or timing.",
+      "Compare value and volumes against the base case.",
+    ],
+  },
+  {
+    key: "risk",
+    title: "Risk",
+    what: "What moves the value most (tornado), and the range of outcomes (Monte Carlo).",
+    steps: [
+      "Read the tornado: the longest bar is the input that matters most.",
+      "Set ranges for prices, volumes and costs, then run Monte Carlo.",
+      "Read P90, P50 and P10 off the result.",
+    ],
+  },
+  {
+    key: "reports",
+    title: "Reports",
+    what: "Print, export to Excel, ARIES or PHDWin, or build your own report.",
+    steps: [
+      "Pick a ready-made report to print or download.",
+      "Export to other software, or download a full backup of the book.",
+      "Build your own report: choose the columns, grouping and totals, then save it.",
+    ],
+  },
+  {
+    key: "deal",
+    title: "Value a deal",
+    what: "What to pay for wells, minerals or royalties.",
+    steps: [
+      "Choose the package of wells or interests.",
+      "Set the target return to see the price to bid.",
+      "Read the data room summary and the cash flow or owner statement forecast.",
+    ],
+  },
+  {
+    key: "bank",
+    title: "Banks and bookings",
+    what: "Borrowing base, saved bookings, what changed since last year (rollforward), and the lookback.",
+    steps: [
+      "Set the bank's terms: price deck, discount rate, risking by category and advance rate.",
+      "Read the borrowing base.",
+      "Save and lock a booking at year-end, so next year's rollforward and lookback compare against it.",
+    ],
+  },
+  {
+    key: "canada",
+    title: "Canada (NI 51-101)",
+    what: "Crown royalties for Alberta, B.C. and Saskatchewan, Canadian tax and the Form 51-101F1 tables.",
+    steps: [
+      "Switch the reporting standard to NI 51-101 at the top.",
+      "Check prices, escalation, exchange rate and tax pools.",
+      "Review the Crown royalty for each well and download the F1 tables.",
+    ],
+  },
+  {
+    key: "history",
+    title: "History",
+    what: "Every change to the book: who, what, from and to, and when.",
+    steps: ["Set your name so changes are recorded under it.", "Search the changes, or pick one well, to narrow the list.", "Click a well to open it."],
+  },
+  {
+    key: "glossary",
+    title: "Words explained",
+    what: "Plain meanings of every industry term used in the app.",
+    steps: ["Anywhere in the app, a word with a dotted underline shows its meaning when you point at it."],
+  },
+  {
+    key: "settings",
+    title: "Project settings",
+    what: "This project's standard, jurisdiction, effective date, prices, units and currency.",
+    steps: [
+      "Work through each section and tick it once checked. A change un-ticks the section.",
+      "Personal choices (your name, text size, Classic or Dark look) are under Just for you and apply to every project.",
+    ],
+  },
+  {
+    key: "account",
+    title: "Account",
+    what: "Your licence and AI credits.",
+    steps: ["Buy or renew the licence.", "Top up AI credit for the AI features, when they are on."],
+  },
+];
+
+export const FAQ: Faq[] = [
+  {
+    q: "Where is my work saved?",
+    a: "In this browser, per project. Download a backup from Reports (or Find anything: \"backup\") before clearing the browser or moving to another computer.",
+  },
+  {
+    q: "How do I find a well or a screen fast?",
+    a: "Press Ctrl+K (⌘K on a Mac) or / and type a few letters of a well, a screen or an action.",
+  },
+  {
+    q: "How do I switch between SEC, SPE-PRMS and NI 51-101?",
+    a: "Use the Reporting standard switch at the top. Each project keeps its own.",
+  },
+  {
+    q: "Can I undo a change?",
+    a: "History lists every change with its old and new value. Restore a backup to go back further.",
+  },
+  {
+    q: "The text is too small.",
+    a: "Press A+ at the top right for larger text, or change it under Project settings, Just for you.",
+  },
+  {
+    q: "Can I ask for a feature or report a problem?",
+    a: "Yes: open Help and choose Send a request. We read every one, and you can see where yours stands under My requests.",
+  },
+];
+
+/** The guide for a screen; the Home guide when a screen has none. */
+export function guideFor(key: string): Guide {
+  return GUIDES.find((g) => g.key === key) ?? (GUIDES.find((g) => g.key === "dashboard") as Guide);
+}
+
+export interface HelpHit {
+  kind: "guide" | "faq" | "term";
+  title: string;
+  text: string;
+  /** For a guide: the screen to open. */
+  key?: string;
+}
+
+/** Every word typed must appear in the hit; titles that contain the words come first. */
+export function searchHelp(q: string, glossary: Record<string, string>, max = 20): HelpHit[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const all: HelpHit[] = [
+    ...GUIDES.map((g) => ({
+      kind: "guide" as const,
+      title: g.title,
+      text: [g.what, ...g.steps, ...(g.tips ?? [])].join(" "),
+      key: g.key,
+    })),
+    ...FAQ.map((f) => ({ kind: "faq" as const, title: f.q, text: f.a })),
+    ...Object.entries(glossary).map(([k, v]) => ({ kind: "term" as const, title: k, text: v })),
+  ];
+  const has = (h: HelpHit) => {
+    const hay = `${h.title} ${h.text}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  };
+  const hits = all.filter(has);
+  const inTitle = (h: HelpHit) => words.every((w) => h.title.toLowerCase().includes(w));
+  return [...hits.filter(inTitle), ...hits.filter((h) => !inTitle(h))].slice(0, max);
+}
+
+/** The kinds of request someone can send, with what each is for. */
+export const KINDS: [kind: "idea" | "change" | "problem" | "question", label: string, hint: string][] = [
+  ["idea", "An idea", "Something new the app should do"],
+  ["change", "A change", "Something that's there, done differently"],
+  ["problem", "A problem", "Something that's wrong or broken"],
+  ["question", "A question", "Ask us anything"],
+];
+
+export const STATUS_LABEL: Record<string, string> = {
+  new: "Received",
+  planned: "Planned",
+  "in-progress": "Being built",
+  live: "Live",
+  declined: "Not planned",
+};

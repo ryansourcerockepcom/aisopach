@@ -22,6 +22,8 @@ export interface CreditPack {
 export interface Me {
   userId: string;
   tenantId: string;
+  /** May use /v1/admin/*. */
+  isAdmin?: boolean;
   entitled: boolean;
   reason: { code: string; message: string } | null;
   licence: {
@@ -175,3 +177,45 @@ export async function proposeExtraction(s: Session, key: string) {
   const { jobId } = await call<{ jobId: string }>(s, "POST", "/v1/assist/extract", { key });
   return finished<ExtractProposal>(s, jobId);
 }
+
+// ---------- Requests and ideas from inside the app ----------
+
+export type RequestKind = "idea" | "change" | "problem" | "question";
+export type RequestStatus = "new" | "planned" | "in-progress" | "live" | "declined";
+
+export interface AppRequest {
+  id: string;
+  /** Unix seconds. */
+  at: number;
+  userId: string;
+  tenantId: string;
+  contact?: string | null;
+  kind: RequestKind;
+  title: string;
+  detail: string;
+  screen?: string | null;
+  status: RequestStatus;
+  reply?: string | null;
+  updatedAt: number;
+}
+
+export interface NewRequest {
+  kind: RequestKind;
+  title: string;
+  detail: string;
+  screen?: string;
+  contact?: string;
+}
+
+export const sendRequest = (s: Session, r: NewRequest) => call<AppRequest>(s, "POST", "/v1/requests", r);
+
+export const myRequests = (s: Session) =>
+  call<{ requests: AppRequest[] }>(s, "GET", "/v1/requests/mine").then((r) => r.requests);
+
+/** Admin only. */
+export const allRequests = (s: Session) =>
+  call<{ requests: AppRequest[] }>(s, "GET", "/v1/admin/requests").then((r) => r.requests);
+
+/** Admin only: where a request stands, and the reply its sender sees. */
+export const updateRequest = (s: Session, id: string, status: RequestStatus, reply: string) =>
+  call<AppRequest>(s, "POST", `/v1/admin/requests/${encodeURIComponent(id)}`, { status, reply });

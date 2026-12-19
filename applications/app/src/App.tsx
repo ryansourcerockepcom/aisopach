@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
-import { LIVE, intake, proposeExtraction, proposeMapping } from "./live/api.ts";
+import { LIVE, intake, me, proposeExtraction, proposeMapping } from "./live/api.ts";
 import { Session } from "./live/auth.ts";
 import { Account } from "./screens/Account.tsx";
 import { Cases } from "./screens/Cases.tsx";
@@ -34,6 +34,8 @@ import { syncOrg } from "./org.ts";
 import { loadIndex, openProject, type ProjectIndex, readBook, renameProject, writeBook } from "./projects.ts";
 import { ProjectsScreen } from "./screens/Projects.tsx";
 import { ProjectsHome } from "./screens/ProjectsHome.tsx";
+import { HelpPanel, type HelpView } from "./screens/HelpPanel.tsx";
+import { FeedbackAdmin } from "./screens/FeedbackAdmin.tsx";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -66,7 +68,8 @@ type Tab =
   | "bank"
   | "glossary"
   | "settings"
-  | "account";
+  | "account"
+  | "requests";
 
 /** The sections, grouped by the job someone came to do; each with one line on what it is for. */
 const NAV: { group: string; items: [Tab, string, string][] }[] = [
@@ -111,10 +114,41 @@ const FOOT_NAV: [Tab, string, string][] = [
   ["settings", "Project settings", "This project's standard, jurisdiction, effective date, prices, units and currency"],
   ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
 ];
-const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV].map(([k, l]) => [k, l])) as Record<
-  Tab,
-  string
->;
+/** Shown to admins only. */
+const ADMIN_NAV: [Tab, string, string][] = [["requests", "Requests (admin)", "Ideas, changes, problems and questions users sent from Help"]];
+const LABEL = Object.fromEntries(
+  [...NAV.flatMap((g) => g.items), ...FOOT_NAV, ...ADMIN_NAV].map(([k, l]) => [k, l]),
+) as Record<Tab, string>;
+
+/** Help, from anywhere: the Help button or F1 opens it on the screen in hand. */
+function useHelp() {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<HelpView>("help");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F1") {
+        e.preventDefault();
+        setView("help");
+        setOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const show = (v: HelpView = "help") => {
+    setView(v);
+    setOpen(true);
+  };
+  return { open, view, setView, show, close: useCallback(() => setOpen(false), []) };
+}
+
+function HelpButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="helpbtn" onClick={onClick} title="How to use this screen, and send us a request or idea (F1)">
+      <span aria-hidden="true">?</span> Help
+    </button>
+  );
+}
 
 const LARGE = "aisopach-forecast/large-text";
 const LOOK = "aisopach-forecast/look";
@@ -139,9 +173,19 @@ function Projects({ session, onSignOut }: { session: Session | null; onSignOut: 
   const [home, setHome] = useState(() => !new URLSearchParams(location.search).has("checkout"));
   // Going into a project from the list lands on its fields and wells.
   const [entered, setEntered] = useState(false);
+  const help = useHelp();
   if (home)
     return (
       <div className="shell">
+        <HelpPanel
+          open={help.open}
+          view={help.view}
+          setView={help.setView}
+          onClose={help.close}
+          session={session}
+          screen="projects-home"
+          screenLabel="All projects"
+        />
         <header className="top">
           <div className="brand">
             <img src="/mark.svg" alt="" width={28} height={28} />
@@ -151,6 +195,9 @@ function Projects({ session, onSignOut }: { session: Session | null; onSignOut: 
             <span className="product">Forecast</span>
           </div>
           <span className="where">All projects</span>
+          <div className="topright">
+            <HelpButton onClick={() => help.show()} />
+          </div>
         </header>
         <div className="main">
           <main className="page" id="content" tabIndex={-1}>
@@ -261,6 +308,13 @@ function Workbench({
     if (k !== "cases") setOpen(null);
     window.scrollTo(0, 0);
   };
+  const help = useHelp();
+  // Admins see the requests users send; the server checks again on every call.
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    if (session) void me(session).then((m) => setIsAdmin(!!m.isAdmin)).catch(() => setIsAdmin(false));
+  }, [session]);
+  const footNav = isAdmin ? [...FOOT_NAV, ...ADMIN_NAV] : FOOT_NAV;
   // Find anything: every screen, every well and the common actions, from one box (Ctrl+K, ⌘K or "/").
   const [finding, setFinding] = useState(false);
   useEffect(() => {
@@ -321,6 +375,9 @@ function Workbench({
       run: () => setStandard(m),
     }));
     const actions: PaletteItem[] = [
+      { id: "do:help", group: "Do", label: "Help on this screen", hint: "How to use it (F1)", run: () => help.show("help") },
+      { id: "do:request", group: "Do", label: "Send a request or idea", hint: "Ask for a feature, a change, report a problem or ask a question", run: () => help.show("send") },
+      { id: "do:myrequests", group: "Do", label: "My requests", hint: "Where each request stands, and our reply", run: () => help.show("mine") },
       { id: "do:project", group: "Do", label: "New project", hint: "All projects", run: onHome },
       { id: "go:home", group: "Go to", label: "All projects", hint: "Every project, to open or start one", run: onHome },
       { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields, leases and wells", run: () => go("projects") },
@@ -345,9 +402,10 @@ function Workbench({
       { id: "do:demo", group: "Do", label: "Load the demo book", hint: "Replaces the book; the change is in History", run: loadDemo },
       ...standard,
     ];
-    return [...screens, ...views, ...actions, ...org, ...wells];
+    const admin: PaletteItem[] = isAdmin ? ADMIN_NAV.map(([k, label, hint]) => ({ id: `go:${k}`, group: "Go to", label, hint, run: () => go(k) })) : [];
+    return [...screens, ...views, ...actions, ...admin, ...org, ...wells];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, large, projects]);
+  }, [book, large, projects, isAdmin]);
 
   const navItem = ([k, label, hint]: [Tab, string, string]) => (
     <li key={k}>
@@ -369,6 +427,16 @@ function Workbench({
   return (
     <div className={`shell${large ? " large" : ""}`}>
       <Palette open={finding} onClose={() => setFinding(false)} items={findItems} />
+      <HelpPanel
+        open={help.open}
+        view={help.view}
+        setView={help.setView}
+        onClose={help.close}
+        session={session}
+        screen={tab}
+        screenLabel={LABEL[tab]}
+        onGo={(k) => go(k as Tab)}
+      />
       <a className="skip" href="#content">
         Skip to the page
       </a>
@@ -430,6 +498,7 @@ function Workbench({
               );
             })}
           </fieldset>
+          <HelpButton onClick={() => help.show()} />
           <button
             type="button"
             className="lookbtn"
@@ -460,7 +529,7 @@ function Workbench({
             </div>
           ))}
           <div className="navgroup foot-nav">
-            <ul>{FOOT_NAV.map(navItem)}</ul>
+            <ul>{footNav.map(navItem)}</ul>
           </div>
         </nav>
         <div className="main">
@@ -536,6 +605,7 @@ function Workbench({
           />
         )}
         {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
+        {tab === "requests" && session && isAdmin && <FeedbackAdmin session={session} />}
       </main>
       <footer className="foot">
         <span className="cell">{book.cases.length} wells</span>

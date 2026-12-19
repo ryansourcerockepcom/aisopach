@@ -10,9 +10,14 @@
 //! | `POST /v1/assist/map`         | licensed     | start an AI column-mapping proposal (metered)                 |
 //! | `POST /v1/assist/extract`     | licensed     | start an AI read of a PDF or Word file's production (metered) |
 //! | `GET  /v1/assist/jobs/{id}`   | signed in    | a job's status, its proposal, and what it cost               |
+//! | `POST /v1/requests`           | signed in    | send a request, idea, problem or question from inside the app  |
+//! | `GET  /v1/requests/mine`      | signed in    | the caller's own requests, where each stands, and our reply    |
+//! | `GET  /v1/admin/requests`     | admin        | every request, newest first                                   |
+//! | `POST /v1/admin/requests/{id}`| admin        | set a request's status and reply                              |
 
 pub mod assist;
 pub mod aws;
+pub mod feedback;
 pub mod routes;
 
 use std::future::Future;
@@ -41,6 +46,15 @@ pub struct Config {
     /// The AI features (`assist`); absent until Ryan switches them on with their prices.
     #[serde(default)]
     pub assist: Option<assist::AssistConfig>,
+    /// The Cognito subs (`sub`) of the people who may use /v1/admin/*. The access token carries no email, so an
+    /// admin is named by sub, never by an email claim.
+    #[serde(default)]
+    pub admins: Vec<String>,
+}
+
+/// Is the caller an admin: their `sub` is on `Config.admins`.
+pub fn is_admin(cfg: &Config, caller: &Caller) -> bool {
+    !caller.user_id.is_empty() && cfg.admins.iter().any(|a| a == &caller.user_id)
 }
 
 fn default_application_id() -> String {
@@ -123,6 +137,15 @@ pub trait Store {
         tenant: &str,
         id: &str,
     ) -> impl Future<Output = Result<Option<assist::Job>, String>> + Send;
+    /// Requests from inside the app (`feedback`), all in one partition.
+    fn put_request(&self, r: &feedback::Request)
+    -> impl Future<Output = Result<(), String>> + Send;
+    fn request(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Option<feedback::Request>, String>> + Send;
+    /// Every request, oldest first.
+    fn requests(&self) -> impl Future<Output = Result<Vec<feedback::Request>, String>> + Send;
 }
 
 /// Starts an assist job in `ais-assist` without waiting for it.

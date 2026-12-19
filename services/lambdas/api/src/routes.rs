@@ -5,7 +5,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::assist::{self, Input, Job, Status};
-use crate::{Caller, CheckoutItem, Claude, Config, Jobs, Objects, Payments, Req, Resp, Store};
+use crate::feedback;
+use crate::{
+    Caller, CheckoutItem, Claude, Config, Jobs, Objects, Payments, Req, Resp, Store, is_admin,
+};
 
 fn resp(status: u16, body: Value) -> Resp {
     Resp { status, body }
@@ -38,6 +41,10 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     let Some(caller) = &req.caller else {
         return refused(401, "signed_out", "Sign in first.");
     };
+    // Everything under /v1/admin/ is for admins only, whatever the route.
+    if path.starts_with("/v1/admin/") && !is_admin(cfg, caller) {
+        return refused(403, "not_admin", "Only an administrator can do that.");
+    }
     match (req.method.as_str(), path) {
         ("GET", "/v1/me") => me(cfg, store, caller, req).await,
         ("POST", "/v1/uploads") => match gate(store, caller, req).await {
@@ -58,7 +65,119 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
         ("GET", p) if p.starts_with("/v1/assist/jobs/") => {
             assist_job(store, caller, &p["/v1/assist/jobs/".len()..]).await
         }
+        ("POST", "/v1/requests") => send_request(store, caller, req).await,
+        ("GET", "/v1/requests/mine") => my_requests(store, caller).await,
+        ("GET", "/v1/admin/requests") => all_requests(store).await,
+        ("POST", p) if p.starts_with("/v1/admin/requests/") => {
+            update_request(store, req, &p["/v1/admin/requests/".len()..]).await
+        }
         _ => refused(404, "not_found", "No such route."),
+    }
+}
+
+/// A request, idea, problem or question from inside the app. Any signed-in person may send one, licensed or not:
+/// someone stuck before buying should still be able to ask.
+async fn send_request<S: Store>(store: &S, caller: &Caller, req: &Req) -> Resp {
+    let Ok(n) = serde_json::from_slice::<feedback::New>(&req.body) else {
+        return refused(
+            400,
+            "bad_request",
+            "Send what kind it is (idea, change, problem or question) and a summary.",
+        );
+    };
+    let n = match feedback::check(n) {
+        Ok(n) => n,
+        Err(m) => return refused(400, "bad_request", m),
+    };
+    let all = match store.requests().await {
+        Ok(a) => a,
+        Err(e) => return internal(e),
+    };
+    let today = all
+        .iter()
+        .filter(|r| r.user_id == caller.user_id && r.at > req.now_s - 86_400)
+        .count();
+    if today >= feedback::PER_DAY {
+        return refused(
+            429,
+            "too_many",
+            "That's a lot for one day. Thank you! Send the rest tomorrow.",
+        );
+    }
+    let r = feedback::Request {
+        id: feedback::new_id(req.now_s, &uuid::Uuid::new_v4().simple().to_string()),
+        at: req.now_s,
+        user_id: caller.user_id.clone(),
+        tenant_id: caller.tenant_id.clone(),
+        contact: n.contact.or_else(|| caller.email.clone()),
+        kind: n.kind,
+        title: n.title,
+        detail: n.detail,
+        screen: n.screen,
+        status: feedback::Status::New,
+        reply: None,
+        updated_at: req.now_s,
+    };
+    match store.put_request(&r).await {
+        Ok(()) => resp(201, json!(r)),
+        Err(e) => internal(e),
+    }
+}
+
+async fn my_requests<S: Store>(store: &S, caller: &Caller) -> Resp {
+    match store.requests().await {
+        Ok(all) => {
+            let mut mine: Vec<_> = all
+                .into_iter()
+                .filter(|r| r.user_id == caller.user_id)
+                .collect();
+            mine.reverse();
+            resp(200, json!({ "requests": mine }))
+        }
+        Err(e) => internal(e),
+    }
+}
+
+async fn all_requests<S: Store>(store: &S) -> Resp {
+    match store.requests().await {
+        Ok(mut all) => {
+            all.reverse();
+            resp(200, json!({ "requests": all }))
+        }
+        Err(e) => internal(e),
+    }
+}
+
+async fn update_request<S: Store>(store: &S, req: &Req, id: &str) -> Resp {
+    if !feedback::valid_id(id) {
+        return refused(404, "missing", "No such request.");
+    }
+    let Ok(u) = serde_json::from_slice::<feedback::Update>(&req.body) else {
+        return refused(
+            400,
+            "bad_request",
+            "Send the status, and a reply if you have one.",
+        );
+    };
+    let mut r = match store.request(id).await {
+        Ok(Some(r)) => r,
+        Ok(None) => return refused(404, "missing", "No such request."),
+        Err(e) => return internal(e),
+    };
+    r.status = u.status;
+    r.reply = u
+        .reply
+        .map(|s| {
+            s.trim()
+                .chars()
+                .take(feedback::NOTE_MAX)
+                .collect::<String>()
+        })
+        .filter(|s| !s.is_empty());
+    r.updated_at = req.now_s;
+    match store.put_request(&r).await {
+        Ok(()) => resp(200, json!(r)),
+        Err(e) => internal(e),
     }
 }
 
@@ -87,6 +206,7 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
         json!({
             "userId": caller.user_id,
             "tenantId": caller.tenant_id,
+            "isAdmin": is_admin(cfg, caller),
             "entitled": ent.is_ok(),
             "reason": ent.err().map(|r| json!({ "code": r.code, "message": r.message })),
             "licence": lic,
