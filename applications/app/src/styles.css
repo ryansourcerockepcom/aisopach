@@ -1567,6 +1567,162 @@ button.kpi.on {
   padding: 0 6px;
 }
 
+/* ---------- Map and well coordinates ---------- */
+.mapbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+.mapbar .field.inline {
+  margin: 0;
+}
+.mapbar .grow {
+  flex: 1;
+}
+.wellmap {
+  position: relative;
+  height: min(68vh, 720px);
+  min-height: 360px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--ink-2);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.wellmap:active {
+  cursor: grabbing;
+}
+.wellmap.nobase {
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+.wellmap .tile {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  pointer-events: none;
+}
+.wellmap svg.wells {
+  position: absolute;
+  inset: 0;
+}
+.wellmap .well {
+  cursor: pointer;
+}
+.wellmap .wlabel {
+  font: 600 12px var(--sans);
+  fill: var(--white);
+  paint-order: stroke;
+  stroke: var(--ink-0);
+  stroke-width: 3px;
+}
+.mapzoom {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mapzoom button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  font-size: 18px;
+}
+.mapscale {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  font: 11px var(--sans);
+  color: var(--white);
+  background: color-mix(in srgb, var(--ink-0) 70%, transparent);
+  padding: 3px 6px;
+  border-radius: 3px;
+}
+.mapscale span {
+  display: block;
+  height: 5px;
+  border: 2px solid var(--white);
+  border-top: 0;
+  margin-bottom: 2px;
+}
+.mapcredit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font: 10px var(--sans);
+  color: #222;
+  background: rgba(255, 255, 255, 0.75);
+  padding: 2px 6px;
+}
+.mapcard,
+.mapempty {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 280px;
+  margin: 0;
+  cursor: default;
+}
+.mapempty {
+  left: 50%;
+  right: auto;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  width: 360px;
+}
+.mapcard .close {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  font-size: 18px;
+}
+.maplegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 8px 0 12px;
+  font-size: 13px;
+}
+.maplegend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.plainlist {
+  columns: 3 220px;
+  padding-left: 18px;
+}
+fieldset.radios {
+  border: 0;
+  padding: 0;
+  margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+table.mini {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+table.mini th,
+table.mini td {
+  padding: 3px 10px 3px 0;
+  text-align: left;
+}
+table.mini td.num {
+  font-family: var(--mono);
+}
+
+
 /* ---- Classic look (the default): a light, dense Windows desktop workspace in the manner of the desktop
    reserves packages evaluators know: grey chrome, white panes, square grid tables, a well list beside every
    well, oil green, gas red, water blue. The dark look is kept for those who want it (header button). ---- */
@@ -2793,159 +2949,4 @@ td.projcell form.row {
 }
 .crumbs .badgehit {
   margin-right: 6px;
-}
-
-/* ---------- Map and well coordinates ---------- */
-.mapbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 10px 14px;
-  margin-bottom: 10px;
-}
-.mapbar .field.inline {
-  margin: 0;
-}
-.mapbar .grow {
-  flex: 1;
-}
-.wellmap {
-  position: relative;
-  height: min(68vh, 720px);
-  min-height: 360px;
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--ink-2);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.wellmap:active {
-  cursor: grabbing;
-}
-.wellmap.nobase {
-  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px);
-  background-size: 64px 64px;
-}
-.wellmap .tile {
-  position: absolute;
-  width: 256px;
-  height: 256px;
-  pointer-events: none;
-}
-.wellmap svg.wells {
-  position: absolute;
-  inset: 0;
-}
-.wellmap .well {
-  cursor: pointer;
-}
-.wellmap .wlabel {
-  font: 600 12px var(--sans);
-  fill: var(--white);
-  paint-order: stroke;
-  stroke: var(--ink-0);
-  stroke-width: 3px;
-}
-.mapzoom {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.mapzoom button {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  font-size: 18px;
-}
-.mapscale {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  font: 11px var(--sans);
-  color: var(--white);
-  background: color-mix(in srgb, var(--ink-0) 70%, transparent);
-  padding: 3px 6px;
-  border-radius: 3px;
-}
-.mapscale span {
-  display: block;
-  height: 5px;
-  border: 2px solid var(--white);
-  border-top: 0;
-  margin-bottom: 2px;
-}
-.mapcredit {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  font: 10px var(--sans);
-  color: #222;
-  background: rgba(255, 255, 255, 0.75);
-  padding: 2px 6px;
-}
-.mapcard,
-.mapempty {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 280px;
-  margin: 0;
-  cursor: default;
-}
-.mapempty {
-  left: 50%;
-  right: auto;
-  top: 40%;
-  transform: translate(-50%, -50%);
-  width: 360px;
-}
-.mapcard .close {
-  position: absolute;
-  top: 6px;
-  right: 10px;
-  font-size: 18px;
-}
-.maplegend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 8px 0 12px;
-  font-size: 13px;
-}
-.maplegend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  margin-right: 4px;
-  vertical-align: -1px;
-}
-.plainlist {
-  columns: 3 220px;
-  padding-left: 18px;
-}
-fieldset.radios {
-  border: 0;
-  padding: 0;
-  margin: 0 0 8px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-}
-table.mini {
-  border-collapse: collapse;
-  font-size: 13px;
-}
-table.mini th,
-table.mini td {
-  padding: 3px 10px 3px 0;
-  text-align: left;
-}
-table.mini td.num {
-  font-family: var(--mono);
 }
