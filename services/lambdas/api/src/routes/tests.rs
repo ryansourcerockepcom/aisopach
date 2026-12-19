@@ -24,6 +24,7 @@ struct Mem {
     ledgers: Mutex<HashMap<String, Ledger>>,
     jobs: Mutex<HashMap<String, crate::assist::Job>>,
     started: Mutex<Vec<String>>,
+    site_plans: Mutex<Option<Vec<Plan>>>,
 }
 impl Store for Mem {
     async fn licence(&self, t: &str) -> Result<Option<Licence>, String> {
@@ -57,6 +58,13 @@ impl Store for Mem {
     async fn users(&self, _: &str) -> Result<u32, String> {
         Ok(1)
     }
+    async fn site_plans(&self) -> Result<Option<Vec<Plan>>, String> {
+        Ok(self.site_plans.lock().unwrap().clone())
+    }
+    async fn put_site_plans(&self, p: &[Plan]) -> Result<(), String> {
+        *self.site_plans.lock().unwrap() = Some(p.to_vec());
+        Ok(())
+    }
     async fn put_job(&self, j: &crate::assist::Job) -> Result<(), String> {
         self.jobs
             .lock()
@@ -86,19 +94,63 @@ impl Objects for Bucket {
     }
 }
 
-struct Pay;
+#[derive(Default)]
+struct Pay {
+    made: Mutex<Vec<crate::PromoSpec>>,
+}
+fn promo_from(s: &crate::PromoSpec, n: usize) -> crate::Promo {
+    crate::Promo {
+        id: format!("promo_{n}"),
+        code: s.code.clone(),
+        active: true,
+        months: Some(s.months),
+        times_redeemed: 0,
+        max_redemptions: s.max_redemptions,
+        expires_at: s.expires_at,
+        note: s.note.clone(),
+        created: NOW,
+    }
+}
 impl Payments for Pay {
     async fn checkout(&self, item: &CheckoutItem) -> Result<String, String> {
         Ok(format!(
-            "https://checkout.example/{}?q={}&p={}&r={}",
+            "https://checkout.example/{}?q={}&p={}&r={}&plan={}&sp={}",
             item.product,
             item.quantity,
             item.price_cents,
-            item.recurring.unwrap_or("once")
+            item.recurring.unwrap_or("once"),
+            item.plan_id,
+            item.stripe_product.as_deref().unwrap_or("-"),
         ))
     }
     fn webhook_secret(&self) -> &str {
         "whsec_test"
+    }
+    async fn create_promo(&self, s: &crate::PromoSpec) -> Result<crate::Promo, String> {
+        let mut made = self.made.lock().unwrap();
+        if made.iter().any(|m| m.code == s.code) {
+            return Err("stripe said: An active promotion code with `code` already exists.".into());
+        }
+        made.push(s.clone());
+        Ok(promo_from(s, made.len()))
+    }
+    async fn promos(&self) -> Result<Vec<crate::Promo>, String> {
+        let made = self.made.lock().unwrap();
+        Ok(made
+            .iter()
+            .enumerate()
+            .map(|(i, s)| promo_from(s, i + 1))
+            .collect())
+    }
+    async fn set_promo_active(&self, id: &str, active: bool) -> Result<crate::Promo, String> {
+        let made = self.made.lock().unwrap();
+        let n: usize = id["promo_".len()..].parse().map_err(|_| "no such code")?;
+        let mut p = promo_from(made.get(n - 1).ok_or("no such code")?, n);
+        p.active = active;
+        Ok(p)
+    }
+    async fn subscribers(&self) -> Result<Vec<crate::Subscriber>, String> {
+        Ok(vec![])
     }
 }
 
@@ -113,6 +165,8 @@ fn cfg(term: Term, seats: Seats) -> Config {
             seats,
             starter_credit_micros: 2_000_000,
         }),
+        plans: vec![],
+        admins: vec!["admin-sub".into()],
         packs: vec![CreditPack {
             id: "small".into(),
             price_cents: 2_000,
@@ -159,7 +213,7 @@ async fn signed_out_and_unlicensed_callers_are_refused_before_anything_runs() {
         cfg(Term::Annual, Seats::PerUser),
         Mem::default(),
         Bucket::default(),
-        Pay,
+        Pay::default(),
     );
     let r = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", None)).await;
     assert_eq!(r.status, 401);
@@ -192,7 +246,7 @@ async fn checkout_then_webhook_starts_the_licence_and_grants_starter_credit_once
         cfg(Term::Annual, Seats::PerUser),
         Mem::default(),
         Bucket::default(),
-        Pay,
+        Pay::default(),
     );
     let r = route(
         &c,
@@ -210,7 +264,7 @@ async fn checkout_then_webhook_starts_the_licence_and_grants_starter_credit_once
     .await;
     assert_eq!(
         r.body["url"],
-        "https://checkout.example/licence?q=3&p=19900&r=year"
+        "https://checkout.example/licence?q=3&p=19900&r=year&plan=std&sp=ais_licence_std"
     );
     let ev = format!(
         r#"{{"id":"evt_1","type":"checkout.session.completed","created":{NOW},"data":{{"object":{{"metadata":{{"tenant_id":"t1","product":"licence","seats":"3"}}}}}}}}"#
@@ -234,7 +288,7 @@ async fn bad_signatures_and_foreign_events_change_nothing() {
         cfg(Term::Annual, Seats::PerUser),
         Mem::default(),
         Bucket::default(),
-        Pay,
+        Pay::default(),
     );
     let ev = r#"{"id":"evt_x","type":"checkout.session.completed","data":{"object":{"metadata":{"tenant_id":"t1","product":"licence"}}}}"#;
     let mut forged = hook(ev);
@@ -258,7 +312,7 @@ async fn credit_packs_renewals_and_refunds_follow_their_events() {
         cfg(Term::Monthly, Seats::PerCompany),
         Mem::default(),
         Bucket::default(),
-        Pay,
+        Pay::default(),
     );
     let start = format!(
         r#"{{"id":"evt_1","type":"checkout.session.completed","created":{NOW},"data":{{"object":{{"metadata":{{"tenant_id":"t1","product":"licence"}}}}}}}}"#
@@ -292,7 +346,7 @@ async fn uploads_and_intake_stay_inside_the_tenant_and_read_the_file() {
         cfg(Term::OneTime, Seats::PerUser),
         Mem::default(),
         Bucket::default(),
-        Pay,
+        Pay::default(),
     );
     s.put_licence(
         &account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-01", 1).unwrap(),
@@ -459,7 +513,7 @@ async fn an_assist_job_needs_ai_on_a_licence_and_credit_then_charges_once() {
         cfg(Term::OneTime, Seats::PerUser),
         Mem::default(),
         Bucket::default(),
-        Pay,
+        Pay::default(),
     );
     let rows = r#"{"rows":[["Well","Prod Date","Oil BBL"],["Smith 1H","2025-01","100"]]}"#;
     let start = async |c: &Config| {
@@ -535,7 +589,7 @@ async fn an_assist_job_needs_ai_on_a_licence_and_credit_then_charges_once() {
 #[tokio::test]
 async fn extraction_reads_only_the_tenants_uploads_and_a_refusal_is_reported() {
     let c = with_assist(cfg(Term::OneTime, Seats::PerUser));
-    let (s, o, p) = (Mem::default(), Bucket::default(), Pay);
+    let (s, o, p) = (Mem::default(), Bucket::default(), Pay::default());
     s.put_licence(
         &account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-01", 1).unwrap(),
     )
@@ -596,4 +650,310 @@ async fn extraction_reads_only_the_tenants_uploads_and_a_refusal_is_reported() {
         j.charged_micros, 4_000,
         "the tokens the refusal used are charged"
     );
+}
+
+fn admin_req(method: &str, path: &str, body: &str) -> Req {
+    let mut r = req(method, path, body, Some("admin-sub"));
+    r.caller.as_mut().unwrap().user_id = "admin-sub".into();
+    r
+}
+
+#[tokio::test]
+async fn only_the_admin_reaches_the_admin_routes_and_runs_the_app_without_a_licence() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerCompany),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    for (m, path) in [
+        ("GET", "/v1/admin/plans"),
+        ("POST", "/v1/admin/plans"),
+        ("GET", "/v1/admin/promos"),
+        ("POST", "/v1/admin/promos"),
+        ("POST", "/v1/admin/promos/promo_1"),
+        ("GET", "/v1/admin/subscribers"),
+    ] {
+        let r = route(&c, &s, &o, &p, &s, &req(m, path, "{}", Some("t1"))).await;
+        assert_eq!(r.status, 404, "{m} {path} must look absent to a customer");
+        let r = route(&c, &s, &o, &p, &s, &req(m, path, "{}", None)).await;
+        assert_eq!(r.status, 401);
+    }
+    // A customer whose tenant id happens to equal the admin's sub is still not the admin: the user id is checked.
+    let mut sneaky = req("GET", "/v1/admin/plans", "", Some("admin-sub"));
+    sneaky.caller.as_mut().unwrap().user_id = "someone-else".into();
+    assert_eq!(route(&c, &s, &o, &p, &s, &sneaky).await.status, 404);
+
+    let me = route(&c, &s, &o, &p, &s, &admin_req("GET", "/v1/me", "")).await;
+    assert_eq!(
+        (me.body["isAdmin"].as_bool(), me.body["entitled"].as_bool()),
+        (Some(true), Some(true))
+    );
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["isAdmin"], false);
+    let up = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("POST", "/v1/uploads", r#"{"name":"a.csv","bytes":10}"#),
+    )
+    .await;
+    assert_eq!(up.status, 200, "the admin is let in without a licence");
+}
+
+#[tokio::test]
+async fn the_admin_sets_monthly_and_annual_prices_and_customers_buy_either() {
+    let (mut c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerCompany),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    c.plan = None;
+    let none = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/billing/checkout",
+            r#"{"product":"licence"}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(none.body["code"], "no_plan");
+
+    let bad = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req(
+            "POST",
+            "/v1/admin/plans",
+            r#"{"plans":[{"id":"weekly","priceCents":100}]}"#,
+        ),
+    )
+    .await;
+    assert_eq!(bad.status, 400);
+    let set = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req(
+            "POST",
+            "/v1/admin/plans",
+            r#"{"plans":[{"id":"annual","priceCents":199000},{"id":"monthly","priceCents":19900}]}"#,
+        ),
+    )
+    .await;
+    assert_eq!(set.status, 200);
+    assert_eq!(set.body["plans"][0]["id"], "monthly");
+    assert_eq!(set.body["plans"][1]["term"], "annual");
+
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["plans"].as_array().unwrap().len(), 2);
+
+    let annual = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/billing/checkout",
+            r#"{"product":"licence","plan":"annual"}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(
+        annual.body["url"],
+        "https://checkout.example/licence?q=1&p=199000&r=year&plan=annual&sp=ais_licence_annual"
+    );
+    // The webhook books the plan the customer chose, from the checkout's metadata.
+    let ev = format!(
+        r#"{{"id":"evt_a","type":"checkout.session.completed","created":{NOW},"data":{{"object":{{"metadata":{{"tenant_id":"t1","product":"licence","plan":"annual"}}}}}}}}"#
+    );
+    route(&c, &s, &o, &p, &s, &hook(&ev)).await;
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["licence"]["plan"]["id"], "annual");
+    assert_eq!(me.body["licence"]["paid_through"], "2027-12-16");
+    let again = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/billing/checkout",
+            r#"{"product":"licence","plan":"monthly"}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(again.body["code"], "already_licensed");
+
+    // Taking every price off takes licences off sale.
+    route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("POST", "/v1/admin/plans", r#"{"plans":[]}"#),
+    )
+    .await;
+    let off = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/billing/checkout",
+            r#"{"product":"licence"}"#,
+            Some("t2"),
+        ),
+    )
+    .await;
+    assert_eq!(off.body["code"], "no_plan");
+}
+
+#[tokio::test]
+async fn promo_codes_give_free_monthly_months_and_are_checked_before_stripe() {
+    let (mut c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerCompany),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    c.plan = None;
+    let code = |body: &str| admin_req("POST", "/v1/admin/promos", body);
+    let early = route(&c, &s, &o, &p, &s, &code(r#"{"code":"BETA3","months":3}"#)).await;
+    assert_eq!(early.body["code"], "no_monthly_plan");
+    route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req(
+            "POST",
+            "/v1/admin/plans",
+            r#"{"plans":[{"id":"monthly","priceCents":19900}]}"#,
+        ),
+    )
+    .await;
+    for bad in [
+        r#"{"code":"no spaces","months":1}"#,
+        r#"{"code":"OK","months":1}"#,
+        r#"{"code":"BETA","months":0}"#,
+        r#"{"code":"BETA","months":25}"#,
+        r#"{"code":"BETA","months":1,"maxRedemptions":0}"#,
+        r#"{"code":"BETA","months":1,"expiresOn":"2026-12-16"}"#,
+        r#"{"code":"BETA","months":1,"expiresOn":"next week"}"#,
+    ] {
+        let r = route(&c, &s, &o, &p, &s, &code(bad)).await;
+        assert_eq!(
+            (r.status, r.body["code"].as_str()),
+            (400, Some("bad_promo")),
+            "{bad}"
+        );
+    }
+    assert!(p.made.lock().unwrap().is_empty(), "nothing reached Stripe");
+
+    let ok = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &code(r#"{"code":" beta-3 ","months":3,"maxRedemptions":20,"expiresOn":"2027-03-31","note":"Permian testers"}"#),
+    )
+    .await;
+    assert_eq!(ok.status, 200, "{}", ok.body);
+    assert_eq!(ok.body["promo"]["code"], "BETA-3");
+    let spec = p.made.lock().unwrap()[0].clone();
+    assert_eq!(spec.months, 3);
+    assert_eq!(spec.expires_at, Some(1_806_537_599)); // 2027-03-31T23:59:59Z
+    assert_eq!(spec.products[0].0, "ais_licence_monthly");
+
+    let dup = route(&c, &s, &o, &p, &s, &code(r#"{"code":"BETA-3","months":1}"#)).await;
+    assert_eq!(dup.status, 409, "Stripe's refusal is passed on");
+    assert!(
+        dup.body["message"]
+            .as_str()
+            .unwrap()
+            .contains("already exists")
+    );
+
+    let list = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("GET", "/v1/admin/promos", ""),
+    )
+    .await;
+    assert_eq!(list.body["promos"].as_array().unwrap().len(), 1);
+    let off = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("POST", "/v1/admin/promos/promo_1", r#"{"active":false}"#),
+    )
+    .await;
+    assert_eq!(off.body["promo"]["active"], false);
+    let odd = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("POST", "/v1/admin/promos/../coupons", r#"{"active":false}"#),
+    )
+    .await;
+    assert_eq!(odd.status, 404);
+}
+
+#[tokio::test]
+async fn free_months_renew_on_zero_invoices_and_end_when_stripe_ends_the_subscription() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerCompany),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let start = format!(
+        r#"{{"id":"evt_1","type":"checkout.session.completed","created":{NOW},"data":{{"object":{{"amount_total":0,"metadata":{{"tenant_id":"t1","product":"licence","plan":"std"}}}}}}}}"#
+    );
+    route(&c, &s, &o, &p, &s, &hook(&start)).await;
+    let free = format!(
+        r#"{{"id":"evt_2","type":"invoice.paid","created":{},"data":{{"object":{{"amount_paid":0,"billing_reason":"subscription_cycle","parent":{{"subscription_details":{{"metadata":{{"tenant_id":"t1","product":"licence"}}}}}}}}}}}}"#,
+        NOW + 31 * 86_400
+    );
+    route(&c, &s, &o, &p, &s, &hook(&free)).await;
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["licence"]["paid_through"], "2027-02-16");
+    let ended = r#"{"id":"evt_3","type":"customer.subscription.deleted","data":{"object":{"metadata":{"tenant_id":"t1","product":"licence"}}}}"#;
+    route(&c, &s, &o, &p, &s, &hook(ended)).await;
+    let mut later = req("GET", "/v1/me", "", Some("t1"));
+    later.today = "2027-02-17".into();
+    let me = route(&c, &s, &o, &p, &s, &later).await;
+    assert_eq!(me.body["entitled"], false);
 }

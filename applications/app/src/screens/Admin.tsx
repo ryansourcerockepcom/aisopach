@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  type Plan,
+  type Promo,
+  type Subscriber,
+  adminPlans,
+  adminPromos,
+  adminSubscribers,
+  createPromo,
+  dollars,
+  saveAdminPlans,
+  setPromoActive,
+} from "../live/api.ts";
+import type { Session } from "../live/auth.ts";
+
+const day = (unix: number | null) => (unix ? new Date(unix * 1000).toISOString().slice(0, 10) : "");
+const toCents = (text: string) => {
+  const n = Number(text.replace(/[$,\s]/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0;
+};
+const fromCents = (cents: number | undefined) => (cents ? (cents / 100).toFixed(2) : "");
+
+/** A code that is easy to read out and type: no 0/O or 1/I. */
+function suggestCode(months: number) {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(5));
+  return `FREE${months}-${Array.from(bytes, (b) => abc[b % abc.length]).join("")}`;
+}
+
+/** The admin's own panel: what the plans cost, promo codes for free months, and who has subscribed. */
+export function Admin({ session }: { session: Session }) {
+  return (
+    <>
+      <section className="head">
+        <div>
+          <p className="eyebrow">Admin</p>
+          <h1>Prices, promo codes and subscribers</h1>
+        </div>
+      </section>
+      <Prices session={session} />
+      <Promos session={session} />
+      <Subscribers session={session} />
+    </>
+  );
+}
+
+function Prices({ session }: { session: Session }) {
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [source, setSource] = useState<"admin" | "config">("config");
+  const [monthly, setMonthly] = useState("");
+  const [annual, setAnnual] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const show = useCallback((p: Plan[]) => {
+    setPlans(p);
+    setMonthly(fromCents(p.find((x) => x.term === "monthly")?.price_cents));
+    setAnnual(fromCents(p.find((x) => x.term === "annual")?.price_cents));
+  }, []);
+  useEffect(() => {
+    adminPlans(session).then(
+      (r) => {
+        show(r.plans);
+        setSource(r.source);
+      },
+      (e: Error) => setError(e.message),
+    );
+  }, [session, show]);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const r = await saveAdminPlans(session, [
+        { id: "monthly", priceCents: toCents(monthly) },
+        { id: "annual", priceCents: toCents(annual) },
+      ]);
+      show(r.plans);
+      setSource("admin");
+      setSaved(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const m = toCents(monthly);
+  const a = toCents(annual);
+  const changed =
+    plans !== null &&
+    (m !== (plans.find((x) => x.term === "monthly")?.price_cents ?? 0) ||
+      a !== (plans.find((x) => x.term === "annual")?.price_cents ?? 0));
+  return (
+    <section className="panel">
+      <h2>Prices</h2>
+      <p className="muted small">
+        What a licence costs, in US dollars. Leave a box empty to take that plan off sale. A change applies to new
+        checkouts; people already subscribed keep the price they signed up at.
+      </p>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <label className="field inline">
+          <span>Monthly, $</span>
+          <input inputMode="decimal" value={monthly} placeholder="not on sale" onChange={(e) => setMonthly(e.target.value)} />
+        </label>
+        <label className="field inline">
+          <span>Annual, $</span>
+          <input inputMode="decimal" value={annual} placeholder="not on sale" onChange={(e) => setAnnual(e.target.value)} />
+        </label>
+        <button type="submit" className="primary" disabled={busy || !changed}>
+          Save prices
+        </button>
+      </form>
+      {m > 0 && a > 0 && (
+        <p className="muted small">
+          Annual is {dollars(a)} against {dollars(m * 12)} for twelve months
+          {a < m * 12 ? `: a ${Math.round((1 - a / (m * 12)) * 100)}% saving.` : "."}
+        </p>
+      )}
+      {plans && source === "config" && (
+        <p className="muted small">No prices saved here yet{plans.length ? "; the deploy configuration's are in use" : ""}.</p>
+      )}
+      {saved && <p className="notes">Saved. New checkouts use these prices now.</p>}
+      {error && (
+        <p className="warn" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Promos({ session }: { session: Session }) {
+  const [promos, setPromos] = useState<Promo[] | null>(null);
+  const [months, setMonths] = useState(1);
+  const [code, setCode] = useState(() => suggestCode(1));
+  const [codeTouched, setCodeTouched] = useState(false);
+  const [uses, setUses] = useState("");
+  const [until, setUntil] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [made, setMade] = useState<Promo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    adminPromos(session).then(setPromos, (e: Error) => setError(e.message));
+  }, [session]);
+  useEffect(load, [load]);
+
+  async function make() {
+    setBusy(true);
+    setError(null);
+    setMade(null);
+    try {
+      const p = await createPromo(session, {
+        code,
+        months,
+        ...(uses.trim() ? { maxRedemptions: Number(uses) } : {}),
+        ...(until ? { expiresOn: until } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+      });
+      setMade(p);
+      setPromos((all) => [p, ...(all ?? [])]);
+      setCode(suggestCode(months));
+      setCodeTouched(false);
+      setNote("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(p: Promo) {
+    setError(null);
+    try {
+      const next = await setPromoActive(session, p.id, !p.active);
+      setPromos((all) => (all ?? []).map((x) => (x.id === next.id ? next : x)));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(text);
+    } catch {
+      setCopied(null);
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2>Promo codes</h2>
+      <p className="muted small">
+        Each code gives free months of the monthly plan. Tell people the code; they choose Monthly on their Account page
+        and type it on the checkout page under "Add promotion code". With nothing to pay, no card is asked for. When the
+        free months end Stripe asks them for a card; without one the licence ends.
+      </p>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void make();
+        }}
+      >
+        <label className="field inline">
+          <span>Free months</span>
+          <select
+            value={months}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              setMonths(n);
+              if (!codeTouched) setCode(suggestCode(n));
+            }}
+          >
+            {[1, 2, 3, 4, 5, 6, 9, 12, 18, 24].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field inline grow">
+          <span>Code</span>
+          <input
+            value={code}
+            maxLength={40}
+            onChange={(e) => {
+              setCode(e.target.value.toUpperCase());
+              setCodeTouched(true);
+            }}
+          />
+        </label>
+        <label className="field inline">
+          <span>Uses (blank: no limit)</span>
+          <input inputMode="numeric" value={uses} onChange={(e) => setUses(e.target.value.replace(/\D/g, ""))} />
+        </label>
+        <label className="field inline">
+          <span>Last day (optional)</span>
+          <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
+        </label>
+        <label className="field inline grow">
+          <span>Note to yourself</span>
+          <input value={note} maxLength={200} placeholder="e.g. Permian beta testers" onChange={(e) => setNote(e.target.value)} />
+        </label>
+        <button type="submit" className="primary" disabled={busy || code.trim().length < 3}>
+          Make code
+        </button>
+      </form>
+      {made && (
+        <p className="notes">
+          Made <strong>{made.code}</strong> for {made.months} free month{made.months === 1 ? "" : "s"}.{" "}
+          <button type="button" className="link" onClick={() => void copy(made.code)}>
+            {copied === made.code ? "Copied" : "Copy code"}
+          </button>
+        </p>
+      )}
+      {error && (
+        <p className="warn" role="alert">
+          {error}
+        </p>
+      )}
+      {promos === null && !error && <p className="muted">Loading…</p>}
+      {promos && promos.length === 0 && <p className="muted">No codes yet.</p>}
+      {promos && promos.length > 0 && (
+        <div className="scroll">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Free months</th>
+                <th className="num">Used</th>
+                <th>Ends</th>
+                <th>Note</th>
+                <th>Made</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {promos.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <button type="button" className="link" title="Copy" onClick={() => void copy(p.code)}>
+                      {p.code}
+                    </button>
+                    {copied === p.code && <span className="muted small"> copied</span>}
+                  </td>
+                  <td>{p.months ?? ""}</td>
+                  <td className="num">
+                    {p.times_redeemed}
+                    {p.max_redemptions ? ` of ${p.max_redemptions}` : ""}
+                  </td>
+                  <td>{day(p.expires_at) || "never"}</td>
+                  <td>{p.note}</td>
+                  <td>{day(p.created)}</td>
+                  <td>
+                    <button type="button" onClick={() => void toggle(p)}>
+                      {p.active ? "On: switch off" : "Off: switch on"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Subscribers({ session }: { session: Session }) {
+  const [subs, setSubs] = useState<Subscriber[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    adminSubscribers(session).then(setSubs, (e: Error) => setError(e.message));
+  }, [session]);
+  const active = subs?.filter((s) => s.status === "active" || s.status === "trialing").length ?? 0;
+  return (
+    <section className="panel">
+      <h2>Subscribers</h2>
+      {error && (
+        <p className="warn" role="alert">
+          {error}
+        </p>
+      )}
+      {subs === null && !error && <p className="muted">Loading…</p>}
+      {subs && subs.length === 0 && <p className="muted">No one has subscribed yet.</p>}
+      {subs && subs.length > 0 && (
+        <>
+          <p className="muted small">
+            {active} active of {subs.length}; {subs.filter((s) => s.discounted).length} on a promo code.
+          </p>
+          <div className="scroll">
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Plan</th>
+                  <th>State</th>
+                  <th>Promo</th>
+                  <th>Since</th>
+                  <th>Paid to</th>
+                </tr>
+              </thead>
+              <tbody>
+                {subs.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.email ?? "(no email)"}</td>
+                    <td>{s.plan || "licence"}</td>
+                    <td>
+                      {s.status.replace("_", " ")}
+                      {s.cancel_at_period_end ? ", ends at period end" : ""}
+                    </td>
+                    <td>{s.discounted ? "yes" : ""}</td>
+                    <td>{day(s.created)}</td>
+                    <td>{day(s.current_period_end)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

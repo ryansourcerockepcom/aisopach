@@ -10,7 +10,16 @@
 //! | `POST /v1/assist/map`         | licensed     | start an AI column-mapping proposal (metered)                 |
 //! | `POST /v1/assist/extract`     | licensed     | start an AI read of a PDF or Word file's production (metered) |
 //! | `GET  /v1/assist/jobs/{id}`   | signed in    | a job's status, its proposal, and what it cost               |
+//! | `GET  /v1/admin/plans`        | admin        | the plans on sale and where they come from                    |
+//! | `POST /v1/admin/plans`        | admin        | set the monthly and annual prices (kept in the table)         |
+//! | `GET  /v1/admin/promos`       | admin        | the promo codes made here, with how often each was used       |
+//! | `POST /v1/admin/promos`       | admin        | make a code for N free months (a Stripe coupon + promo code)  |
+//! | `POST /v1/admin/promos/{id}`  | admin        | switch a code on or off                                       |
+//! | `GET  /v1/admin/subscribers`  | admin        | the licence subscriptions in Stripe                           |
+//!
+//! Every `/v1/admin/` path is refused before routing unless the caller's `sub` is in `Config::admins`.
 
+pub mod admin;
 pub mod assist;
 pub mod aws;
 pub mod routes;
@@ -23,8 +32,16 @@ use serde::{Deserialize, Serialize};
 /// Everything configurable, loaded once from SSM (`/ais/config/*`) at cold start.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Config {
-    /// The licence plan the checkout sells. Ryan settles its price, term and seats later.
+    /// The licence plan the checkout sells, from before monthly and annual plans; read only when `plans` is empty.
+    #[serde(default)]
     pub plan: Option<Plan>,
+    /// The plans the checkout sells (id `monthly`, `annual`). Prices the admin sets in the app win over these.
+    #[serde(default)]
+    pub plans: Vec<Plan>,
+    /// Cognito `sub`s of the admins (deploy/14-admin.sh writes Ryan's). The access token has no email claim, so the
+    /// immutable `sub` is what is checked.
+    #[serde(default)]
+    pub admins: Vec<String>,
     /// Credit packs: id, price in cents, credit in micro-dollars.
     pub packs: Vec<CreditPack>,
     pub upload_max_bytes: u64,
@@ -76,6 +93,11 @@ pub fn caller_from(
     })
 }
 
+/// Is this caller one of the admins?
+pub fn is_admin(cfg: &Config, caller: &Caller) -> bool {
+    !caller.user_id.is_empty() && cfg.admins.iter().any(|a| a == &caller.user_id)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreditPack {
     pub id: String,
@@ -117,6 +139,9 @@ pub trait Store {
     /// Books one entry; false when its reference was already booked (idempotent).
     fn book(&self, tenant: &str, e: &Entry) -> impl Future<Output = Result<bool, String>> + Send;
     fn users(&self, tenant: &str) -> impl Future<Output = Result<u32, String>> + Send;
+    /// The plans the admin set in the app, if any (`SITE` / `PLANS`).
+    fn site_plans(&self) -> impl Future<Output = Result<Option<Vec<Plan>>, String>> + Send;
+    fn put_site_plans(&self, plans: &[Plan]) -> impl Future<Output = Result<(), String>> + Send;
     fn put_job(&self, job: &assist::Job) -> impl Future<Output = Result<(), String>> + Send;
     fn job(
         &self,
@@ -159,6 +184,10 @@ pub struct CheckoutItem {
     pub email: Option<String>,
     /// "licence" or "pack:<id>".
     pub product: String,
+    /// The licence plan's id (`monthly`, `annual`); empty for a credit pack.
+    pub plan_id: String,
+    /// A fixed Stripe product to sell under (`ais_licence_<plan>`), so promo codes can be limited to it.
+    pub stripe_product: Option<String>,
     pub name: String,
     pub price_cents: i64,
     pub quantity: u32,
@@ -167,7 +196,57 @@ pub struct CheckoutItem {
     pub cancel_url: String,
 }
 
+/// A promo code to make: `months` free months of the plans in `products`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromoSpec {
+    pub code: String,
+    pub months: u32,
+    pub max_redemptions: Option<u32>,
+    /// Unix seconds; the code stops working after this.
+    pub expires_at: Option<i64>,
+    pub note: String,
+    /// The Stripe products the free months apply to, with their display names.
+    pub products: Vec<(String, String)>,
+}
+
+/// A promo code as the admin panel shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Promo {
+    pub id: String,
+    pub code: String,
+    pub active: bool,
+    pub months: Option<u32>,
+    pub times_redeemed: u32,
+    pub max_redemptions: Option<u32>,
+    pub expires_at: Option<i64>,
+    pub note: String,
+    pub created: i64,
+}
+
+/// A licence subscription as the admin panel shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Subscriber {
+    pub id: String,
+    pub email: Option<String>,
+    pub tenant_id: String,
+    pub plan: String,
+    pub status: String,
+    pub created: i64,
+    pub current_period_end: Option<i64>,
+    /// A promo code (or other discount) is on the subscription.
+    pub discounted: bool,
+    pub cancel_at_period_end: bool,
+}
+
 pub trait Payments {
     fn checkout(&self, item: &CheckoutItem) -> impl Future<Output = Result<String, String>> + Send;
     fn webhook_secret(&self) -> &str;
+    fn create_promo(&self, spec: &PromoSpec) -> impl Future<Output = Result<Promo, String>> + Send;
+    fn promos(&self) -> impl Future<Output = Result<Vec<Promo>, String>> + Send;
+    fn set_promo_active(
+        &self,
+        id: &str,
+        active: bool,
+    ) -> impl Future<Output = Result<Promo, String>> + Send;
+    fn subscribers(&self) -> impl Future<Output = Result<Vec<Subscriber>, String>> + Send;
 }

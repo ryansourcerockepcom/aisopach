@@ -22,6 +22,8 @@ export interface CreditPack {
 export interface Me {
   userId: string;
   tenantId: string;
+  /** May use /v1/admin/*. */
+  isAdmin?: boolean;
   entitled: boolean;
   reason: { code: string; message: string } | null;
   licence: {
@@ -33,6 +35,8 @@ export interface Me {
   } | null;
   users: number;
   creditMicros: number;
+  /** The plans on sale: monthly and annual, once their prices are set. */
+  plans?: Plan[];
   plan: Plan | null;
   packs: CreditPack[];
 }
@@ -98,11 +102,12 @@ async function call<T>(
 
 export const me = (s: Session) => call<Me>(s, "GET", "/v1/me");
 
-/** Stripe Checkout for the licence or a credit pack; the browser goes there next. */
-export const checkout = (s: Session, product: string, seats?: number) =>
+/** Stripe Checkout for the licence (a plan: monthly or annual) or a credit pack; the browser goes there next. */
+export const checkout = (s: Session, product: string, opts: { seats?: number; plan?: string } = {}) =>
   call<{ url: string }>(s, "POST", "/v1/billing/checkout", {
     product,
-    ...(seats ? { seats } : {}),
+    ...(opts.seats ? { seats: opts.seats } : {}),
+    ...(opts.plan ? { plan: opts.plan } : {}),
   });
 
 /** A file the browser doesn't read: a presigned PUT into this account's uploads, then the server's reading of it. */
@@ -175,3 +180,57 @@ export async function proposeExtraction(s: Session, key: string) {
   const { jobId } = await call<{ jobId: string }>(s, "POST", "/v1/assist/extract", { key });
   return finished<ExtractProposal>(s, jobId);
 }
+
+// ---------- Admin: prices, promo codes, subscribers (the server checks the admin on every call) ----------
+
+export interface PlanInput {
+  id: "monthly" | "annual";
+  name?: string;
+  /** 0 or absent: not on sale. */
+  priceCents?: number;
+  seats?: Plan["seats"];
+}
+export interface Promo {
+  id: string;
+  code: string;
+  active: boolean;
+  months: number | null;
+  times_redeemed: number;
+  max_redemptions: number | null;
+  /** Unix seconds. */
+  expires_at: number | null;
+  note: string;
+  created: number;
+}
+export interface NewPromo {
+  code: string;
+  months: number;
+  maxRedemptions?: number;
+  /** YYYY-MM-DD, the last day it works. */
+  expiresOn?: string;
+  note?: string;
+}
+export interface Subscriber {
+  id: string;
+  email: string | null;
+  tenant_id: string;
+  plan: string;
+  status: string;
+  created: number;
+  current_period_end: number | null;
+  discounted: boolean;
+  cancel_at_period_end: boolean;
+}
+
+export const adminPlans = (s: Session) =>
+  call<{ plans: Plan[]; source: "admin" | "config" }>(s, "GET", "/v1/admin/plans");
+export const saveAdminPlans = (s: Session, plans: PlanInput[]) =>
+  call<{ plans: Plan[]; source: "admin" }>(s, "POST", "/v1/admin/plans", { plans });
+export const adminPromos = (s: Session) =>
+  call<{ promos: Promo[] }>(s, "GET", "/v1/admin/promos").then((r) => r.promos);
+export const createPromo = (s: Session, p: NewPromo) =>
+  call<{ promo: Promo }>(s, "POST", "/v1/admin/promos", p).then((r) => r.promo);
+export const setPromoActive = (s: Session, id: string, active: boolean) =>
+  call<{ promo: Promo }>(s, "POST", `/v1/admin/promos/${encodeURIComponent(id)}`, { active }).then((r) => r.promo);
+export const adminSubscribers = (s: Session) =>
+  call<{ subscribers: Subscriber[] }>(s, "GET", "/v1/admin/subscribers").then((r) => r.subscribers);

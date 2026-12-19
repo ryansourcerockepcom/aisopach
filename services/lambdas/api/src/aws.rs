@@ -3,12 +3,14 @@
 
 use std::time::Duration;
 
-use account::{Entry, Ledger, Licence};
+use account::{Entry, Ledger, Licence, Plan};
 use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_s3::presigning::PresigningConfig;
 
 use crate::assist::Job;
-use crate::{CheckoutItem, Claude, Config, Jobs, Objects, Payments, Store};
+use crate::{
+    CheckoutItem, Claude, Config, Jobs, Objects, Payments, Promo, PromoSpec, Store, Subscriber,
+};
 
 fn env(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("{name} is not set"))
@@ -49,7 +51,8 @@ pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String
 // ---------- DynamoDB ----------
 
 /// One table, partition `TenantId`, sort `Key`: `LICENCE`, `LEDGER#<reference>`, `USER#<user id>`. The JSON of
-/// each record is in `Data`.
+/// each record is in `Data`. The admin's prices are tenant `SITE`, key `PLANS` (no tenant id is `SITE`: they are
+/// Cognito subs or `CO#<client>`).
 pub struct Dynamo {
     pub client: aws_sdk_dynamodb::Client,
     pub table: String,
@@ -226,6 +229,44 @@ impl Store for Dynamo {
         // The caller is a user even before sign-up has written their row.
         Ok(u32::try_from(out.count).unwrap_or(0).max(1))
     }
+
+    async fn site_plans(&self) -> Result<Option<Vec<Plan>>, String> {
+        let out = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .key("TenantId", s("SITE"))
+            .key("Key", s("PLANS"))
+            .consistent_read(true)
+            .send()
+            .await
+            .map_err(|e| format!("get plans: {e}"))?;
+        match out
+            .item
+            .as_ref()
+            .and_then(|i| i.get("Data"))
+            .and_then(|d| d.as_s().ok())
+        {
+            Some(json) => serde_json::from_str(json)
+                .map(Some)
+                .map_err(|e| format!("plans json: {e}")),
+            None => Ok(None),
+        }
+    }
+
+    async fn put_site_plans(&self, plans: &[Plan]) -> Result<(), String> {
+        let json = serde_json::to_string(plans).map_err(|e| e.to_string())?;
+        self.client
+            .put_item()
+            .table_name(&self.table)
+            .item("TenantId", s("SITE"))
+            .item("Key", s("PLANS"))
+            .item("Data", s(&json))
+            .send()
+            .await
+            .map_err(|e| format!("put plans: {e}"))?;
+        Ok(())
+    }
 }
 
 // ---------- S3 ----------
@@ -303,39 +344,166 @@ pub struct Stripe {
     pub webhook_secret: String,
 }
 
+/// Every Stripe call names its API version, so request and response shapes do not move when the account's default
+/// does (2025-09-30.clover: a promotion code's coupon is `promotion[coupon]`).
+const STRIPE_VERSION: &str = "2025-09-30.clover";
+/// Metadata on the coupons and codes made here, so the panel lists only its own.
+const APP_TAG: &str = "aisopach";
+
+impl Stripe {
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        form: &[(String, String)],
+    ) -> Result<serde_json::Value, String> {
+        let base = format!("https://api.stripe.com/v1/{path}");
+        let url = if method == reqwest::Method::GET {
+            reqwest::Url::parse_with_params(&base, form).map_err(|e| format!("stripe url: {e}"))?
+        } else {
+            reqwest::Url::parse(&base).map_err(|e| format!("stripe url: {e}"))?
+        };
+        let rb = self
+            .http
+            .request(method.clone(), url)
+            .bearer_auth(&self.secret_key)
+            .header("Stripe-Version", STRIPE_VERSION);
+        let rb = if method == reqwest::Method::POST {
+            rb.form(form)
+        } else {
+            rb
+        };
+        let res: serde_json::Value = rb
+            .send()
+            .await
+            .map_err(|e| format!("stripe: {e}"))?
+            .json()
+            .await
+            .map_err(|e| format!("stripe json: {e}"))?;
+        if let Some(err) = res.get("error") {
+            return Err(format!(
+                "stripe said: {}",
+                err["message"]
+                    .as_str()
+                    .unwrap_or("an error with no message")
+            ));
+        }
+        Ok(res)
+    }
+
+    async fn post(
+        &self,
+        path: &str,
+        form: &[(String, String)],
+    ) -> Result<serde_json::Value, String> {
+        self.call(reqwest::Method::POST, path, form).await
+    }
+
+    async fn get(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+    ) -> Result<serde_json::Value, String> {
+        self.call(reqwest::Method::GET, path, query).await
+    }
+
+    /// Makes the fixed product a plan sells under, once; a second call finds it there.
+    async fn ensure_product(&self, id: &str, name: &str) -> Result<(), String> {
+        match self.get(&format!("products/{id}"), &[]).await {
+            Ok(_) => Ok(()),
+            Err(_) => {
+                let made = self
+                    .post(
+                        "products",
+                        &[
+                            ("id".into(), id.into()),
+                            ("name".into(), name.into()),
+                            ("metadata[app]".into(), APP_TAG.into()),
+                        ],
+                    )
+                    .await;
+                match made {
+                    Ok(_) => Ok(()),
+                    // Made by a call running at the same moment.
+                    Err(e) if e.contains("already exists") => Ok(()),
+                    Err(e) => Err(e),
+                }
+            }
+        }
+    }
+}
+
+fn kv(k: &str, v: impl ToString) -> (String, String) {
+    (k.to_string(), v.to_string())
+}
+
+fn promo_of(p: &serde_json::Value) -> Promo {
+    let coupon = &p["promotion"]["coupon"];
+    Promo {
+        id: p["id"].as_str().unwrap_or_default().into(),
+        code: p["code"].as_str().unwrap_or_default().into(),
+        active: p["active"].as_bool().unwrap_or(false),
+        months: coupon["duration_in_months"]
+            .as_u64()
+            .and_then(|m| u32::try_from(m).ok()),
+        times_redeemed: p["times_redeemed"]
+            .as_u64()
+            .and_then(|m| u32::try_from(m).ok())
+            .unwrap_or(0),
+        max_redemptions: p["max_redemptions"]
+            .as_u64()
+            .and_then(|m| u32::try_from(m).ok()),
+        expires_at: p["expires_at"].as_i64(),
+        note: p["metadata"]["note"].as_str().unwrap_or_default().into(),
+        created: p["created"].as_i64().unwrap_or(0),
+    }
+}
+
 impl Payments for Stripe {
     async fn checkout(&self, item: &CheckoutItem) -> Result<String, String> {
         let seats = item.quantity.to_string();
         let price = item.price_cents.to_string();
         let mut form: Vec<(String, String)> = vec![
-            (
-                "mode".into(),
+            kv(
+                "mode",
                 if item.recurring.is_some() {
                     "subscription"
                 } else {
                     "payment"
-                }
-                .into(),
+                },
             ),
-            ("success_url".into(), item.success_url.clone()),
-            ("cancel_url".into(), item.cancel_url.clone()),
-            ("client_reference_id".into(), item.tenant_id.clone()),
-            ("line_items[0][quantity]".into(), seats.clone()),
-            ("line_items[0][price_data][currency]".into(), "usd".into()),
-            ("line_items[0][price_data][unit_amount]".into(), price),
-            (
-                "line_items[0][price_data][product_data][name]".into(),
-                item.name.clone(),
-            ),
+            kv("success_url", &item.success_url),
+            kv("cancel_url", &item.cancel_url),
+            kv("client_reference_id", &item.tenant_id),
+            kv("line_items[0][quantity]", &seats),
+            kv("line_items[0][price_data][currency]", "usd"),
+            kv("line_items[0][price_data][unit_amount]", price),
         ];
+        match &item.stripe_product {
+            Some(product) => {
+                self.ensure_product(product, &item.name).await?;
+                form.push(kv("line_items[0][price_data][product]", product));
+            }
+            None => form.push(kv(
+                "line_items[0][price_data][product_data][name]",
+                &item.name,
+            )),
+        }
         if let Some(interval) = item.recurring {
-            form.push((
-                "line_items[0][price_data][recurring][interval]".into(),
-                interval.into(),
+            form.push(kv(
+                "line_items[0][price_data][recurring][interval]",
+                interval,
             ));
         }
+        if item.product == "licence" {
+            // Stripe's "Add promotion code" box; with a free month and nothing due, no card is asked for.
+            form.push(kv("allow_promotion_codes", "true"));
+            if item.recurring.is_some() {
+                form.push(kv("payment_method_collection", "if_required"));
+            }
+        }
         if let Some(email) = &item.email {
-            form.push(("customer_email".into(), email.clone()));
+            form.push(kv("customer_email", email));
         }
         // The webhook finds the tenant on whichever object its event carries.
         let carriers: &[&str] = if item.recurring.is_some() {
@@ -344,30 +512,155 @@ impl Payments for Stripe {
             &["metadata", "payment_intent_data[metadata]"]
         };
         for c in carriers {
-            form.push((format!("{c}[tenant_id]"), item.tenant_id.clone()));
-            form.push((format!("{c}[user_id]"), item.user_id.clone()));
-            form.push((format!("{c}[product]"), item.product.clone()));
-            form.push((format!("{c}[seats]"), seats.clone()));
+            form.push(kv(&format!("{c}[tenant_id]"), &item.tenant_id));
+            form.push(kv(&format!("{c}[user_id]"), &item.user_id));
+            form.push(kv(&format!("{c}[product]"), &item.product));
+            form.push(kv(&format!("{c}[seats]"), &seats));
+            if !item.plan_id.is_empty() {
+                form.push(kv(&format!("{c}[plan]"), &item.plan_id));
+            }
         }
-        let res: serde_json::Value = self
-            .http
-            .post("https://api.stripe.com/v1/checkout/sessions")
-            .bearer_auth(&self.secret_key)
-            .form(&form)
-            .send()
-            .await
-            .map_err(|e| format!("stripe: {e}"))?
-            .json()
-            .await
-            .map_err(|e| format!("stripe json: {e}"))?;
+        let res = self.post("checkout/sessions", &form).await?;
         res["url"]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| format!("stripe gave no url: {}", res["error"]["message"]))
+            .ok_or_else(|| "stripe gave no url".to_string())
     }
 
     fn webhook_secret(&self) -> &str {
         &self.webhook_secret
+    }
+
+    async fn create_promo(&self, spec: &PromoSpec) -> Result<Promo, String> {
+        for (id, name) in &spec.products {
+            self.ensure_product(id, name).await?;
+        }
+        let months = spec.months;
+        let mut coupon = vec![
+            kv("percent_off", "100"),
+            kv("duration", "repeating"),
+            kv("duration_in_months", months),
+            kv(
+                "name",
+                format!("{months} free month{}", if months == 1 { "" } else { "s" }),
+            ),
+            kv("metadata[app]", APP_TAG),
+        ];
+        for (i, (id, _)) in spec.products.iter().enumerate() {
+            coupon.push(kv(&format!("applies_to[products][{i}]"), id));
+        }
+        let c = self.post("coupons", &coupon).await?;
+        let coupon_id = c["id"].as_str().ok_or("stripe gave no coupon id")?;
+        let mut code = vec![
+            kv("promotion[type]", "coupon"),
+            kv("promotion[coupon]", coupon_id),
+            kv("code", &spec.code),
+            kv("metadata[app]", APP_TAG),
+            kv("metadata[note]", &spec.note),
+            kv("expand[0]", "promotion.coupon"),
+        ];
+        if let Some(m) = spec.max_redemptions {
+            code.push(kv("max_redemptions", m));
+        }
+        if let Some(at) = spec.expires_at {
+            code.push(kv("expires_at", at));
+        }
+        match self.post("promotion_codes", &code).await {
+            Ok(p) => Ok(promo_of(&p)),
+            Err(e) => {
+                // Don't leave a coupon no code points at (a taken code, say).
+                let _ = self
+                    .call(
+                        reqwest::Method::DELETE,
+                        &format!("coupons/{coupon_id}"),
+                        &[],
+                    )
+                    .await;
+                Err(e)
+            }
+        }
+    }
+
+    async fn promos(&self) -> Result<Vec<Promo>, String> {
+        let mut out = Vec::new();
+        let mut after: Option<String> = None;
+        // Ten pages of 100 is far more codes than a hand-run panel makes; stop there rather than loop forever.
+        for _ in 0..10 {
+            let mut q = vec![kv("limit", 100), kv("expand[0]", "data.promotion.coupon")];
+            if let Some(a) = &after {
+                q.push(kv("starting_after", a));
+            }
+            let page = self.get("promotion_codes", &q).await?;
+            let data = page["data"].as_array().cloned().unwrap_or_default();
+            for p in &data {
+                if p["metadata"]["app"] == APP_TAG {
+                    out.push(promo_of(p));
+                }
+            }
+            after = data
+                .last()
+                .and_then(|p| p["id"].as_str())
+                .map(str::to_string);
+            if page["has_more"] != true || after.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    async fn set_promo_active(&self, id: &str, active: bool) -> Result<Promo, String> {
+        let p = self
+            .post(
+                &format!("promotion_codes/{id}"),
+                &[kv("active", active), kv("expand[0]", "promotion.coupon")],
+            )
+            .await?;
+        if p["metadata"]["app"] != APP_TAG {
+            return Err("not one of this app's promo codes".into());
+        }
+        Ok(promo_of(&p))
+    }
+
+    async fn subscribers(&self) -> Result<Vec<Subscriber>, String> {
+        let mut out = Vec::new();
+        let mut after: Option<String> = None;
+        for _ in 0..10 {
+            let mut q = vec![
+                kv("limit", 100),
+                kv("status", "all"),
+                kv("expand[0]", "data.customer"),
+            ];
+            if let Some(a) = &after {
+                q.push(kv("starting_after", a));
+            }
+            let page = self.get("subscriptions", &q).await?;
+            let data = page["data"].as_array().cloned().unwrap_or_default();
+            for s in &data {
+                let meta = &s["metadata"];
+                if meta["product"] != "licence" {
+                    continue;
+                }
+                out.push(Subscriber {
+                    id: s["id"].as_str().unwrap_or_default().into(),
+                    email: s["customer"]["email"].as_str().map(str::to_string),
+                    tenant_id: meta["tenant_id"].as_str().unwrap_or_default().into(),
+                    plan: meta["plan"].as_str().unwrap_or_default().into(),
+                    status: s["status"].as_str().unwrap_or_default().into(),
+                    created: s["created"].as_i64().unwrap_or(0),
+                    current_period_end: s["items"]["data"][0]["current_period_end"].as_i64(),
+                    discounted: s["discounts"].as_array().is_some_and(|d| !d.is_empty()),
+                    cancel_at_period_end: s["cancel_at_period_end"].as_bool().unwrap_or(false),
+                });
+            }
+            after = data
+                .last()
+                .and_then(|p| p["id"].as_str())
+                .map(str::to_string);
+            if page["has_more"] != true || after.is_none() {
+                break;
+            }
+        }
+        Ok(out)
     }
 }
 

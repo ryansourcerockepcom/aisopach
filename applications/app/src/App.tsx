@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
-import { LIVE, intake, proposeExtraction, proposeMapping } from "./live/api.ts";
+import { LIVE, intake, me, proposeExtraction, proposeMapping } from "./live/api.ts";
 import { Session } from "./live/auth.ts";
 import { Account } from "./screens/Account.tsx";
+import { Admin } from "./screens/Admin.tsx";
 import { Cases } from "./screens/Cases.tsx";
 import { demoPriorBooking } from "./banks.ts";
 import { BankScreen } from "./screens/Bank.tsx";
@@ -66,7 +67,8 @@ type Tab =
   | "bank"
   | "glossary"
   | "settings"
-  | "account";
+  | "account"
+  | "admin";
 
 /** The sections, grouped by the job someone came to do; each with one line on what it is for. */
 const NAV: { group: string; items: [Tab, string, string][] }[] = [
@@ -111,10 +113,11 @@ const FOOT_NAV: [Tab, string, string][] = [
   ["settings", "Project settings", "This project's standard, jurisdiction, effective date, prices, units and currency"],
   ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
 ];
-const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV].map(([k, l]) => [k, l])) as Record<
-  Tab,
-  string
->;
+/** Shown to the admin only; the server checks again on every admin call. */
+const ADMIN_NAV: [Tab, string, string][] = [["admin", "Admin", "Prices, promo codes for free months, and subscribers"]];
+const LABEL = Object.fromEntries(
+  [...NAV.flatMap((g) => g.items), ...FOOT_NAV, ...ADMIN_NAV].map(([k, l]) => [k, l]),
+) as Record<Tab, string>;
 
 const LARGE = "aisopach-forecast/large-text";
 const LOOK = "aisopach-forecast/look";
@@ -261,6 +264,12 @@ function Workbench({
     if (k !== "cases") setOpen(null);
     window.scrollTo(0, 0);
   };
+  // The admin sees the admin panel; the server checks again on every call.
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    if (session) void me(session).then((m) => setIsAdmin(!!m.isAdmin)).catch(() => setIsAdmin(false));
+  }, [session]);
+  const footNav = isAdmin ? [...FOOT_NAV, ...ADMIN_NAV] : FOOT_NAV;
   // Find anything: every screen, every well and the common actions, from one box (Ctrl+K, ⌘K or "/").
   const [finding, setFinding] = useState(false);
   useEffect(() => {
@@ -345,9 +354,15 @@ function Workbench({
       { id: "do:demo", group: "Do", label: "Load the demo book", hint: "Replaces the book; the change is in History", run: loadDemo },
       ...standard,
     ];
-    return [...screens, ...views, ...actions, ...org, ...wells];
+    const admin: PaletteItem[] = isAdmin
+      ? [
+          ...ADMIN_NAV.map(([k, label, hint]) => ({ id: `go:${k}`, group: "Go to", label, hint, run: () => go(k) })),
+          { id: "do:promo", group: "Do", label: "Make a promo code (free months)", hint: "Admin", run: () => go("admin") },
+        ]
+      : [];
+    return [...screens, ...views, ...actions, ...admin, ...org, ...wells];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, large, projects]);
+  }, [book, large, projects, isAdmin]);
 
   const navItem = ([k, label, hint]: [Tab, string, string]) => (
     <li key={k}>
@@ -460,7 +475,7 @@ function Workbench({
             </div>
           ))}
           <div className="navgroup foot-nav">
-            <ul>{FOOT_NAV.map(navItem)}</ul>
+            <ul>{footNav.map(navItem)}</ul>
           </div>
         </nav>
         <div className="main">
@@ -535,7 +550,10 @@ function Workbench({
             personal={{ who, setWho, large, setLarge, look, setLook }}
           />
         )}
-        {tab === "account" && session && <Account session={session} onSignOut={onSignOut} />}
+        {tab === "account" && session && (
+          <Account session={session} onSignOut={onSignOut} onAdmin={isAdmin ? () => go("admin") : undefined} />
+        )}
+        {tab === "admin" && session && isAdmin && <Admin session={session} />}
       </main>
       <footer className="foot">
         <span className="cell">{book.cases.length} wells</span>
