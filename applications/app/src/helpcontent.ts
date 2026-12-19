@@ -154,6 +154,20 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    key: "export",
+    title: "Export",
+    what: "Build any report the way you want it, then get it as PDF, Excel, CSV or a ZIP of everything.",
+    steps: [
+      "Pick the report: standard or detailed cash flow, one-liner, one-liner with each well's cash flow, monthly, or summary only.",
+      "Pick the wells: all, a saved report group, a filter, or ticked by hand. Tick 'leave out' flags per well.",
+      "Pick categories, price decks (side by side, summed or the difference), years, monthly years and fiscal year start.",
+      "Choose totals: every well, subtotals by up to three fields, or totals only, and how to rank wells.",
+      "Choose columns (product, gross/WI/net, cumulative) and the one-liner columns and PV rates.",
+      "Set the look: page size, title, watermark, logo, $ or M$ or MM$, decimals, and which sections to print.",
+      "Preview, then download. Save the setup as a format, or save the run to open again later.",
+    ],
+  },
+  {
     key: "deal",
     title: "Value a deal",
     what: "What to pay for wells, minerals or royalties.",
