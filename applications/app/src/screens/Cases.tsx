@@ -15,14 +15,19 @@ type Props = {
   setOpen: (id: string | null) => void;
   /** Wells already ticked on arrival (from the tree's "Edit together"). */
   startPicked?: string[];
+  /** Opened from a field or lease in the tree: previous and next step through its wells, and back returns there. */
+  scope?: { ids: string[]; label: string };
+  onBack?: () => void;
 };
 
-export function Cases({ book, setBook, runs, open, setOpen, startPicked }: Props) {
+export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, onBack }: Props) {
   const [filter, setFilter] = useState("");
   const [picked, setPicked] = useState<Set<string>>(() => new Set(startPicked ?? []));
   const c = book.cases.find((x) => x.id === open);
   // Wells the engine could not run come first, so nothing that needs attention hides at the bottom.
-  const shown = book.cases
+  const byId = new Map(book.cases.map((x) => [x.id, x]));
+  const base = scope ? scope.ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])) : book.cases;
+  const shown = base
     .filter((x) => `${x.name} ${x.api} ${x.field ?? ""} ${x.lease} ${x.category}`.toLowerCase().includes(filter.toLowerCase()))
     .sort((a, b) => Number(!!runs.get(b.id)?.error) - Number(!!runs.get(a.id)?.error));
   if (c) {
@@ -43,7 +48,8 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked }: Props
         c={c}
         run={runs.get(c.id)}
         position={{ at: i + 1, of: order.length, prev: () => step(-1), next: () => step(1), prevName: order[(i - 1 + order.length) % order.length]?.name ?? "", nextName: order[(i + 1) % order.length]?.name ?? "" }}
-        back={() => setOpen(null)}
+        back={onBack ?? (() => setOpen(null))}
+        backLabel={scope?.label}
         openWell={(id) => setOpen(id)}
         addZoneHere={
           c.interest && c.interest !== "wi"

@@ -2052,6 +2052,7 @@ button.kpi.on {
 .chart .handle.held {
   stroke-width: 4;
   r: 9;
+}
 .bulkhead {
   display: flex;
   flex-wrap: wrap;
@@ -2395,4 +2396,45 @@ button.kpi.on {
   .assetpane .kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.viewmenu {
+  position: relative;
+}
+.viewmenu summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  font-size: 13px;
+  user-select: none;
+}
+.viewmenu summary::-webkit-details-marker {
+  display: none;
+}
+.viewlist {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  display: grid;
+  min-width: 190px;
+  background: var(--ink-1);
+  border: 1px solid var(--rule);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+}
+.viewlist button {
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 6px 10px;
+  color: var(--white);
+}
+[data-look="classic"] .viewlist button {
+  background: none;
+  border: 0;
+}
+.viewlist button:hover {
+  background: var(--phos-g);
 }

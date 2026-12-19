@@ -7,16 +7,6 @@ import type { Book } from "../workbench.ts";
 import type { Target } from "../workflow.ts";
 import { NextSteps } from "./NextSteps.tsx";
 
-/** Where people usually go next, in their words. */
-const TASKS: [string, string, string][] = [
-  ["scenarios", "What if prices fall?", "Your book under lower prices, higher costs or delays"],
-  ["groups", "Where is the value?", "By county, operator or lease, down to the well"],
-  ["deal", "What should I pay?", "Price an acquisition of wells, minerals or royalties"],
-  ["bank", "How much can I borrow?", "Your borrowing base on a bank's prices"],
-  ["typecurves", "Forecast new wells", "Build a type curve from wells you already have"],
-  ["import", "Add more data", "New production, reports or exports"],
-];
-
 const SECTION: Record<string, string> = {
   reserves: "Reserves",
   contingent: "Contingent resources",
@@ -29,7 +19,6 @@ export function DashboardScreen({
   onOpen,
   onDemo,
   onImport,
-  onGo,
   setBook,
   issues,
   onStep,
@@ -47,7 +36,6 @@ export function DashboardScreen({
   onOpen: (id: string) => void;
   onDemo: () => void;
   onImport: () => void;
-  onGo: (section: string) => void;
 }) {
   if (!book.cases.length)
     return (
@@ -106,15 +94,6 @@ export function DashboardScreen({
             <span className="label">{k.label}</span>
             <span className="num">{kpi(k.value, k.unit)}</span>
           </div>
-        ))}
-      </section>
-
-      <section className="tasks" aria-label="Questions you can ask">
-        {TASKS.map(([key, title, line]) => (
-          <button key={key} type="button" className="task" onClick={() => onGo(key)}>
-            <b>{title}</b>
-            <span>{line}</span>
-          </button>
         ))}
       </section>
 

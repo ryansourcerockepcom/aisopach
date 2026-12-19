@@ -68,3 +68,19 @@ test("copying settings from one project to others", () => {
   copySettings(kv, a, [b], "standard");
   assert.equal(loadIndex(kv).list.find((p) => p.id === b)?.standard, "SEC");
 });
+
+test("find anything reaches wells in other projects", async () => {
+  const { everywhere } = await import("./everywhere.ts");
+  const kv = store();
+  const a = loadIndex(kv).active;
+  writeBook(kv, a, withDefaults(demoBook("2026-11")));
+  const b = createProject(kv, "Other").active;
+  const jumps: unknown[] = [];
+  const items = everywhere(kv as unknown as Storage, loadIndex(kv), b, (id, to) => jumps.push([id, to]));
+  const well = items.find((i) => i.group === "Well")!;
+  assert.ok(well.hint!.includes("My project"));
+  well.run();
+  assert.equal((jumps[0] as [string, { open: string }])[0], a);
+  assert.ok((jumps[0] as [string, { open: string }])[1].open);
+  assert.ok(!items.some((i) => i.id === `project:${b}`), "the open project is not offered");
+});

@@ -31,7 +31,8 @@ type Props = {
   issues: Issue[];
   projects: ProjectIndex;
   projectName: string;
-  onOpenWell: (id: string) => void;
+  /** Opens a well; `scope` is the list it was opened from (prev and next step through it, back returns here). */
+  onOpenWell: (id: string, scope?: { ids: string[]; label: string; sub: string }) => void;
   onOpenProject: (id: string) => void;
   /** Open the well list with these wells ticked, to edit every field across them. */
   onEditTogether: (ids: string[]) => void;
@@ -171,6 +172,13 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
   ];
   const toTarget = (v: string): Target => (v.startsWith("l:") ? { leaseId: v.slice(2) } : { fieldId: v.slice(2) || null });
 
+  // Where the tree is now, to come back to from a well.
+  const here = sel.k === "project" ? "" : `${sel.k}:${sel.id ?? ""}`;
+  // A well opened from the tree steps through the wells of its lease (or its field, off a lease).
+  const scopeOf = (c: WellCase) => {
+    const peers = book.cases.filter((x) => (c.leaseId ? x.leaseId === c.leaseId : !x.leaseId && (x.fieldId ?? null) === (c.fieldId ?? null)));
+    return { ids: peers.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => x.id), label: c.lease || c.field || projectName, sub: c.leaseId ? `lease:${c.leaseId}` : `field:${c.fieldId ?? ""}` };
+  };
   // ---- tree rows ----
   const wellRow = (c: WellCase, depth: number) => (
     <div
@@ -181,7 +189,7 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
       title="Drag onto a field or lease to move it"
     >
       <span className="caret" />
-      <button type="button" className="tlabel" onClick={() => onOpenWell(c.id)}>
+      <button type="button" className="tlabel" onClick={() => onOpenWell(c.id, scopeOf(c))}>
         <span className={`dot ${c.category === "PDP" ? "full" : ""}`} aria-hidden="true" />
         {c.name} <span className="chip">{c.category}</span>
       </button>
@@ -515,7 +523,7 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
                         />
                       </td>
                       <td>
-                        <button type="button" className="link" onClick={() => onOpenWell(c.id)}>
+                        <button type="button" className="link" onClick={() => onOpenWell(c.id, { ids: shownWells.map((w) => w.id), label: title, sub: here })}>
                           {c.name}
                         </button>
                       </td>
