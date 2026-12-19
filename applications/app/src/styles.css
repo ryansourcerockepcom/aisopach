@@ -1652,6 +1652,7 @@ button.kpi.on {
   margin-bottom: 2px;
 }
 .mapcredit {
+  max-width: 75%;
   position: absolute;
   right: 0;
   bottom: 0;

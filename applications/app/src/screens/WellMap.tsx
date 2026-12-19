@@ -7,15 +7,23 @@ import { resourceClass } from "../engine/engine.ts";
 import type { Book, WellCase } from "../workbench.ts";
 import { download } from "./Reports.tsx";
 
-/** Background maps. The tile servers see only which map squares are shown, never the wells. */
+/**
+ * Background maps, all free to use in a paid product. USGS National Map services are US public domain (USGS asks
+ * for the credit shown); NRCan's Canada Base Map is under the Open Government Licence – Canada, which needs the
+ * credit shown. Neither covers the rest of the world, where the background stays blank. The tile servers see only
+ * which map squares are shown, never the wells.
+ */
+const USGS = (svc: string) => (z: number, x: number, y: number) => [`https://basemap.nationalmap.gov/arcgis/rest/services/${svc}/MapServer/tile/${z}/${y}/${x}`];
+const NRCAN = (svc: string) => `https://maps-cartes.services.geo.ca/server2_serveur2/rest/services/BaseMaps/${svc}/MapServer/tile`;
+const USGS_CREDIT = "Map services and data available from U.S. Geological Survey, National Geospatial Program";
 const BASES = {
-  streets: { label: "Streets", url: (z: number, x: number, y: number) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, credit: "© OpenStreetMap contributors", max: 19 },
-  topo: { label: "Topographic", url: (z: number, x: number, y: number) => `https://tile.opentopomap.org/${z}/${x}/${y}.png`, credit: "© OpenStreetMap contributors, SRTM · style © OpenTopoMap (CC-BY-SA)", max: 17 },
-  satellite: {
-    label: "Satellite",
-    url: (z: number, x: number, y: number) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
-    credit: "Imagery © Esri, Maxar, Earthstar Geographics",
-    max: 19,
+  imagery: { label: "Satellite / aerial (USGS, US)", url: USGS("USGSImageryOnly"), credit: `Imagery: USDA, ${USGS_CREDIT}`, max: 16 },
+  topo: { label: "Topographic (USGS, US)", url: USGS("USGSTopo"), credit: USGS_CREDIT, max: 16 },
+  canada: {
+    label: "Roads and places (NRCan, Canada)",
+    url: (z: number, x: number, y: number) => [`${NRCAN("CBMT_CBCT_GEOM_3857")}/${z}/${y}/${x}`, `${NRCAN("CBMT_TXT_3857")}/${z}/${y}/${x}`],
+    credit: "Contains information licensed under the Open Government Licence – Canada. © Natural Resources Canada",
+    max: 15,
   },
   none: { label: "No background", url: null, credit: "", max: 20 },
 } as const;
@@ -87,7 +95,10 @@ export function WellMapScreen({ book, title, onOpen, onTable }: { book: Book; ti
   const [size, setSize] = useState({ w: 900, h: 560 });
   const [base, setBase] = useState<Base>(() => {
     const b = localStorage.getItem(BASE_KEY) as Base | null;
-    return b && b in BASES ? b : "streets";
+    if (b && b in BASES) return b;
+    // Canadian wells get the Canadian map; everything else starts on US aerial imagery.
+    const ca = book.cases.filter((c) => c.lat != null && (c.country === "CA" || (c.lat ?? 0) > 49.2)).length;
+    return ca > book.cases.filter((c) => c.lat != null).length / 2 ? "canada" : "imagery";
   });
   const [colorBy, setColorBy] = useState<ColorBy>("category");
   const [field, setField] = useState("");
@@ -182,7 +193,7 @@ export function WellMapScreen({ book, title, onOpen, onTable }: { book: Book; ti
     for (let ty = Math.max(0, y0); ty <= Math.min(n - 1, y1); ty++)
       for (let tx = x0; tx <= x1; tx++) {
         const wx = ((tx % n) + n) % n;
-        tiles.push({ key: `${z}/${tx}/${ty}`, src: url(z, wx, ty), x: tx * TILE - origin.x, y: ty * TILE - origin.y });
+        url(z, wx, ty).forEach((src, i) => tiles.push({ key: `${i}/${z}/${tx}/${ty}`, src, x: tx * TILE - origin.x, y: ty * TILE - origin.y }));
       }
   }
 
