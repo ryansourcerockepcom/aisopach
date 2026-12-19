@@ -73,6 +73,7 @@ export const BULK_FIELDS: BulkField[] = [
   { key: "operator", label: "Operator", kind: "text", apply: (c, v) => ({ ...c, operator: String(v ?? "") }) },
   { key: "basin", label: "Basin", kind: "text", apply: (c, v) => ({ ...c, basin: String(v ?? "") }) },
   { key: "formation", label: "Formation", kind: "text", apply: (c, v) => ({ ...c, formation: String(v ?? "") }) },
+  { key: "field", label: "Field", kind: "text", apply: (c, v) => ({ ...c, field: String(v ?? "") }) },
   { key: "lease", label: "Lease", kind: "text", apply: (c, v) => ({ ...c, lease: String(v ?? "") }) },
   { key: "leaseEnd", label: "Lease ends", kind: "month", apply: (c, v) => ({ ...c, leaseEnd: v ? String(v) : null }) },
 ];

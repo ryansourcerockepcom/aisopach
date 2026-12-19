@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
 import { DeclineChart } from "../charts.tsx";
 import {
@@ -94,11 +95,11 @@ export function NumberField({
     </label>
   );
 }
-function TextField({ label, value, onChange, placeholder }: { label: string; value: string | undefined | null; onChange: (v: string) => void; placeholder?: string }) {
+function TextField({ label, value, onChange, placeholder, list }: { label: string; value: string | undefined | null; onChange: (v: string) => void; placeholder?: string; list?: string }) {
   return (
     <label className="field">
       <span>{label}</span>
-      <input value={value ?? ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      <input value={value ?? ""} placeholder={placeholder} list={list} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
 }
@@ -243,7 +244,7 @@ export function WellDetail({
       </nav>
 
       {tab === "forecast" && <ForecastTab c={c} run={run} set={set} />}
-      {tab === "facts" && <FactsTab c={c} set={set} />}
+      {tab === "facts" && <FactsTab book={book} c={c} set={set} />}
       {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
       {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
       {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
@@ -597,14 +598,35 @@ function TrendEditor({ trend, onChange, unit }: { trend: Trend | null; onChange:
 
 // ---------- facts ----------
 
-function FactsTab({ c, set }: { c: WellCase; set: (p: Partial<WellCase>) => void }) {
+function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<WellCase>) => void }) {
+  const leaseField = fieldFromLease(book, c);
   return (
     <div className="two">
+      <datalist id="org-leases">
+        {(book.leases ?? []).map((l) => (
+          <option key={l.id} value={l.name} />
+        ))}
+      </datalist>
+      <datalist id="org-fields">
+        {(book.fields ?? []).map((f) => (
+          <option key={f.id} value={f.name} />
+        ))}
+      </datalist>
       <section className="panel">
         <h2>Identity</h2>
         <TextField label="Name" value={c.name} onChange={(v) => set({ name: v })} />
         <TextField label="API or UWI" value={c.api} onChange={(v) => set({ api: v })} placeholder="42-329-41001 or 100/01-02-003-04W5/00" />
-        <TextField label="Lease or unit" value={c.lease} onChange={(v) => set({ lease: v })} />
+        {/* Typing a new name makes that field or lease in the project (Projects, fields and leases). */}
+        <TextField label="Lease or unit" value={c.lease} onChange={(v) => set({ lease: v })} list="org-leases" />
+        {leaseField ? (
+          <label className="field">
+            <span>Field</span>
+            <input value={c.field ?? ""} readOnly title="Set by the lease. Move the lease to another field on Projects, fields and leases." />
+            <small className="muted">From its lease, {c.lease}</small>
+          </label>
+        ) : (
+          <TextField label="Field" value={c.field} onChange={(v) => set({ field: v })} list="org-fields" />
+        )}
         <TextField label="Operator" value={c.operator} onChange={(v) => set({ operator: v })} />
         <label className="field">
           <span>Notes</span>

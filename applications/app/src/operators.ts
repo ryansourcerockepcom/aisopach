@@ -68,6 +68,7 @@ export const caseSetsFor = (mode: "sec" | "prms"): CaseSet[] =>
 export const GROUP_FIELDS = [
   ["category", "Reserve category"],
   ["class", "Class (1P, 2P, 1C, …)"],
+  ["field", "Field"],
   ["lease", "Lease"],
   ["operator", "Operator"],
   ["county", "County"],
@@ -86,7 +87,9 @@ export function attrOf(c: WellCase, f: GroupField): string {
       ? c.category
       : f === "class"
         ? classOf(c.category)
-        : f === "lease"
+        : f === "field"
+          ? c.field
+          : f === "lease"
           ? c.lease
           : f === "operator"
             ? c.operator

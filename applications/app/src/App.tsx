@@ -30,24 +30,28 @@ import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
 import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
+import { syncOrg } from "./org.ts";
+import { loadIndex, openProject, type ProjectIndex, readBook, writeBook } from "./projects.ts";
+import { ProjectsScreen } from "./screens/Projects.tsx";
 
-const STORE = "aisopach-forecast/book/v1";
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
-function load(): Book {
+/** The open project's book (a project not yet saved starts empty). */
+function load(projectId: string): Book {
   try {
-    const raw = localStorage.getItem(STORE);
-    if (raw) return withDefaults(JSON.parse(raw) as Book);
+    const b = readBook(localStorage, projectId);
+    if (b) return withDefaults(b);
   } catch {
     // a damaged store starts a fresh book
   }
-  return emptyBook(thisMonth());
+  return withDefaults(emptyBook(thisMonth()));
 }
 
 type Tab =
   | "dashboard"
   | "import"
   | "cases"
+  | "projects"
   | "groups"
   | "scenarios"
   | "risk"
@@ -71,6 +75,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["dashboard", "Home", "What your reserves are worth, and the next step of the job in hand"],
       ["import", "Add data", "Drop in production, reports or exports from other software"],
       ["cases", "Wells", "Every well: its forecast, costs and interest"],
+      ["projects", "Projects, fields and leases", "Switch project, and see or arrange wells by field and lease"],
       ["checks", "Checks", "What to fix in the data before the numbers go out"],
     ],
   },
@@ -123,11 +128,37 @@ export function App() {
   }, [session]);
   if (session && state === "checking") return <div className="signin muted">Loading…</div>;
   if (session && state === "out") return <SignIn session={session} onSignedIn={() => setState("in")} />;
-  return <Workbench session={session} onSignOut={() => void session?.signOut().then(() => setState("out"))} />;
+  return <Projects session={session} onSignOut={() => void session?.signOut().then(() => setState("out"))} />;
 }
 
-function Workbench({ session, onSignOut }: { session: Session | null; onSignOut: () => void }) {
-  const [book, setRaw] = useState<Book>(load);
+/** Each project is its own book; switching project opens the workbench afresh on that book. */
+function Projects({ session, onSignOut }: { session: Session | null; onSignOut: () => void }) {
+  const [projects, setProjects] = useState<ProjectIndex>(() => loadIndex(localStorage));
+  return (
+    <Workbench
+      key={projects.active}
+      session={session}
+      onSignOut={onSignOut}
+      projects={projects}
+      setProjects={setProjects}
+    />
+  );
+}
+
+function Workbench({
+  session,
+  onSignOut,
+  projects,
+  setProjects,
+}: {
+  session: Session | null;
+  onSignOut: () => void;
+  projects: ProjectIndex;
+  setProjects: (ix: ProjectIndex) => void;
+}) {
+  const projectId = projects.active;
+  const projectName = projects.list.find((p) => p.id === projectId)?.name ?? "Project";
+  const [book, setRaw] = useState<Book>(() => load(projectId));
   // Who is making changes, for the change history; set on the History screen, kept in this browser.
   const [who, setWho] = useState(() => localStorage.getItem(WHO) || "You");
   useEffect(() => {
@@ -135,11 +166,12 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
   }, [who]);
   // Every change to the book goes through here, so the change history records it.
   const setBook = useCallback(
-    (f: Book | ((b: Book) => Book)) => setRaw((b) => withAudit(b, typeof f === "function" ? f(b) : f, who)),
+    // Wells stay linked to their fields and leases by name (org.ts), whatever screen made the change.
+    (f: Book | ((b: Book) => Book)) => setRaw((b) => withAudit(b, syncOrg(typeof f === "function" ? f(b) : f), who)),
     [who],
   );
   const [tab, setTab] = useState<Tab>(() =>
-    new URLSearchParams(location.search).has("checkout") ? "account" : load().cases.length ? "dashboard" : "import",
+    new URLSearchParams(location.search).has("checkout") ? "account" : book.cases.length ? "dashboard" : "import",
   );
   const [open, setOpen] = useState<string | null>(null);
   const [large, setLarge] = useState(() => localStorage.getItem(LARGE) === "1");
@@ -166,8 +198,8 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
   // Every number on screen is formatted in the book's units and currency; set before the screens draw.
   setDisplay(book.settings.display);
   useEffect(() => {
-    localStorage.setItem(STORE, JSON.stringify(book));
-  }, [book]);
+    writeBook(localStorage, projectId, book);
+  }, [book, projectId]);
   const ev = useMemo(() => evaluate(book), [book]);
   const issues = useMemo(() => checkBook(book, ev.runs), [book, ev]);
   const toFix = issues.filter((i) => i.severity !== "info").length;
@@ -216,9 +248,29 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
       id: `well:${c.id}`,
       group: "Well",
       label: c.name,
-      hint: [c.category, c.api, c.lease, c.operator, c.formation].filter(Boolean).join(" · "),
+      hint: [c.category, c.api, c.field, c.lease, c.operator, c.formation].filter(Boolean).join(" · "),
       run: () => openCase(c.id),
     }));
+    // Projects, fields and leases: open a project, or go to a field or lease and its wells.
+    const org: PaletteItem[] = [
+      ...projects.list
+        .filter((p) => p.id !== projectId)
+        .map((p) => ({ id: `project:${p.id}`, group: "Project", label: `Open project ${p.name}`, hint: `${p.wells} wells`, run: () => setProjects(openProject(localStorage, p.id)) })),
+      ...(book.fields ?? []).map((f) => ({
+        id: `field:${f.id}`,
+        group: "Field",
+        label: f.name,
+        hint: `${book.cases.filter((c) => c.fieldId === f.id).length} wells · ${projectName}`,
+        run: () => go("projects", `field:${f.id}`),
+      })),
+      ...(book.leases ?? []).map((l) => ({
+        id: `lease:${l.id}`,
+        group: "Lease",
+        label: l.name,
+        hint: [`${book.cases.filter((c) => c.leaseId === l.id).length} wells`, (book.fields ?? []).find((f) => f.id === l.fieldId)?.name].filter(Boolean).join(" · "),
+        run: () => go("projects", `lease:${l.id}`),
+      })),
+    ];
     const standard = (["sec", "prms", "ni51"] as const).map((m) => ({
       id: `std:${m}`,
       group: "Do",
@@ -227,6 +279,8 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
       run: () => setStandard(m),
     }));
     const actions: PaletteItem[] = [
+      { id: "do:project", group: "Do", label: "New project", hint: "Projects, fields and leases", run: () => go("projects", "new") },
+      { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Projects, fields and leases", run: () => go("projects") },
       {
         id: "do:addwell",
         group: "Do",
@@ -248,9 +302,9 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
       { id: "do:demo", group: "Do", label: "Load the demo book", hint: "Replaces the book; the change is in History", run: loadDemo },
       ...standard,
     ];
-    return [...screens, ...views, ...actions, ...wells];
+    return [...screens, ...views, ...actions, ...org, ...wells];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, large]);
+  }, [book, large, projects]);
 
   const navItem = ([k, label, hint]: [Tab, string, string]) => (
     <li key={k}>
@@ -283,6 +337,20 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
           </span>
           <span className="product">Forecast</span>
         </div>
+        <label className="projectpick" title="The project open now. Each project has its own fields, leases, wells, prices and reports.">
+          <span className="sr">Project</span>
+          <select
+            value={projectId}
+            onChange={(e) => (e.target.value === "+" ? go("projects", "new") : setProjects(openProject(localStorage, e.target.value)))}
+          >
+            {projects.list.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+            <option value="+">New project…</option>
+          </select>
+        </label>
         <span className="where" aria-hidden="true">
           {LABEL[tab]}
         </span>
@@ -387,6 +455,18 @@ function Workbench({ session, onSignOut }: { session: Session | null; onSignOut:
           <Cases book={book} setBook={setBook} runs={ev.runs} open={open} setOpen={setOpen} />
         )}
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
+        {tab === "projects" && (
+          <ProjectsScreen
+            key={sub ?? "projects"}
+            book={book}
+            setBook={setBook}
+            runs={ev.runs}
+            projects={projects}
+            setProjects={setProjects}
+            onOpen={openCase}
+            focus={sub}
+          />
+        )}
         {tab === "groups" && <GroupsScreen book={book} runs={ev.runs} onOpen={openCase} />}
         {tab === "scenarios" && <ScenariosScreen book={book} set={caseSet} setSet={setCaseSet} />}
         {tab === "risk" && <RiskScreen book={book} set={caseSet} setSet={setCaseSet} />}

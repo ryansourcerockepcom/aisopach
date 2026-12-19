@@ -39,6 +39,7 @@ const WELL_FIELDS: [keyof WellCase, string][] = [
   ["wi", "WI"],
   ["nri", "NRI"],
   ["operator", "operator"],
+  ["field", "field"],
   ["lease", "lease"],
   ["county", "county"],
   ["state", "state or province"],
@@ -123,6 +124,8 @@ export function diffBooks(a: Book, b: Book): Change[] {
   };
   named("Price deck", a.settings.priceDecks, b.settings.priceDecks);
   named("Type curve", a.typeCurves, b.typeCurves);
+  named("Field", a.fields, b.fields);
+  named("Lease", a.leases, b.leases);
   named("Report", a.reports as { id: string; name: string }[] | undefined, b.reports as { id: string; name: string }[] | undefined);
   // Bookings: saved, deleted, locked.
   const ba = new Map((a.bookings ?? []).map((x) => [x.id, x]));

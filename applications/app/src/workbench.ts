@@ -42,12 +42,18 @@ import { DEFAULT_DISPLAY, type Display } from "./format.ts";
 import type { AuditEntry } from "./audit.ts";
 import { type Zone, zoneReady } from "./zones.ts";
 import type { ReportSpec } from "./reports.ts";
+import { syncOrg } from "./org.ts";
 
 export interface WellCase {
   id: string;
   name: string;
   api: string;
   lease: string;
+  /** The book's lease this well is on (org.ts keeps it in step with `lease`, the name). */
+  leaseId?: string | null;
+  /** The field the well is in, by name; its lease's field when the lease has one (org.ts keeps it in step). */
+  field?: string;
+  fieldId?: string | null;
   operator: string;
   county?: string;
   state?: string;
@@ -222,8 +228,34 @@ export interface SavedTypeCurve {
   notes?: string;
 }
 
+/** A field: a named area that holds leases and wells (as in PHDWin). */
+export interface Field {
+  id: string;
+  name: string;
+  basin?: string;
+  state?: string;
+  county?: string;
+  notes?: string;
+  /** Made because a well named it (not added by hand); goes again when no well uses it. */
+  auto?: boolean;
+}
+/** A lease or unit: holds wells, and may sit in a field. */
+export interface Lease {
+  id: string;
+  name: string;
+  fieldId?: string | null;
+  /** The lease or unit number, a lessor or a contract reference. */
+  number?: string;
+  notes?: string;
+  /** Made because a well named it (not added by hand); goes again when no well uses it. */
+  auto?: boolean;
+}
+
 export interface Book {
   cases: WellCase[];
+  /** Fields and leases in this project; wells link to them (org.ts). */
+  fields?: Field[];
+  leases?: Lease[];
   settings: Settings;
   typeCurves?: SavedTypeCurve[];
   /** Bookings saved for rollforwards and lookbacks. */
@@ -268,7 +300,8 @@ export const defaultSettings = (asOf: string): Settings => ({
 /** A book saved by an earlier version, brought up to this one (missing settings take their defaults). */
 export function withDefaults(b: Book): Book {
   const base = defaultSettings(b.settings?.asOf ?? new Date().toISOString().slice(0, 7));
-  return {
+  // Books from before projects had fields and leases: each lease name on a well becomes a lease.
+  return syncOrg({
     ...b,
     cases: b.cases ?? [],
     settings: {
@@ -279,7 +312,7 @@ export function withDefaults(b: Book): Book {
     },
     typeCurves: b.typeCurves ?? [],
     bookings: b.bookings ?? [],
-  };
+  });
 }
 
 export const emptyBook = (asOf: string): Book => ({
