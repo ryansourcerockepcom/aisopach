@@ -4,6 +4,8 @@
 // the browser.
 import type { ExportSpec, ReportFlags, ReportGroup, SavedRun } from "./exportsuite.ts";
 import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
+import { addsOf, type WellProject } from "./wellprojects.ts";
+import type { DrillSchedule } from "./schedule.ts";
 import {
   type CaseClassMeta,
   type Dashboard,
@@ -118,6 +120,8 @@ export interface WellCase {
   versions?: Versions;
   /** Forecast review (walk through the wells): looked at and right, or flagged to come back to. */
   review?: { status: "ok" | "flag"; note?: string; at: string; asOf: string } | null;
+  /** Incremental projects on the well: workovers, recompletions, refracs, lift (wellprojects.ts). */
+  projects?: WellProject[];
   /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
   report?: ReportFlags | null;
   capex: { month: string; usd: number; note?: string }[];
@@ -317,6 +321,8 @@ export interface Book {
   exportFormats?: ExportSpec[];
   reportGroups?: ReportGroup[];
   exportRuns?: SavedRun[];
+  /** The drilling schedule: rigs, pace and the order undeveloped wells are drilled (schedule.ts). */
+  schedule?: DrillSchedule | null;
   /** Company name and logo printed on reports. */
   brand?: { company: string; logo: string | null };
   /** Every change to the book, oldest first (audit.ts). */
@@ -514,6 +520,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     cumOil: c.history.reduce((a, h) => a + h.oil, 0),
     cumGas: c.history.reduce((a, h) => a + h.gas, 0),
     crown: c.canada ? crownSpecFor(c, canadaSettings(s)) : null,
+    adds: addsOf(c.projects),
     ...overTime(c, s, costFree),
   };
 }

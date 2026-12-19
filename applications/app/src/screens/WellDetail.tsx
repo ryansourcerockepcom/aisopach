@@ -65,14 +65,16 @@ import {
   runOne,
 } from "../workbench.ts";
 import { ReportView } from "./Reports.tsx";
+import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
 
-type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "cashflow" | "history";
+type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
 const TABS: [Tab, string][] = [
   ["forecast", "Forecast"],
   ["interest", "Category and interest"],
   ["costs", "Costs, prices and taxes"],
   ["overtime", "Changes over time"],
+  ["projects", "Projects"],
   ["cashflow", "Cash flow"],
   ["history", "Production history"],
   ["facts", "Well facts"],
@@ -277,6 +279,7 @@ export function WellDetail({
       {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
       {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
       {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
+      {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}
       {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
       {tab === "history" && <HistoryTab c={c} set={set} />}
     </>

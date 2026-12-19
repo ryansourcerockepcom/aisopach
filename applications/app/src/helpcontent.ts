@@ -169,6 +169,18 @@ export const GUIDES: Guide[] = [
     ],
   },
   {
+    key: "capital",
+    title: "Capital plan",
+    what: "Schedule the rigs that drill your undeveloped wells, and rank every project to see which ones your capital pays for.",
+    steps: [
+      "Set the rigs, the first spud date, rig days a well, and days from spud to first production.",
+      "Put the wells in drilling order with the arrows; leave out any you are not drilling.",
+      "Apply the dates: each well gets its first production month, and its capital moves to its spud month.",
+      "Add workovers, recompletions or refracs on a well's Projects tab. They show here, ranked, funded until the capital runs out.",
+    ],
+    tips: ["A project's value is the well with it less the well without it, so added life past the economic limit counts."],
+  },
+  {
     key: "versions",
     title: "Versions",
     what: "Keep more than one set of inputs on a well, such as last year's forecast or an upside, and choose which one the project runs.",
