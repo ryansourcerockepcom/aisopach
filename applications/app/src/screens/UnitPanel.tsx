@@ -1,6 +1,7 @@
 // A group case's own panel: its type, members, Compile (with Compiled / Unresolved), and the settings and results
 // for its type (GEL costs and the group limit, waterflood inputs, the consolidated income tax).
 import { useMemo, useState } from "react";
+import { addMonths } from "../engine/engine.ts";
 import { usd } from "../format.ts";
 import {
   compileUnit,
@@ -135,7 +136,7 @@ export function UnitPanel({ book, c, set, openWell }: { book: Book; c: WellCase;
         <>
           <h3>Group economic limit</h3>
           <div className="row">
-            <NumberField label="Months in a row of loss" value={u.consecutiveMonths ?? 3} onChange={(v) => putU({ consecutiveMonths: Math.max(1, Math.round(v ?? 3)) })} />
+            <NumberField label="Months in a row of loss" value={u.consecutiveMonths ?? book.settings.econLimit?.consecutiveMonths ?? 3} onChange={(v) => putU({ consecutiveMonths: Math.max(1, Math.round(v ?? book.settings.econLimit?.consecutiveMonths ?? 3)) })} />
             {u.type === "allocGel" && (
               <>
                 <NumberField label="Group costs, $ a month (8/8)" value={u.sharedFixedPerMonth ?? 0} onChange={(v) => putU({ sharedFixedPerMonth: v ?? 0 })} />
@@ -155,7 +156,14 @@ export function UnitPanel({ book, c, set, openWell }: { book: Book; c: WellCase;
             <p className="warn">{gel.error}</p>
           ) : gel ? (
             <p>
-              The group stops in <b>{gel.limitMonth ?? "none (it runs to the end of the forecast)"}</b>. Together the members are worth <b>{usd(gel.pv10)}</b> PV10
+              {gel.limitMonth ? (
+                <>
+                  The group's last producing month is <b>{addMonths(gel.limitMonth, -1)}</b>: its losses start in {gel.limitMonth}.
+                </>
+              ) : (
+                <>The group never reaches its limit: it runs to the end of the forecast.</>
+              )}{" "}
+              Together the members are worth <b>{usd(gel.pv10)}</b> PV10
               {u.type === "allocGel" ? `, after ${usd(gel.sharedCostTotal)} of group costs` : ""}.
             </p>
           ) : null}

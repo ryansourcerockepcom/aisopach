@@ -139,3 +139,22 @@ test("a backup reads back to the same book, and anything else is refused", () =>
   assert.throws(() => readBackup("{}"));
   assert.throws(() => readBackup("not json"));
 });
+
+test("cash flow tables discount the way PV10 does, under PHDWin conventions too", () => {
+  for (const conventions of [null, { volumes: "calendar" as const, discount: "continuous" as const, discountDate: "2026-12-01" }]) {
+    const b = { ...book, settings: { ...book.settings, conventions } };
+    const r = evaluate(b).runs;
+    const c = b.cases.find((x) => r.get(x.id)?.econ && (r.get(x.id)!.econ!.capex ?? 0) > 0) ?? b.cases[0]!;
+    const t = annualCashFlow(b, r, { caseId: c.id, cats: null });
+    assert.ok(close(totalsOf(t).disc as number, r.get(c.id)!.econ!.pv["10"]!, 1e-9), `${conventions?.discount ?? "midMonth"}`);
+  }
+});
+
+test("a sum plot and a losing case stay out of the one-liner's totals", () => {
+  const sp = { ...book.cases[0]!, id: "sp", name: "Sum plot", unit: { type: "sumPlot" as const, members: book.cases.slice(0, 2).map((c) => c.id) } };
+  const b = { ...book, cases: [...book.cases, sp] };
+  const r = evaluate(b).runs;
+  const t = oneLinePerWell(b, r);
+  assert.ok(!t.rows.some((row) => row.name === "Sum plot" || row.well === "Sum plot"));
+  for (const row of t.rows) assert.ok((row.netCf as number) > 0 || row.netCf == null);
+});

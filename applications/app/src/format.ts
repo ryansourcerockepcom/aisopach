@@ -144,6 +144,8 @@ export function tick(v: number): string {
   const a = Math.abs(v);
   if (a >= 1e6) return `${n1.format(v / 1e6)}M`;
   if (a >= 1e3) return `${n1.format(v / 1e3)}K`;
+  // Below 1 (a log axis's lower decades: 0.1, 0.01) show the digits, not "0".
+  if (a > 0 && a < 1) return String(Number(v.toPrecision(2)));
   return n0.format(v);
 }
 

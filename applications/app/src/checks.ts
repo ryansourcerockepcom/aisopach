@@ -78,6 +78,9 @@ export function checkBook(book: Book, runs: Map<string, CaseRun>): Issue[] {
       for (const c of list) add(c, "info", "Identity", "dup_name", `Another well has the same name (${list.filter((x) => x !== c).map((x) => x.category).join(", ")}).`);
 
   for (const c of book.cases) {
+    // Group cases (GELs, units, sum plots) take their volumes, costs and interests from their members, which are
+    // checked themselves; the well checks would only flag them for having no history or capital of their own.
+    if (c.unit) continue;
     const run = runs.get(c.id);
     const e = run?.econ ?? null;
     const costFree = isCostFree(c);

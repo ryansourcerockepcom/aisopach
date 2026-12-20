@@ -543,14 +543,15 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
           <h2>
             Wells {q ? `matching "${filter.trim()}"` : ""} ({shownWells.length})
           </h2>
-          {picked.size > 0 && (
+          {/* Always shown (its controls wait for a tick), so ticking a well never pushes the table down under the pointer. */}
+          {shownWells.length > 0 && (
             <div className="bulkbar row">
-              <b>
-                {picked.size} well{picked.size === 1 ? "" : "s"} ticked
+              <b className={picked.size ? "" : "muted"}>
+                {picked.size ? `${picked.size} well${picked.size === 1 ? "" : "s"} ticked` : "No wells ticked"}
               </b>
               <label className="field inline">
                 <span>Move to</span>
-                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
+                <select value={moveTo} disabled={!picked.size} onChange={(e) => setMoveTo(e.target.value)}>
                   <option value="">Pick a field or lease…</option>
                   {targets.map(([v, l]) => (
                     <option key={v} value={v}>
@@ -561,7 +562,7 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
               </label>
               <button
                 type="button"
-                disabled={!moveTo}
+                disabled={!moveTo || !picked.size}
                 onClick={() => {
                   tryEdit((b) => moveWells(b, [...picked], toTarget(moveTo)));
                   setPicked(new Set());
@@ -570,10 +571,10 @@ export function AssetsScreen({ book, setBook, runs, issues, projects, projectNam
               >
                 Move
               </button>
-              <button type="button" onClick={() => onEditTogether([...picked])} title="Every field of the ticked wells on one panel">
+              <button type="button" disabled={!picked.size} onClick={() => onEditTogether([...picked])} title="Every field of the ticked wells on one panel">
                 Edit them together
               </button>
-              <button type="button" className="link" onClick={() => setPicked(new Set())}>
+              <button type="button" className="link" disabled={!picked.size} onClick={() => setPicked(new Set())}>
                 Clear
               </button>
             </div>
