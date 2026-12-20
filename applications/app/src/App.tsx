@@ -845,6 +845,7 @@ function Workbench({
             focus={sub}
             onOpenWell={openCase}
             onOpenProject={(id) => setProjects(openProject(localStorage, id), { tab: "assets" })}
+            onJump={(id, to) => setProjects(openProject(localStorage, id), to as Entry)}
             onEditTogether={(ids) => {
               setOpen(null);
               setTab("cases");
