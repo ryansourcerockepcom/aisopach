@@ -12,6 +12,7 @@ import { evaluate, withDefaults } from "../workbench.ts";
 import { BadgeButton, ProjectBadge } from "./ProjectIcon.tsx";
 import { NeedsPassword, packProject, readTransferMeta, uniqueName, unpackProject } from "../transfer.ts";
 import { download } from "./Reports.tsx";
+import { checkAgainstSource, parseProjectDb, readProjectDb } from "../dbimport.ts";
 
 export function PortfolioScreen({
   projects,
@@ -96,6 +97,44 @@ export function PortfolioScreen({
                   setDone(`Transferred in "${fresh}" with ${b.cases.length} wells${fresh !== name ? ` (a project named "${name}" was already here, so this one is "${fresh}")` : ""}.`);
                 } catch (err) {
                   setDone(err instanceof NeedsPassword ? err.message : `Could not read the file: ${err instanceof Error ? err.message : String(err)}`);
+                }
+              }}
+            />
+          </label>
+          <label
+            className="button"
+            title="Bring in a project from a desktop reserves program that keeps its projects in SQL Server: run tools/db-export/Export-ProjectDatabase.ps1 on that PC to write a .project.json file, then pick it here. It becomes a new project."
+          >
+            From another program&apos;s database
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="sr"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                const db = parseProjectDb(await f.text());
+                if (!db) {
+                  setDone("That file is not a project database export (a .project.json file from the export tool).");
+                  return;
+                }
+                try {
+                  const r = readProjectDb(db);
+                  const b = withDefaults(r.book);
+                  const fresh = uniqueName(
+                    projects.list.map((x) => x.name),
+                    r.name,
+                  );
+                  const ix = createProject(kv, fresh, b);
+                  setProjects(ix);
+                  const chk = checkAgainstSource(b, evaluate(b).runs, r.results);
+                  const agree = chk.checked
+                    ? ` Against the source program's own results: ${chk.agree} of ${chk.checked} cases agree within 0.5%${chk.differ.length ? `; ${chk.differ.map((d) => `${d.name} (${d.what})`).join("; ")}` : ""}.`
+                    : "";
+                  setDone(`Brought in "${fresh}" with ${b.cases.length} cases.${agree} ${r.notes.join(" ")}`);
+                } catch (err) {
+                  setDone(`Could not read the project database: ${err instanceof Error ? err.message : String(err)}`);
                 }
               }}
             />
