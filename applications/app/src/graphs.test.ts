@@ -58,3 +58,8 @@ test("graph setups kept with the project show beside the browser's and save back
   g.deleteTemplate("t-team");
   assert.deepEqual((written as { id: string }[]).map((x) => x.id), ["t-shared-two"]);
 });
+
+test("a zoomed log axis is labelled with round numbers", () => {
+  assert.deepEqual(axisTicks(2.2, 22, true), [5, 10, 20]);
+  assert.deepEqual(axisTicks(0.1, 100, true), [0.1, 1, 10, 100]);
+});

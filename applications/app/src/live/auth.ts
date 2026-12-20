@@ -45,6 +45,18 @@ export class Session {
     return s.accessToken;
   }
 
+  /** Who is signed in, from the id token: their id (sub) and email. The API's access token carries no email. */
+  who(): { id: string; email: string | null } | null {
+    const part = this.client.session?.idToken?.split(".")[1];
+    if (!part) return null;
+    try {
+      const c = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/"))) as { sub?: string; email?: string };
+      return c.sub ? { id: c.sub, email: c.email ?? null } : null;
+    } catch {
+      return null;
+    }
+  }
+
   private expiresAt(): number {
     const part = this.client.session?.accessToken.split(".")[1];
     if (!part) return 0;

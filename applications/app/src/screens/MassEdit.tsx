@@ -58,6 +58,9 @@ function said(f: BulkField, v: Value): string {
   return String(v);
 }
 
+/** A number shown to at most 4 decimals (the full value stays stored until the cell is typed in). */
+const shownText = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? String(Math.round(v * 1e4) / 1e4) : String(v));
+
 export function MassEditScreen({ book, setBook, onOpen }: { book: Book; setBook: SetBook; onOpen: (id: string) => void }) {
   const [view, setView] = useState<"table" | "lookups">("table");
   return (
@@ -168,7 +171,7 @@ function Grid({ book, setBook, onOpen }: { book: Book; setBook: SetBook; onOpen:
   const cell = (c: WellCase, f: BulkField, row: number, col: number) => {
     const k = cellKey(c.id, f.key);
     const v = valueOf(c, f);
-    const shown = texts[k] ?? (v == null ? "" : String(toDisplay(f, v, d)));
+    const shown = texts[k] ?? (v == null ? "" : shownText(toDisplay(f, v, d)));
     const label = `${c.name} ${f.label}`;
     if (f.kind === "category")
       return (

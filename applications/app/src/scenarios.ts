@@ -10,7 +10,7 @@ import type { Conventions } from "./engine/engine.ts";
 import type { Hurdles } from "./prefs.ts";
 import type { QualifierUse } from "./qualifiers.ts";
 import type { ReportTable, Row } from "./reports.ts";
-import type { Book, CaseRun, Settings, WellCase } from "./workbench.ts";
+import { type Book, type CaseRun, outOfTotals, type Settings, type WellCase } from "./workbench.ts";
 
 export interface Scenario {
   id: string;
@@ -177,15 +177,22 @@ export function multiScenario(b: Book, sets: ScenarioRunSet[], mode: MultiMode):
       for (const m of MEASURES)
         cols.push({ key: `${s.id}_${m.key}`, label: `${s.name}${s.mult !== 1 ? ` (×${s.mult})` : ""}: ${m.label}`, kind: m.kind, sum: true });
   const rows: Row[] = [];
+  // Each scenario leaves out what the rest of the app does: sum plots, members a group reports instead, and
+  // cases that lose money there (counted as zero, not as a loss).
+  const outs = new Map(sets.map((s) => [s.id, outOfTotals(b, s.runs)]));
+  const counted = (s: ScenarioRunSet, id: string) => {
+    const run = s.runs.get(id);
+    return run?.econ && !outs.get(s.id)!.has(id) ? run : null;
+  };
   for (const c of b.cases) {
     if (c.report?.skip) continue;
-    if (!sets.some((s) => s.runs.get(c.id)?.econ)) continue;
+    if (!sets.some((s) => counted(s, c.id))) continue;
     const r: Row = { _id: c.id, well: c.name };
     for (const m of MEASURES) {
       let sum = 0;
       for (const s of sets) {
-        const run = s.runs.get(c.id);
-        const v = run?.econ ? m.get(run) * s.mult : null;
+        const run = counted(s, c.id);
+        const v = run ? m.get(run) * s.mult : null;
         if (!sumCols) r[`${s.id}_${m.key}`] = v;
         sum += v ?? 0;
       }
@@ -202,6 +209,7 @@ export function multiScenario(b: Book, sets: ScenarioRunSet[], mode: MultiMode):
     rows.push(tot);
   }
   if (sets.some((s) => s.mult === -1)) notes.push("A scenario with a -1 multiplier is subtracted, so a sum shows the difference between them.");
+  notes.push("Sum plots, members a group reports instead, and cases that lose money in a scenario are left out of it, as in every other total.");
   notes.push("Investments are carried in full in each scenario (PHDWin halves them in multi-scenario runs; that is not copied).");
   return {
     title: "Multi-scenario run",

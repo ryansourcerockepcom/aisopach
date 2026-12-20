@@ -67,6 +67,11 @@ export function TeamScreen({
     }
   };
   const link = book.shared;
+  // People are named by email. The server knows an email only when the sign-in sent one, so the signed-in person is
+  // named from their own sign-in, and anyone else without one by a short member number rather than a long id.
+  const me = session.who();
+  const person = (id: string, email?: string | null) =>
+    email ?? (me && id === me.id ? (me.email ? `${me.email} (you)` : "You") : `Member ${id.slice(0, 8)}`);
   const myTeam = link ? teams?.find((t) => t.team.id === link.teamId) : undefined;
   const latest = link ? myTeam?.projects.find((p) => p.id === link.projectId) : undefined;
   const canSave = myTeam && myTeam.role !== "viewer";
@@ -91,12 +96,12 @@ export function TeamScreen({
         {link ? (
           <>
             <p>
-              Shared with <b>{link.teamName}</b>. Your copy is version {link.version}, saved by {link.savedBy} on {when(link.savedAt)}.
+              Shared with <b>{link.teamName}</b>. Your copy is version {link.version}, saved by {person(link.savedBy)} on {when(link.savedAt)}.
               {behind && (
                 <>
                   {" "}
                   <b className="warn">
-                    Version {latest.version} is newer, saved by {latest.savedByEmail ?? latest.savedBy} on {when(latest.savedAt)}.
+                    Version {latest.version} is newer, saved by {person(latest.savedBy, latest.savedByEmail)} on {when(latest.savedAt)}.
                   </b>
                 </>
               )}
@@ -215,11 +220,11 @@ export function TeamScreen({
                 <tbody>
                   {t.members.map((m) => (
                     <tr key={m.userId}>
-                      <td>{m.email ?? m.userId}</td>
+                      <td>{person(m.userId, m.email)}</td>
                       <td>
                         {t.role === "owner" ? (
                           <select
-                            aria-label={`Role of ${m.email ?? m.userId}`}
+                            aria-label={`Role of ${person(m.userId, m.email)}`}
                             value={m.role}
                             disabled={busy}
                             onChange={(e) => void act(() => setRole(session, t.team.id, m.userId, e.target.value as Role))}
@@ -239,7 +244,7 @@ export function TeamScreen({
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => confirm(`Remove ${m.email ?? m.userId} from ${t.team.name}?`) && void act(() => removeMember(session, t.team.id, m.userId))}
+                            onClick={() => confirm(`Remove ${person(m.userId, m.email)} from ${t.team.name}?`) && void act(() => removeMember(session, t.team.id, m.userId))}
                           >
                             Remove
                           </button>
@@ -289,7 +294,7 @@ export function TeamScreen({
                         <td className="num">{p.wells}</td>
                         <td>{p.version}</td>
                         <td>
-                          {p.savedByEmail ?? p.savedBy}, {when(p.savedAt)}
+                          {person(p.savedBy, p.savedByEmail)}, {when(p.savedAt)}
                         </td>
                         <td className="rowacts">
                           <button
@@ -306,7 +311,14 @@ export function TeamScreen({
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => confirm(`Take ${p.name} out of ${t.team.name}? Copies people have keep working, but can no longer save.`) && void act(() => unshare(session, t.team.id, p.id))}
+                              onClick={() =>
+                                confirm(`Take ${p.name} out of ${t.team.name}? Copies people have keep working, but can no longer save.`) &&
+                                void act(async () => {
+                                  await unshare(session, t.team.id, p.id);
+                                  // This copy was the one shared: it no longer saves to the team, so stop saying it does.
+                                  if (link && link.teamId === t.team.id && link.projectId === p.id) setBook((b) => ({ ...b, shared: null }));
+                                })
+                              }
                             >
                               Take out of team
                             </button>

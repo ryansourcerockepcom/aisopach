@@ -70,3 +70,16 @@ test("a multi-scenario run with -1 on one scenario gives the difference", () => 
   const pvA = sep.rows.slice(0, -1).reduce((x, r) => x + (Number(r.a_pv) || 0), 0);
   assert.ok(Math.abs(Number(last.c_pv) - 2 * pvA) < 1e-3);
 });
+
+test("a multi-scenario run leaves money-losing cases out of its totals", async () => {
+  const { multiScenario } = await import("./scenarios.ts");
+  const { demoBook, evaluate } = await import("./workbench.ts");
+  const book = demoBook("2026-11");
+  const runs = evaluate(book).runs;
+  const loser = book.cases[0]!;
+  const r = runs.get(loser.id)!;
+  const lossRuns = new Map(runs);
+  lossRuns.set(loser.id, { ...r, econ: { ...r.econ!, netCf: -1000, pv: { ...r.econ!.pv, "10": -900 } } });
+  const t = multiScenario(book, [{ id: "a", name: "A", mult: 1, runs: lossRuns }], "separate");
+  assert.ok(!t.rows.some((row) => row._id === loser.id));
+});
