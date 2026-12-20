@@ -4138,3 +4138,14 @@ ul.checks { list-style: none; padding-left: 0; }
   border: 1px solid #1f1f1f;
   border-radius: 2px;
 }
+
+/* A case's forms in their own window. */
+.popout {
+  padding: 10px;
+}
+.popout .popforms > .subtabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ink-0);
+}

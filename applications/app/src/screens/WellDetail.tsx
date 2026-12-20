@@ -34,6 +34,7 @@ import {
 import { STATE_SEVERANCE } from "../engine/severance.ts";
 import { StreamsEditor } from "./TaxModels.tsx";
 import { ChildPanel, RiskTreePanel } from "./ProspectTools.tsx";
+import { PopOut } from "./PopOut.tsx";
 import type { LinkKind } from "../prospects.ts";
 import {
   boe,
@@ -175,7 +176,12 @@ export function WellDetail({
   remove: () => void;
   copy: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("forecast");
+  // While the forms float in their own window, the next case opens on the same section.
+  const [tab, setTabState] = useState<Tab>(() => (floatingForms ? floatingTab : "forecast"));
+  const setTab = (t: Tab) => {
+    floatingTab = t;
+    setTabState(t);
+  };
   // Which version of the inputs is being edited ("" = the base inputs); see qualifiers.ts.
   const [editing, setEditing] = useState("");
   // Other cases and other versions of this one drawn on the same graphs (PHDWin's related cases and qualifiers).
@@ -216,6 +222,15 @@ export function WellDetail({
     ? { ...curveEdit(c, run, set, false), off: "This group draws its members added up; open a member to adjust its forecast." }
     : curveEdit(c, run, set, chain.length > 1);
   const tabShown: Tab = memberGroup ? "facts" : tab;
+  // The forms can float in a window of their own (one per open case), live on the same project.
+  // It stays floating from case to case until brought back or closed.
+  const [popped, setPoppedState] = useState(() => floatingForms);
+  const setPopped = (f: boolean | ((x: boolean) => boolean)) =>
+    setPoppedState((x) => {
+      const next = typeof f === "function" ? f(x) : f;
+      floatingForms = next;
+      return next;
+    });
   // What the graph shows besides the curves: titles, report date, economic limit, tests, notes and lines.
   const fill = { name: c.name, field: c.field, lease: c.lease, operator: c.operator, county: c.county, state: c.state, asOf: book.settings.asOf };
   const gTitles = c.graph?.titles ?? { top: ["{name}", "{field} · {county}, {state}"], bottom: [] };
@@ -347,6 +362,7 @@ export function WellDetail({
 
       <VersionBar book={book} well={well} editing={editing} setEditing={setEditing} save={save} />
 
+      <FormsHost popped={popped} title={`${c.name}: ${TABS.find(([k]) => k === tabShown)?.[1] ?? ""}`} unpop={() => setPopped(false)}>
       <nav className="subtabs" aria-label="Well sections">
         {TABS.filter(([k]) => !memberGroup || k === "facts").map(([k, label]) => (
           <button key={k} type="button" className={tabShown === k ? "on" : ""} aria-current={tabShown === k ? "page" : undefined} onClick={() => setTab(k)}>
@@ -354,6 +370,13 @@ export function WellDetail({
           </button>
         ))}
         <span className="grow" />
+        <button
+          type="button"
+          onClick={() => setPopped((x) => !x)}
+          title={popped ? "Put the forms back on this page" : "Open the forms in a window of their own, beside the graphs (PHDWin's floating forms)"}
+        >
+          {popped ? "Bring the forms back" : "Forms in their own window"}
+        </button>
         <button type="button" onClick={copy} title="A copy with a new id, for an offset location">
           Copy well
         </button>
@@ -395,6 +418,28 @@ export function WellDetail({
           <DailyPanel c={c} set={set} />
         </>
       )}
+      </FormsHost>
+    </>
+  );
+}
+
+let floatingForms = false;
+let floatingTab: Tab = "forecast";
+
+/** The case's forms on the page, or in a window of their own with a note left on the page. */
+function FormsHost({ popped, title, unpop, children }: { popped: boolean; title: string; unpop: () => void; children: ReactNode }) {
+  if (!popped) return <>{children}</>;
+  return (
+    <>
+      <p className="panel row">
+        The forms are open in their own window.
+        <button type="button" onClick={unpop}>
+          Bring them back
+        </button>
+      </p>
+      <PopOut title={title} name="case-forms" onClose={unpop} keep={() => floatingForms}>
+        <div className="popforms">{children}</div>
+      </PopOut>
     </>
   );
 }
