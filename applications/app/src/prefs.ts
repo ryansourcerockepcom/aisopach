@@ -116,8 +116,24 @@ export interface GraphPrefs {
   notes: boolean;
   titles: boolean;
   grid: boolean;
+  /** How dark the grid lines are, 0 (faint) to 1 (black). */
+  gridDark: number;
+  /** Months of production tests to plot back from the last test (0: all of them). */
+  testMonths: number;
+  /** Draw the forecast only to the economic limit (off: on to the end of the forecast, past the limit, dotted). */
+  cutAtLimit: boolean;
 }
-export const DEFAULT_GRAPH_PREFS: GraphPrefs = { tests: true, reportLine: true, eclLine: true, notes: true, titles: true, grid: true };
+export const DEFAULT_GRAPH_PREFS: GraphPrefs = {
+  tests: true,
+  reportLine: true,
+  eclLine: true,
+  notes: true,
+  titles: true,
+  grid: true,
+  gridDark: 0.15,
+  testMonths: 0,
+  cutAtLimit: true,
+};
 const GP_STORE = "aisopach-graphprefs";
 let gpCache: GraphPrefs | null = null;
 const gpSubs = new Set<() => void>();

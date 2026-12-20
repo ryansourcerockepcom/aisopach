@@ -157,13 +157,14 @@ export function ProjectLists({ s, set }: { s: Settings; set: (p: Partial<Setting
   );
 }
 
-const GP_LABEL: [keyof GraphPrefs, string][] = [
+const GP_LABEL: [Exclude<keyof GraphPrefs, "gridDark" | "testMonths">, string][] = [
   ["titles", "Titles above and below"],
   ["reportLine", "Report date line"],
   ["eclLine", "Economic limit line"],
   ["tests", "Production tests"],
   ["notes", "Notes"],
   ["grid", "Grid lines"],
+  ["cutAtLimit", "Cut the forecast at the economic limit"],
 ];
 
 export function PersonalPrefs() {
@@ -181,6 +182,14 @@ export function PersonalPrefs() {
             {label}
           </label>
         ))}
+        <label className="field inline">
+          <span>Grid darkness</span>
+          <input type="range" min={0.05} max={0.8} step={0.05} value={gp.gridDark} onChange={(e) => setGraphPrefs({ gridDark: Number(e.target.value) })} />
+        </label>
+        <label className="field inline">
+          <span>Months of tests to plot (0: all)</span>
+          <input type="number" min={0} value={gp.testMonths} onChange={(e) => setGraphPrefs({ testMonths: Math.max(0, Number(e.target.value) || 0) })} />
+        </label>
       </div>
       <details>
         <summary>Keyboard shortcuts</summary>

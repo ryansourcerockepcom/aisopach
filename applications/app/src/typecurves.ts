@@ -164,6 +164,8 @@ export interface Probit {
   p50: number;
   p10: number;
   mean: number;
+  /** Swanson's mean, 0.3 P90 + 0.4 P50 + 0.3 P10 (the PHDWin probit plot shows it). */
+  swanson: number;
   ratio: number;
   mu: number;
   sigma: number;
@@ -197,5 +199,5 @@ export function probit(book: Book, runs: Map<string, CaseRun>, ids: string[], st
   const z10 = normInv(0.9);
   const p90 = Math.exp(mu - z10 * sigma);
   const p10 = Math.exp(mu + z10 * sigma);
-  return { points, p90, p50: Math.exp(mu), p10, mean: Math.exp(mu + (sigma * sigma) / 2), ratio: p10 / p90, mu, sigma };
+  return { points, p90, p50: Math.exp(mu), p10, mean: Math.exp(mu + (sigma * sigma) / 2), swanson: 0.3 * p90 + 0.4 * Math.exp(mu) + 0.3 * p10, ratio: p10 / p90, mu, sigma };
 }

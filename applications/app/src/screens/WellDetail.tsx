@@ -1,10 +1,10 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { dropSection, patchForVersion, SECTION_LABEL, SECTIONS, versionFor, viewWell } from "../qualifiers.ts";
 import { SegmentGraph } from "./SegmentGraph.tsx";
 import { fitDuong, fitSedm, logLogSlope, type ModelFit, parseRates, ratePoints, segmentFromFit } from "../forecasttools.ts";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
-import type { CurveEdit } from "../charts.tsx";
+import { type CurveEdit, MoneyChart, type Overlay } from "../charts.tsx";
 import { LayoutSwitch, WellGraphs } from "./WellGraphs.tsx";
 import { fromStart } from "../curveedit.ts";
 import {
@@ -74,7 +74,7 @@ import { LocationPanel } from "./WellLocation.tsx";
 import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 import { fillTitle } from "../casedata.ts";
-import { intangibleFor, investCatsOf } from "../prefs.ts";
+import { graphPrefs, intangibleFor, investCatsOf, subscribeGraphPrefs } from "../prefs.ts";
 import { unitStatus } from "../units.ts";
 import type { GraphAnnot } from "../charts.tsx";
 
@@ -163,6 +163,20 @@ export function WellDetail({
   const [tab, setTab] = useState<Tab>("forecast");
   // Which version of the inputs is being edited ("" = the base inputs); see qualifiers.ts.
   const [editing, setEditing] = useState("");
+  // Other cases and other versions of this one drawn on the same graphs (PHDWin's related cases and qualifiers).
+  const [compare, setCompare] = useState<string[]>([]);
+  const gp = useSyncExternalStore(subscribeGraphPrefs, graphPrefs);
+  const overlays = useMemo(() => {
+    const out = overlaysFor(book, c, compare);
+    // With "cut at the economic limit" off, the forecast carries on past the limit as a dotted line.
+    if (!gp.cutAtLimit && !c.unit) {
+      const lim = runOne(c, { ...book.settings, econLimit: { ...(book.settings.econLimit ?? {}), mode: "none" } });
+      const last = run?.econ?.lastMonth;
+      const past = declineSeries(c, lim, FORECAST_HORIZON_MONTHS).forecast.filter((p) => !last || p.month >= last);
+      if (past.length > 1) out.push({ label: "Past the economic limit", history: [], forecast: past });
+    }
+    return out;
+  }, [book, c, compare, gp.cutAtLimit, run]);
   const well = c;
   const versionRun = useMemo(
     () => (editing ? runOne(viewWell(well, editing), { ...book.settings, qualifiers: null }) : null),
@@ -284,7 +298,8 @@ export function WellDetail({
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
-        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} annot={annot} />
+        <CompareBar book={book} c={c} value={compare} onChange={setCompare} />
+        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} annot={annot} overlays={overlays} />
         {run?.forecast?.notes.length ? (
           <ul className="notes">
             {run.forecast.notes.map((n) => (
@@ -296,6 +311,13 @@ export function WellDetail({
           </ul>
         ) : null}
       </section>
+
+      {econ && econ.rows.length > 0 && (
+        <details className="panel">
+          <summary>Revenue and expense by year</summary>
+          <MoneyChart rows={econ.rows} />
+        </details>
+      )}
 
       <GraphNotesPanel c={c} set={set} />
 
@@ -1927,5 +1949,76 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
         Add an investment
       </button>
     </>
+  );
+}
+
+/** The graph overlays picked: "w:<id>" another case, "v:<name>" a version of this one ("v:" the base inputs). */
+function overlaysFor(book: Book, c: WellCase, picks: string[]): Overlay[] {
+  const out: Overlay[] = [];
+  for (const p of picks) {
+    if (p.startsWith("w:")) {
+      const o = book.cases.find((x) => x.id === p.slice(2));
+      if (!o) continue;
+      out.push({ label: o.name, ...declineSeries(o, runOne(o, book.settings)) });
+    } else if (p.startsWith("v:")) {
+      const q = p.slice(2);
+      const v = viewWell(c, q);
+      out.push({ label: q ? `Version: ${q}` : "Base inputs", ...declineSeries(v, runOne(v, { ...book.settings, qualifiers: null })) });
+    }
+  }
+  return out;
+}
+
+function CompareBar({ book, c, value, onChange }: { book: Book; c: WellCase; value: string[]; onChange: (v: string[]) => void }) {
+  const versions = [...new Set([...(book.settings.qualifiers?.names ?? []), ...Object.keys(c.versions ?? {})])];
+  const near = book.cases.filter((x) => x.id !== c.id && !x.zone && (x.field === c.field || x.lease === c.lease || x.formation === c.formation));
+  const rest = book.cases.filter((x) => x.id !== c.id && !x.zone && !near.includes(x));
+  const name = (p: string) => (p.startsWith("w:") ? (book.cases.find((x) => x.id === p.slice(2))?.name ?? "?") : p === "v:" ? "Base inputs" : `Version: ${p.slice(2)}`);
+  return (
+    <div className="row comparebar noprint">
+      <label className="field inline">
+        <span>Compare with</span>
+        <select
+          value=""
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v && !value.includes(v)) onChange([...value, v].slice(-5));
+          }}
+        >
+          <option value="">Add a case or version to the graphs…</option>
+          {versions.length > 0 && (
+            <optgroup label="Versions of this case">
+              <option value="v:">Base inputs</option>
+              {versions.map((q) => (
+                <option key={q} value={`v:${q}`}>
+                  {q}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {near.length > 0 && (
+            <optgroup label="Same field, lease or formation">
+              {near.map((x) => (
+                <option key={x.id} value={`w:${x.id}`}>
+                  {x.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          <optgroup label="Other cases">
+            {rest.map((x) => (
+              <option key={x.id} value={`w:${x.id}`}>
+                {x.name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+      {value.map((p) => (
+        <button key={p} type="button" className="mini" onClick={() => onChange(value.filter((x) => x !== p))} title="Take it off the graphs">
+          {name(p)} ✕
+        </button>
+      ))}
+    </div>
   );
 }

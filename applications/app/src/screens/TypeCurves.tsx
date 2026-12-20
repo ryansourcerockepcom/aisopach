@@ -388,7 +388,7 @@ function ProbitPanel({ p }: { p: Probit }) {
       </figure>
       <p className="muted small">
         Larger EURs to the right. {p.points.length} wells, Hazen plotting positions, SPEE Monograph 5 convention (P10 is the high case).
-        Mean {boe(p.mean)}.
+        Mean {boe(p.mean)}; Swanson's mean {boe(p.swanson)}.
       </p>
       <TrumpetPlot eurs={p.points.map((x) => x.eur)} />
     </section>
