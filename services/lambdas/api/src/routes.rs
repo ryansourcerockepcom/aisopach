@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::admin::{self, plans_on_sale};
 use crate::assist::{self, Input, Job, Status};
 use crate::feedback;
+use crate::payzone;
 use crate::{
     Caller, CheckoutItem, Claude, Config, Jobs, Objects, Payments, Req, Resp, Store, is_admin,
 };
@@ -75,6 +76,13 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
         ("POST", "/v1/assist/map") | ("POST", "/v1/assist/extract") => {
             match gate(cfg, store, caller, req).await {
                 Ok(()) => assist_start(cfg, store, jobs, caller, req, path.ends_with("map")).await,
+                Err(r) => r,
+            }
+        }
+        ("POST", "/v1/payzone/quote") | ("POST", "/v1/payzone/start") => {
+            match gate(cfg, store, caller, req).await {
+                Ok(()) if path.ends_with("quote") => payzone_quote(cfg, caller, req),
+                Ok(()) => payzone_start(cfg, store, jobs, caller, req).await,
                 Err(r) => r,
             }
         }
@@ -768,6 +776,9 @@ pub async fn run_job<S: Store, O: Objects, C: Claude>(
         job.message = Some(message);
         store.put_job(&job).await
     };
+    if let Input::Evaluate { .. } = &job.input {
+        return run_evaluation(cfg, store, objects, claude, job, today).await;
+    }
     let body = match &job.input {
         Input::Map { rows } => assist::map_request(a, rows),
         Input::Extract { key } => {
@@ -791,6 +802,7 @@ pub async fn run_job<S: Store, O: Objects, C: Claude>(
                 Err(m) => return fail(job, m).await,
             }
         }
+        Input::Evaluate { .. } => unreachable!("handled above"),
     };
     let response = match claude.messages(&body, assist::beta_header(a)).await {
         Ok(r) => r,
@@ -819,6 +831,7 @@ pub async fn run_job<S: Store, O: Objects, C: Claude>(
     let checked = assist::answer(&response).and_then(|ans| match &job.input {
         Input::Map { rows } => assist::check_map(&ans, rows),
         Input::Extract { .. } => assist::check_extract(&ans),
+        Input::Evaluate { .. } => unreachable!("handled above"),
     });
     match checked {
         Ok(result) => {
@@ -828,6 +841,327 @@ pub async fn run_job<S: Store, O: Objects, C: Claude>(
         }
         Err(m) => fail(job, m).await,
     }
+}
+
+// ---------- PayZone ----------
+
+#[derive(Deserialize)]
+struct QuoteReq {
+    files: Vec<payzone::FileSize>,
+}
+
+/// What a data room would cost to evaluate, before anything is uploaded or run.
+fn payzone_quote(cfg: &Config, caller: &Caller, req: &Req) -> Resp {
+    let (Some(pz), Some(a)) = (&cfg.payzone, &cfg.assist) else {
+        return refused(503, "payzone_off", "PayZone is not switched on yet.");
+    };
+    let Ok(r) = serde_json::from_slice::<QuoteReq>(&req.body) else {
+        return refused(400, "bad_request", "Send the files' names and sizes.");
+    };
+    if let Err(m) = room_fits(pz, r.files.len(), r.files.iter().map(|f| f.bytes).sum()) {
+        return refused(400, "too_big", &m);
+    }
+    resp(
+        200,
+        json!(payzone::quote(pz, a, &r.files, is_admin(cfg, caller))),
+    )
+}
+
+fn room_fits(pz: &payzone::PayzoneConfig, files: usize, bytes: u64) -> Result<(), String> {
+    if files == 0 {
+        return Err("Add the data room's files first.".into());
+    }
+    if files > pz.max_files {
+        return Err(format!(
+            "Up to {} files an evaluation. Leave out what is not needed.",
+            pz.max_files
+        ));
+    }
+    if bytes > pz.max_total_bytes {
+        return Err(format!(
+            "Up to {} MB an evaluation. Leave out what is not needed.",
+            pz.max_total_bytes / 1_048_576
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StartReq {
+    keys: Vec<String>,
+    depth: payzone::Depth,
+    #[serde(default)]
+    valuation_date: Option<String>,
+    #[serde(default)]
+    strip: Value,
+    #[serde(default)]
+    note: Option<String>,
+}
+
+/// Holds the quote's top from the credit (nothing for the owner), records the job and starts it in `ais-eval`.
+async fn payzone_start<S: Store, J: Jobs>(
+    cfg: &Config,
+    store: &S,
+    jobs: &J,
+    caller: &Caller,
+    req: &Req,
+) -> Resp {
+    let (Some(pz), Some(a)) = (&cfg.payzone, &cfg.assist) else {
+        return refused(503, "payzone_off", "PayZone is not switched on yet.");
+    };
+    let Ok(r) = serde_json::from_slice::<StartReq>(&req.body) else {
+        return refused(
+            400,
+            "bad_request",
+            "Send the uploaded files' keys and the depth.",
+        );
+    };
+    let own = format!("tenants/{}/uploads/", caller.tenant_id);
+    if r.keys
+        .iter()
+        .any(|k| !k.starts_with(&own) || k.contains(".."))
+    {
+        return refused(403, "not_yours", "A file is not in your account.");
+    }
+    if let Err(m) = room_fits(pz, r.keys.len(), 0) {
+        return refused(400, "too_big", &m);
+    }
+    let date = r
+        .valuation_date
+        .filter(|d| d.len() == 10)
+        .unwrap_or_else(|| req.today.clone());
+    let owner = is_admin(cfg, caller);
+    if !(owner && pz.owner_free) {
+        // The hold: the quote's top for these files, sized by name only (the sizes were checked at upload).
+        let files: Vec<payzone::FileSize> = r
+            .keys
+            .iter()
+            .map(|k| payzone::FileSize {
+                name: k.clone(),
+                bytes: 2_000_000,
+            })
+            .collect();
+        let q = payzone::quote(pz, a, &files, false);
+        let ledger = match store.ledger(&caller.tenant_id).await {
+            Ok(l) => l,
+            Err(e) => return internal(e),
+        };
+        if let Err(x) = ledger.authorize(q.hold_micros) {
+            return refused(
+                402,
+                x.code,
+                "Not enough credit for this evaluation. Add credit and try again.",
+            );
+        }
+    }
+    let job = Job {
+        id: uuid::Uuid::new_v4().to_string(),
+        tenant_id: caller.tenant_id.clone(),
+        user_id: caller.user_id.clone(),
+        input: Input::Evaluate {
+            keys: r.keys,
+            depth: r.depth,
+            valuation_date: date,
+            strip: r.strip,
+            note: r.note,
+            owner,
+        },
+        status: Status::Pending,
+        created: req.now_s,
+        result: None,
+        message: Some("Starting".into()),
+        charged_micros: 0,
+    };
+    if let Err(e) = store.put_job(&job).await {
+        return internal(e);
+    }
+    if let Err(e) = jobs.start_eval(&job.tenant_id, &job.id).await {
+        return internal(e);
+    }
+    resp(202, json!({ "jobId": job.id }))
+}
+
+/// One PayZone run: a digest of each file (a few at a time, progress in the job's message), then the settle call,
+/// then the charge. A run that fails before the settle answers charges nothing; tokens spent on a settle the checks
+/// refuse are still charged, as with assist.
+async fn run_evaluation<S: Store, O: Objects, C: Claude>(
+    cfg: &Config,
+    store: &S,
+    objects: &O,
+    claude: &C,
+    mut job: Job,
+    today: &str,
+) -> Result<(), String> {
+    use futures_util::stream::{self, StreamExt};
+    let (Some(pz), Some(a)) = (&cfg.payzone, &cfg.assist) else {
+        job.status = Status::Failed;
+        job.message = Some("PayZone is not switched on.".into());
+        return store.put_job(&job).await;
+    };
+    let Input::Evaluate {
+        keys,
+        depth,
+        valuation_date,
+        strip,
+        note,
+        owner,
+    } = job.input.clone()
+    else {
+        return Ok(());
+    };
+    let total = keys.len();
+    let read_one = |key: String| async move {
+        let name = key.rsplit('/').next().unwrap_or("file").to_string();
+        let digest: Result<(String, Value), String> = async {
+            let bytes = objects
+                .get(&key, cfg.upload_max_bytes)
+                .await?
+                .ok_or("The upload is no longer there.")?;
+            let body = if bytes.starts_with(b"%PDF-") {
+                payzone::digest_request(a, pz, &name, &payzone::DigestSource::Pdf(&bytes), b64)?
+            } else if let Some(media) = payzone::image_type(&bytes) {
+                payzone::digest_request(
+                    a,
+                    pz,
+                    &name,
+                    &payzone::DigestSource::Image(&bytes, media),
+                    b64,
+                )?
+            } else {
+                let f = intake::read(&name, &bytes, intake::Limits::default());
+                let mut text = all_text(&f);
+                if text.trim().is_empty() {
+                    text = sheets_text(&f);
+                }
+                payzone::digest_request(a, pz, &name, &payzone::DigestSource::Text(&text), b64)?
+            };
+            let r = claude
+                .messages(&body, assist::beta_header(a))
+                .await
+                .map_err(|e| {
+                    eprintln!("ais-eval: digest of a file failed: {e}");
+                    "The AI service did not answer for this file.".to_string()
+                })?;
+            let t = payzone::text_of(&r)?;
+            Ok((t, r))
+        }
+        .await;
+        (name, digest)
+    };
+    let mut done = 0usize;
+    let mut digests: Vec<(String, Result<String, String>)> = Vec::with_capacity(total);
+    let mut responses: Vec<Value> = Vec::new();
+    let mut reads =
+        stream::iter(keys.into_iter().map(read_one)).buffer_unordered(pz.concurrency.max(1));
+    while let Some((name, d)) = reads.next().await {
+        done += 1;
+        match d {
+            Ok((t, r)) => {
+                responses.push(r);
+                digests.push((name, Ok(t)));
+            }
+            Err(e) => digests.push((name, Err(e))),
+        }
+        job.message = Some(format!("Read {done} of {total} files"));
+        store.put_job(&job).await?;
+    }
+    digests.sort_by(|x, y| x.0.cmp(&y.0));
+    let unread: Vec<Value> = digests
+        .iter()
+        .filter_map(|(n, d)| d.as_ref().err().map(|e| json!({ "file": n, "why": e })))
+        .collect();
+    let book = |job: &Job, micros: i64| {
+        let entry = Entry {
+            at: today.to_string(),
+            kind: EntryKind::Usage,
+            micros: -micros,
+            reference: format!("payzone:{}", job.id),
+        };
+        let tenant = job.tenant_id.clone();
+        async move {
+            if micros > 0 {
+                store.book(&tenant, &entry).await.map(|_| ())
+            } else {
+                Ok(())
+            }
+        }
+    };
+    if digests.iter().all(|(_, d)| d.is_err()) {
+        // Nothing could be read: the digests that answered are not charged to a client, as nothing came of them.
+        job.status = Status::Failed;
+        job.message = Some("None of the files could be read. Nothing was charged.".into());
+        return store.put_job(&job).await;
+    }
+    job.message = Some("Settling the evaluation".into());
+    store.put_job(&job).await?;
+    let body = payzone::settle_request(a, pz, &digests, &valuation_date, depth, note.as_deref());
+    let settled = match claude.messages(&body, assist::beta_header(a)).await {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("ais-eval: settle failed: {e}");
+            job.status = Status::Failed;
+            job.message =
+                Some("The AI service did not answer. Nothing was charged; try again.".into());
+            return store.put_job(&job).await;
+        }
+    };
+    responses.push(settled.clone());
+    let ai_cost = payzone::cost(a, &responses);
+    let checked =
+        assist::answer(&settled).and_then(|v| payzone::check_settled(v, &valuation_date, &strip));
+    let wells = checked.as_ref().map(|(_, w)| *w).unwrap_or(1);
+    let charge = payzone::charge(
+        pz,
+        depth,
+        if checked.is_ok() { wells } else { 0 },
+        ai_cost,
+        owner,
+    );
+    // A refused settle charges the AI only (no base or well fees): the client got nothing to use.
+    let charge = if checked.is_ok() || (owner && pz.owner_free) {
+        charge
+    } else {
+        account::charge_micros(ai_cost, pz.markup_bps)
+    };
+    book(&job, charge).await?;
+    job.charged_micros = charge;
+    match checked {
+        Ok((inputs, wells)) => {
+            job.status = Status::Done;
+            job.message = None;
+            job.result = Some(json!({
+                "inputs": inputs,
+                "wells": wells,
+                "unread": unread,
+                "aiCostMicros": ai_cost,
+                "owner": owner && pz.owner_free,
+                "depth": depth,
+            }));
+            store.put_job(&job).await
+        }
+        Err(m) => {
+            job.status = Status::Failed;
+            job.message = Some(m);
+            store.put_job(&job).await
+        }
+    }
+}
+
+/// A sheet's rows as tab-separated text, for a digest of a spreadsheet.
+fn sheets_text(f: &intake::IntakeFile) -> String {
+    let mut out = String::new();
+    for s in &f.sheets {
+        out.push_str(&format!("## {}\n", s.name));
+        for row in &s.rows {
+            out.push_str(&row.join("\t"));
+            out.push('\n');
+        }
+    }
+    for c in &f.children {
+        out.push_str(&sheets_text(c));
+    }
+    out
 }
 
 /// The text of a file and everything in it (a Word document, or the documents in a ZIP).

@@ -28,6 +28,7 @@ pub mod assist;
 pub mod aws;
 pub mod feedback;
 pub mod myprojects;
+pub mod payzone;
 pub mod routes;
 pub mod teams;
 
@@ -61,6 +62,9 @@ pub struct Config {
     /// The AI features (`assist`); absent until Ryan switches them on with their prices.
     #[serde(default)]
     pub assist: Option<assist::AssistConfig>,
+    /// PayZone's prices and limits; absent: PayZone answers that it is not switched on.
+    #[serde(default)]
+    pub payzone: Option<payzone::PayzoneConfig>,
     /// The Cognito subs (`sub`) of the people who may use /v1/admin/* (deploy/14-admin.sh writes Ryan's). The access
     /// token carries no email, so an admin is named by sub, never by an email claim.
     #[serde(default)]
@@ -200,6 +204,14 @@ pub enum Expect {
 /// Starts an assist job in `ais-assist` without waiting for it.
 pub trait Jobs {
     fn start(&self, tenant: &str, id: &str) -> impl Future<Output = Result<(), String>> + Send;
+    /// A PayZone job, in `ais-eval` (its 15-minute limit); the assist function where none is set.
+    fn start_eval(
+        &self,
+        tenant: &str,
+        id: &str,
+    ) -> impl Future<Output = Result<(), String>> + Send {
+        self.start(tenant, id)
+    }
 }
 
 /// The Messages API: one request body in, the response JSON out.

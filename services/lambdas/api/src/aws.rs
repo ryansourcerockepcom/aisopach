@@ -911,6 +911,8 @@ impl Payments for Stripe {
 pub struct LambdaJobs {
     pub client: aws_sdk_lambda::Client,
     pub function: String,
+    /// `ais-eval`, for PayZone jobs; empty: they run in the assist function.
+    pub eval_function: String,
 }
 
 impl LambdaJobs {
@@ -918,22 +920,37 @@ impl LambdaJobs {
         Ok(LambdaJobs {
             client: aws_sdk_lambda::Client::new(sdk),
             function: env("AIS_ASSIST_FUNCTION")?,
+            eval_function: std::env::var("AIS_EVAL_FUNCTION").unwrap_or_default(),
         })
+    }
+}
+
+impl LambdaJobs {
+    async fn invoke(&self, function: &str, tenant: &str, id: &str) -> Result<(), String> {
+        let payload = serde_json::json!({ "tenantId": tenant, "jobId": id }).to_string();
+        self.client
+            .invoke()
+            .function_name(function)
+            .invocation_type(aws_sdk_lambda::types::InvocationType::Event)
+            .payload(aws_sdk_lambda::primitives::Blob::new(payload))
+            .send()
+            .await
+            .map_err(|e| format!("start job: {e}"))?;
+        Ok(())
     }
 }
 
 impl Jobs for LambdaJobs {
     async fn start(&self, tenant: &str, id: &str) -> Result<(), String> {
-        let payload = serde_json::json!({ "tenantId": tenant, "jobId": id }).to_string();
-        self.client
-            .invoke()
-            .function_name(&self.function)
-            .invocation_type(aws_sdk_lambda::types::InvocationType::Event)
-            .payload(aws_sdk_lambda::primitives::Blob::new(payload))
-            .send()
-            .await
-            .map_err(|e| format!("start assist job: {e}"))?;
-        Ok(())
+        self.invoke(&self.function, tenant, id).await
+    }
+    async fn start_eval(&self, tenant: &str, id: &str) -> Result<(), String> {
+        let f = if self.eval_function.is_empty() {
+            &self.function
+        } else {
+            &self.eval_function
+        };
+        self.invoke(f, tenant, id).await
     }
 }
 

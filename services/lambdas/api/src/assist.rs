@@ -112,6 +112,20 @@ pub enum Input {
     Extract {
         key: String,
     },
+    /// A PayZone evaluation of a whole data room (crate::payzone).
+    Evaluate {
+        keys: Vec<String>,
+        depth: crate::payzone::Depth,
+        valuation_date: String,
+        /// The price deck the app chose: `[{month, hh, wti}]`, or null.
+        #[serde(default)]
+        strip: Value,
+        #[serde(default)]
+        note: Option<String>,
+        /// Run by an admin: no charge in the app.
+        #[serde(default)]
+        owner: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
