@@ -208,6 +208,11 @@ export interface SegmentedStream {
   segments: Segment[];
   /** Segments are authored from the forecast start; the engine measures t from first production. */
   shift?: number;
+  /**
+   * A minor product's own end, months from the forecast start (PHDWin's padlock off). Missing: it runs until the case
+   * ends, with the major product.
+   */
+  endMonths?: number | null;
 }
 export const isSegmented = (s: unknown): s is SegmentedStream =>
   !!s &&
@@ -303,6 +308,7 @@ export function rateInSegment(seg: Segment, qi: number, tLocal: number): number 
 }
 export function segmentRate(s: SegmentedStream, tMonths: number): number {
   let t = Math.max(0, tMonths);
+  if (s.endMonths != null && s.endMonths >= 0 && t >= s.endMonths) return 0;
   let carry = 0;
   for (let i = 0; i < s.segments.length; i++) {
     const seg = at(s.segments, i);
@@ -1363,21 +1369,21 @@ export function buildForecast(i: ForecastInput): ForecastParams {
     if (mode !== "type_curve") mode = "manual";
   }
   if (i.segments?.oil?.segments?.length) {
-    oil = { segments: i.segments.oil.segments, shift: tStart };
+    oil = { segments: i.segments.oil.segments, shift: tStart, endMonths: i.segments.oil.endMonths ?? null };
     mode = "segments";
     notes.push(
       `Oil: ${i.segments.oil.segments.length} segment(s) from the forecast start.`,
     );
   }
   if (i.segments?.gas?.segments?.length) {
-    gas = { segments: i.segments.gas.segments, shift: tStart };
+    gas = { segments: i.segments.gas.segments, shift: tStart, endMonths: i.segments.gas.endMonths ?? null };
     mode = "segments";
     notes.push(
       `Gas: ${i.segments.gas.segments.length} segment(s) from the forecast start.`,
     );
   }
   if (i.segments?.water?.segments?.length)
-    water = { segments: i.segments.water.segments, shift: tStart };
+    water = { segments: i.segments.water.segments, shift: tStart, endMonths: i.segments.water.endMonths ?? null };
   const ratios = i.ratios ?? undefined;
   if (ratios?.gor?.length) notes.push("Gas forecast from oil × GOR trend.");
   if (ratios?.wor?.length || ratios?.waterCut?.length)

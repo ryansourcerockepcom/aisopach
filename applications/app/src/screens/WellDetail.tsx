@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { dropSection, patchForVersion, SECTION_LABEL, SECTIONS, versionFor, viewWell } from "../qualifiers.ts";
+import { SegmentGraph } from "./SegmentGraph.tsx";
 import { fitDuong, fitSedm, logLogSlope, type ModelFit, parseRates, ratePoints, segmentFromFit } from "../forecasttools.ts";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
@@ -676,6 +677,18 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
       )}
       {method === "segments" && (
         <ModelFitBar c={c} run={run} stream={stream} k={k} unit={unit} onFit={(seg) => setF({ segments: { ...(f.segments ?? {}), [stream]: { segments: [seg] } } })} />
+      )}
+      {method === "segments" && (f.segments?.[stream]?.segments.length ?? 0) > 0 && (
+        <SegmentGraph
+          value={f.segments![stream]!}
+          onChange={(sg) => setF({ segments: { ...(f.segments ?? {}), [stream]: sg } })}
+          history={c.history}
+          stream={stream}
+          startMonth={run?.forecast ? addMonths(run.forecast.firstProdMonth, run.forecast.tStart) : c.startMonth ?? addMonths(c.history.at(-1)?.month ?? "2026-01", 1)}
+          k={k}
+          unit={unit}
+          minor={stream !== (c.majorPhase ?? "oil")}
+        />
       )}
       {method === "segments" && (
         <SegmentEditor

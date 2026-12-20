@@ -4053,3 +4053,13 @@ ul.checks { list-style: none; padding-left: 0; }
   display: flex;
   align-items: center;
 }
+
+/* Segments edited on their own graph (SegmentGraph.tsx). */
+.seggraph svg { width: 100%; height: auto; outline: none; }
+.seggraph svg:focus-visible { box-shadow: 0 0 0 2px var(--accent, #2f6fde); }
+.seggraph .hist.oil { fill: #2e8b57; } .seggraph .hist.gas { fill: #c0392b; } .seggraph .hist.water { fill: #2f6fde; }
+.seggraph .fc.oil { stroke: #2e8b57; } .seggraph .fc.gas { stroke: #c0392b; } .seggraph .fc.water { stroke: #2f6fde; }
+.seggraph .fc { cursor: pointer; }
+.seggraph .handle { stroke: currentColor; cursor: move; }
+.seggraph .refline { stroke: var(--ink-3, #999); }
+.seggraph .walkline { stroke: #16a085; stroke-width: 1.5; }
