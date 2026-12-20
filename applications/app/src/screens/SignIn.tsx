@@ -261,7 +261,10 @@ export function SignIn({
               <span>
                 I accept the{" "}
                 <a href="/terms.html" target="_blank" rel="noopener">terms of use</a> and have read the{" "}
-                <a href="/privacy.html" target="_blank" rel="noopener">privacy policy</a>
+                <a href="/privacy.html" target="_blank" rel="noopener">privacy policy</a>, and I understand that
+                everything AIsopach generates, including reports and evaluations, is for information and analysis only,
+                must be verified by qualified third parties, and that AIsopach takes no responsibility for any valuation
+                or bid
               </span>
             </label>
             <div className="row">

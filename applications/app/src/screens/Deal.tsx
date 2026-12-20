@@ -14,6 +14,7 @@ import { DeclineChart } from "../charts.tsx";
 import { boe, gas, getDisplay, M3_PER_BBL, oil, pct, priceText, usd } from "../format.ts";
 import { Answer, Term } from "../help.tsx";
 import { type Book, type CaseRun, INTEREST_LABEL, isCostFree } from "../workbench.ts";
+import { Disclaimer } from "./Disclaimer.tsx";
 
 const RETURNS = [0.1, 0.15, 0.2, 0.25];
 
@@ -78,6 +79,7 @@ export function DealScreen({
           wells you pick.
         </p>
       </section>
+      <Disclaimer what="Deal values, bid prices and target-IRR results" />
 
       <div className="two">
         <section className="panel">

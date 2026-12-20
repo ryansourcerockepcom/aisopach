@@ -50,6 +50,7 @@ import { type Book, type CaseRun, declineSeries, newId, runOne } from "../workbe
 import { xlsx, zip } from "../xlsx.ts";
 import { download } from "./Reports.tsx";
 import { SECTIONS } from "../qualifiers.ts";
+import { Disclaimer } from "./Disclaimer.tsx";
 
 const VERSION_PREFIX = "version:";
 
@@ -258,6 +259,7 @@ export function ExportScreen({ book, setBook, runs, onOpen }: Props) {
           </button>
         </div>
       </section>
+      <Disclaimer what="Every PDF, Excel, CSV and graph you download" />
       {msg && <p className="panel muted">{msg}</p>}
       {savedRun && (
         <p className="panel warn">

@@ -2,6 +2,8 @@
 // frozen header row, column widths, and optional live formulas (a SUM total row). The workbook is the Office
 // Open XML package zipped without compression, which Excel, Numbers, LibreOffice and Google Sheets all open.
 
+import { DISCLAIMER_PARAS, DISCLAIMER_SHORT, DISCLAIMER_TITLE } from "./disclaimers.ts";
+
 export type XCell = string | number | null | { f: string };
 export interface XSheet {
   name: string;
@@ -207,8 +209,18 @@ export function zip(files: [string, Uint8Array][]): Uint8Array {
   return out;
 }
 
-/** The .xlsx bytes for these sheets. */
+/** The disclosure sheet added to the end of every workbook AIsopach generates. */
+export function disclaimerSheet(): XSheet {
+  return { name: "Disclaimer", header: [DISCLAIMER_TITLE], rows: DISCLAIMER_PARAS.map((p) => [p]), widths: [140] };
+}
+
+/** The sheets with the short disclosure under each sheet's title lines and the full notice as a last sheet. */
+export function withDisclaimer(sheets: XSheet[]): XSheet[] {
+  return [...sheets.map((s) => ({ ...s, preamble: [...(s.preamble ?? []), DISCLAIMER_SHORT] })), disclaimerSheet()];
+}
+
+/** The .xlsx bytes for these sheets, always carrying the disclosures. */
 export function xlsx(sheets: XSheet[]): Uint8Array {
   const enc = new TextEncoder();
-  return zip(workbookFiles(sheets).map(([n, s]) => [n, enc.encode(s)]));
+  return zip(workbookFiles(withDisclaimer(sheets)).map(([n, s]) => [n, enc.encode(s)]));
 }

@@ -63,6 +63,7 @@ import { PROVED } from "./engine/engine.ts";
 import { DEFAULT_DISPLAY } from "./format.ts";
 import { HelpPanel, type HelpView } from "./screens/HelpPanel.tsx";
 import { FeedbackAdmin } from "./screens/FeedbackAdmin.tsx";
+import { PrintDisclaimer } from "./screens/Disclaimer.tsx";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -419,6 +420,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
                 }}
               />
             )}
+            <PrintDisclaimer />
           </main>
         </div>
       </div>
@@ -998,6 +1000,7 @@ function Workbench({
         )}
         {tab === "admin" && session && isAdmin && <Admin session={session} />}
         {tab === "requests" && session && isAdmin && <FeedbackAdmin session={session} />}
+        <PrintDisclaimer />
       </main>
       <footer className="foot">
         {tab === "cases" && open && caseFoot(book, open, ev.runs)}

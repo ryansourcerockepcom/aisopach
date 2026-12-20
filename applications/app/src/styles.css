@@ -4101,6 +4101,7 @@ ul.checks { list-style: none; padding-left: 0; }
   flex-direction: row;
   align-items: center;
   gap: 0.4rem;
+}
 /* Saved to the server: a small status button in the top bar (screens/CloudChip.tsx). */
 .cloudchip {
   display: inline-flex;
@@ -4148,4 +4149,50 @@ ul.checks { list-style: none; padding-left: 0; }
   top: 0;
   z-index: 2;
   background: var(--ink-0);
+}
+
+/* Disclosures on reports and evaluations (disclaimers.ts) */
+.disclaimer {
+  border: 1px solid var(--rule);
+  border-left: 4px solid #d98c1f;
+  border-radius: 8px;
+  background: rgba(217, 140, 31, 0.08);
+  padding: 10px 14px;
+  font-size: 12.5px;
+  color: var(--fog);
+  line-height: 1.45;
+}
+.disclaimer p {
+  margin: 0;
+}
+.disclaimer details {
+  margin-top: 6px;
+}
+.disclaimer details p {
+  margin-top: 6px;
+}
+.disclaimer summary {
+  cursor: pointer;
+  color: var(--white);
+}
+.printdisclaimer {
+  display: none;
+}
+@media print {
+  .printdisclaimer {
+    display: block;
+    break-inside: avoid-page;
+    margin-top: 24px;
+    padding-top: 10px;
+    border-top: 1px solid #999;
+    font-size: 8.5pt;
+    color: #222;
+  }
+  .printdisclaimer h2 {
+    font-size: 10pt;
+    margin: 0 0 6px;
+  }
+  .printdisclaimer p {
+    margin: 0 0 5px;
+  }
 }
