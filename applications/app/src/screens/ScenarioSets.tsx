@@ -1,4 +1,4 @@
-// PHDWin's scenarios: named sets of dates, discounting, deck, versions, hurdles and cases. Pick the one the project
+// Scenarios: named sets of dates, discounting, deck, versions, hurdles and cases. Pick the one the project
 // runs on, edit each one's settings, case selection and links, and compare them in a multi-scenario run.
 import { useMemo, useState } from "react";
 import { useLabel } from "../qualifiers.ts";
@@ -72,7 +72,7 @@ export function ScenarioSetsScreen({ book, setBook, onOpen }: { book: Book; setB
           <p className="eyebrow">Scenarios</p>
           <h1>Scenarios</h1>
           <p className="muted">
-            A scenario is a named set of dates, discounting and chosen inputs, as in PHDWin. The one in use sets how the whole project runs.
+            A scenario is a named set of dates, discounting and chosen inputs. The one in use sets how the whole project runs.
             The Default scenario holds every case and runs on the project's own settings.
           </p>
         </div>
@@ -192,7 +192,7 @@ export function ScenarioSetsScreen({ book, setBook, onOpen }: { book: Book; setB
                   <option value="">The project's</option>
                   <option value="midMonth">Mid-month</option>
                   <option value="endMonth">End of month</option>
-                  <option value="continuous">Continuous (PHDWin)</option>
+                  <option value="continuous">Continuous</option>
                 </select>
               </label>
               <label className="field inline">

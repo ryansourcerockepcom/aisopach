@@ -62,7 +62,7 @@ export function steps(job: Job, book: Book, issues: Issue[]): Step[] {
     "data",
     "Bring production up to date",
     !book.cases.length
-      ? "No wells yet. Drop in production, a reserve report or an ARIES or PHDWin export."
+      ? "No wells yet. Drop in production, a reserve report, an ARIES export or a case table."
       : latest == null
         ? "No production history in the book."
         : lag != null && lag <= 3
@@ -141,7 +141,7 @@ export function steps(job: Job, book: Book, issues: Issue[]): Step[] {
     ];
   if (job === "deal")
     return [
-      mk("data", "Load the seller's data", book.cases.length ? `${book.cases.length} wells in the book.` : "Drop in the data room: production, the seller's report, ARIES or PHDWin exports.", book.cases.length > 0, { tab: "import" }, "Add data"),
+      mk("data", "Load the seller's data", book.cases.length ? `${book.cases.length} wells in the book.` : "Drop in the data room: production, the seller's report, ARIES exports or case tables.", book.cases.length > 0, { tab: "import" }, "Add data"),
       checks,
       mk(
         "decks",

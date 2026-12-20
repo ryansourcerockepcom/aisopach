@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyImport, nominalFromEffective, parseExpression, planImport, readAries, readCaseTable, readSource } from "./ariesimport.ts";
 import { rateAt } from "./engine/engine.ts";
-import { ariesFiles, phdwinFiles } from "./reports.ts";
+import { ariesFiles, caseTableFiles } from "./reports.ts";
 import { fromVendor } from "./vendors.ts";
 import { demoBook, evaluate, importText, runOne } from "./workbench.ts";
 
@@ -110,10 +110,10 @@ test("this app's ARIES export reads back to the same wells, within a few percent
   assert.equal(again.filter((p) => p.match).length, book.cases.length);
 });
 
-test("a PHDWin case table reads its interests, declines and costs", () => {
+test("a case table reads its interests, declines and costs", () => {
   const book = demoBook();
-  const t = phdwinFiles(book, evaluate(book).runs).table;
-  const src = readSource("phdwin.csv", t)!;
+  const t = caseTableFiles(book, evaluate(book).runs).table;
+  const src = readSource("case-table.csv", t)!;
   assert.equal(src.kind, "case_table");
   const ws = readCaseTable(src);
   assert.equal(ws.length, book.cases.length);

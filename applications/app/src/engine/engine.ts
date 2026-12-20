@@ -209,7 +209,7 @@ export interface SegmentedStream {
   /** Segments are authored from the forecast start; the engine measures t from first production. */
   shift?: number;
   /**
-   * A minor product's own end, months from the forecast start (PHDWin's padlock off). Missing: it runs until the case
+   * A minor product's own end, months from the forecast start (product unlocked). Missing: it runs until the case
    * ends, with the major product.
    */
   endMonths?: number | null;
@@ -1410,7 +1410,7 @@ export interface OwnershipStep {
   payoutMultiple?: number | null;
   payoutUsd?: number | null;
   /** Payout on the gross (8/8) cash flow instead of the net; with investments or not; with interest on the unpaid
-   * balance and a discount rate on the flows (PHDWin's payout options). */
+   * balance and a discount rate on the flows (payout options). */
   payoutBasis?: "net" | "gross" | null;
   payoutInvest?: boolean | null;
   payoutInterest?: number | null;
@@ -1468,7 +1468,7 @@ export interface SeveranceRates {
   gas: number;
   ngl?: number;
   note?: string;
-  /** A dollar rate on top of the percentage (PHDWin's StateTaxOilDollarRate): $ a barrel of oil and NGL, $ an mcf of gas. */
+  /** A dollar rate on top of the percentage: $ a barrel of oil and NGL, $ an mcf of gas. */
   oilPerBbl?: number | null;
   gasPerMcf?: number | null;
   /** Local (county, school, ad valorem) tax, a fraction of revenue, on top. */
@@ -1793,7 +1793,7 @@ export interface EconLimit {
   excludeOverhead?: boolean;
   /**
    * "first": end at the first run of losing months. "last": run on to the last month that clears the limit.
-   * "max": stop where cumulative cash flow peaks (PHDWin's Max Cum Cash Flow).
+   * "max": stop where cumulative cash flow peaks (max cum cash flow).
    */
   cut?: "first" | "last" | "max";
   /** YYYY-MM the case stops whatever its cash flow, with plugging that month. */
@@ -1875,7 +1875,7 @@ export const ADJUST_KEYS: {
 // ---------- economics over time (release 2) ----------
 
 /**
- * Operating costs from a month on (PHDWin expense segments, ARIES dated LOE lines). Each step holds until the
+ * Operating costs from a month on (expense segments, dated LOE lines). Each step holds until the
  * next; a field left out keeps the value in force before it. Values are in money of the step's own month:
  * escalation runs from the later of the step's month and the escalation start.
  */
@@ -1996,7 +1996,7 @@ export interface CaseEconInput {
   overheadPerMonth: number;
   /** `intangiblePct`: the intangible (IDC) share of this investment for income tax; missing uses the tax's IDC share. */
   /**
-   * `wi`: this investment's own working interest (PHDWin's custom interest) instead of the case's. `inServiceMonths`:
+   * `wi`: this investment's own working interest (custom interest) instead of the case's. `inServiceMonths`:
    * months after it is spent before it goes into service, when its tangible part starts to depreciate.
    */
   capex: { month: string; usd: number; note?: string; escalate?: boolean; intangiblePct?: number | null; wi?: number | null; inServiceMonths?: number | null }[];
@@ -2012,7 +2012,7 @@ export interface CaseEconInput {
   adValPct?: number | null;
   severance?: SeveranceChoice | null;
   severanceTable?: Record<string, StateSeverance>;
-  /** PHDWin's Streams settings: which interest each stream is figured on. Missing: taxes on NRI, costs on WI. */
+  /** Streams settings: which interest each stream is figured on. Missing: taxes on NRI, costs on WI. */
   streams?: Streams | null;
   tax?: IncomeTaxParams | null;
   adjust?: Adjust | null;
@@ -2043,7 +2043,7 @@ export interface CaseEconInput {
 }
 /**
  * Calculation conventions. The defaults are the engine's own (rate at mid-month times the month's days; monthly
- * compounding at mid-month). "PHDWin" conventions: volumes are the exact integral of the rate over the calendar
+ * compounding at mid-month). Calendar conventions: volumes are the exact integral of the rate over the calendar
  * days of each month, and cash is discounted continuously, exp(-r·days/365.25), from the discount date to the
  * first of the next month (end-of-month cash), with capital at the start of its month (so capital in the first
  * month is not discounted).
@@ -2060,7 +2060,7 @@ export interface Multipliers {
   gas?: number | null;
   water?: number | null;
 }
-export const PHDWIN_CONVENTIONS: Conventions = { volumes: "calendar", discount: "continuous" };
+export const CALENDAR_CONVENTIONS: Conventions = { volumes: "calendar", discount: "continuous" };
 const DAY_MS = 86_400_000;
 const dayNumber = (d: string) => {
   const [y, m, dd] = d.split("-").map(Number);
@@ -2862,7 +2862,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
       let reached: boolean;
       const opts = nxt.trigger === "payout" && (nxt.payoutBasis === "gross" || nxt.payoutInvest === false || nxt.payoutInterest || nxt.payoutDisc);
       if (opts) {
-        // PHDWin's payout options: the balance still to pay out grows at the interest rate; flows count discounted.
+        // Payout options: the balance still to pay out grows at the interest rate; flows count discounted.
         const g = nxt.payoutBasis === "gross" && wi > 0 ? 1 / wi : 1;
         const df = nxt.payoutDisc ? 1 / (1 + nxt.payoutDisc) ** ((payoutK + 0.5) / 12) : 1;
         const ri = nxt.payoutInterest ? (1 + nxt.payoutInterest) ** (1 / 12) - 1 : 0;

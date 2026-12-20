@@ -7,8 +7,8 @@
  * become interests and reversions, and price, tax, cost, capital and abandonment lines become the well's economics.
  * Lines it cannot use are listed, never guessed.
  *
- * PHDWin and other programs: a case table with one row a well (name, interests, decline parameters, costs), such as
- * PHDWin's case export or this app's own PHDWin export.
+ * Other programs: a case table with one row a well (name, interests, decline parameters, costs), such as
+ * a desktop program's case export or this app's own case table export.
  */
 import {
   addMonths,
@@ -544,7 +544,7 @@ function readLatLon(w: ImportedWell, lat: string, lon: string, bhLat: string, bh
   if (b) [w.bhLat, w.bhLon] = b;
 }
 
-/** A case table (one row a well): PHDWin's case export, this app's PHDWin export, or a similar sheet. */
+/** A case table (one row a well): a desktop program's case export, this app's case table export, or a similar sheet. */
 export function readCaseTable(s: Source): ImportedWell[] {
   const c = (...n: string[]) => col(s, ...n);
   const ix = {

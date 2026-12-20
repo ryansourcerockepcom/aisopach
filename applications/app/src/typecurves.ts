@@ -164,7 +164,7 @@ export interface Probit {
   p50: number;
   p10: number;
   mean: number;
-  /** Swanson's mean, 0.3 P90 + 0.4 P50 + 0.3 P10 (the PHDWin probit plot shows it). */
+  /** Swanson's mean, 0.3 P90 + 0.4 P50 + 0.3 P10 (the probit plot shows it). */
   swanson: number;
   ratio: number;
   mu: number;

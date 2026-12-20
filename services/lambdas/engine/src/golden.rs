@@ -1612,9 +1612,9 @@ fn the_export_files_are_byte_for_byte() {
     assert_eq!(a.property, p["aries"]["property"].as_str().unwrap());
     assert_eq!(a.economic, p["aries"]["economic"].as_str().unwrap());
     assert_eq!(a.readme, p["aries"]["readme"].as_str().unwrap());
-    let d = phdwin_export(&ex);
-    assert_eq!(d.table, p["phdwin"]["table"].as_str().unwrap());
-    assert_eq!(d.readme, p["phdwin"]["readme"].as_str().unwrap());
+    let d = case_table_export(&ex);
+    assert_eq!(d.table, p["case_table"]["table"].as_str().unwrap());
+    assert_eq!(d.readme, p["case_table"]["readme"].as_str().unwrap());
     assert_eq!(report_csv(&ex), p["reportCsv"].as_str().unwrap());
     let rows = parse_csv(&d.table, None);
     let back = read_third_party_forecast(&rows[1..]).unwrap();

@@ -1,4 +1,4 @@
-// PHDWin's other reports, as tables the Reports screen shows, prints and exports like the rest: waterfall, pie
+// More reports, as tables the Reports screen shows, prints and exports like the rest: waterfall, pie
 // (shares), capital planning, history and projection variance, cumulative histogram, input, ownership and
 // reversions, loan, cost depletion, models audit, memos, scenarios, reserve migration and scenario membership.
 // Report batches run any set of them (and the ready-made ones) together into one workbook.
@@ -570,7 +570,7 @@ export function membership(book: Book): ReportTable {
 
 // ---------- report batches ----------
 
-/** A saved set of reports run together (PHDWin's report batch): ready-made ids and these ids, in order. */
+/** A saved set of reports run together (a report batch): ready-made ids and these ids, in order. */
 export interface ReportBatch {
   id: string;
   name: string;
@@ -579,7 +579,7 @@ export interface ReportBatch {
 
 // ---------- static variables ----------
 
-/** PHDWin's Static Variables report: the tax rates each case runs on, and where they come from. */
+/** The Static Variables report: the tax rates each case runs on, and where they come from. */
 export function staticVariables(book: Book): ReportTable {
   const st = book.settings;
   const table = stateTaxTable(st);

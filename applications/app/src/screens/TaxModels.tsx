@@ -1,4 +1,4 @@
-// PHDWin's tax editor: the 33 state models with their rates (changeable per project), and the project's own tax
+// The tax editor: the state models with their rates (changeable per project), and the project's own tax
 // models with percentages, dollar rates, local tax, sliding scales, tranches and a balance (credit) pool. A case picks
 // a state or a model on its Costs tab. Models can be exported to a file and read back in.
 import { useState } from "react";
@@ -247,7 +247,7 @@ const STREAM_ROWS: { k: keyof Streams; label: string; def: StreamBasis }[] = [
 ];
 const BASIS_LABEL: Record<StreamBasis, string> = { nri: "Revenue interest (NRI)", wi: "Working interest (WI)", gross: "8/8 (gross)" };
 
-/** PHDWin's Streams settings: which interest each stream is figured on. `inherit` shows the project's choice as the default. */
+/** Streams settings: which interest each stream is figured on. `inherit` shows the project's choice as the default. */
 export function StreamsEditor({ v, set, inherit }: { v: Streams | null | undefined; set: (next: Streams | null) => void; inherit?: Streams | null }) {
   const put = (k: keyof Streams, b: string) => {
     const next: Streams = { ...(v ?? {}), [k]: b || null };

@@ -6,7 +6,7 @@ publish.workspace = true
 
 # "Drop everything at once": tells what each uploaded file is from its bytes, never its name alone, and turns
 # what it can into row grids for the engine's column detector (engine::parse). Spreadsheets (XLSX, XLSM, XLS,
-# ODS) through calamine; Word through its XML; CSV and TSV as text. PDFs and native ARIES / PHDWin databases
+# ODS) through calamine; Word through its XML; CSV and TSV as text. PDFs and native ARIES and other databases
 # are recognised and routed, not read here. Pure: bytes in, data out, no AWS, nothing executed.
 
 [dependencies]

@@ -1,4 +1,4 @@
-// The export suite: one set of choices behind every report, the way PHDWin's report runner and ARIES's report
+// The export suite: one set of choices behind every report, the way desktop reserves programs' report runners
 // streams work. Pick the report, the wells, the years (and how many monthly), the totals and subtotals, the columns
 // (any product, any stream, gross, working interest or net, as a running total if wanted), the look and the output.
 // This file is pure: it turns the book's runs into blocks of numbers. pdfreport.ts lays them out on pages and
@@ -987,7 +987,7 @@ export function runFromSaved(s: SavedRun): ExportResult {
   };
 }
 
-/** A format saved to a file so a colleague can load it (PHDWin calls these report packages). */
+/** A format saved to a file so a colleague can load it (a report package). */
 export const FORMAT_KIND = "aisopach-forecast/export-format";
 export function formatFile(spec: ExportSpec): string {
   return JSON.stringify({ kind: FORMAT_KIND, version: 1, spec }, null, 2);

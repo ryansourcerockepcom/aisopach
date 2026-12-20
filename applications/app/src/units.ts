@@ -1,4 +1,4 @@
-// Group cases, as PHDWin has them. A group case is a case (a WellCase with `unit`) that gathers other cases:
+// Group cases. A group case is a case (a WellCase with `unit`) that gathers other cases:
 //  - GEL unit: one economic limit for the members (they stop together); Allocation GEL also shares group costs.
 //  - Projection unit: sums the members' history; you forecast and run economics on the group.
 //  - Aggregate unit: sums history and forecasts, each member to the end of its forecast.

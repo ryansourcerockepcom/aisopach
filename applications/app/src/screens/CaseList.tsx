@@ -1,4 +1,4 @@
-// The case list's tools, as in PHDWin's Home ribbon: Sorts (grouped, with counts and totals), Filters (nested all/any
+// The case list's tools on the Home ribbon: Sorts (grouped, with counts and totals), Filters (nested all/any
 // rules, built-in ones), Search with options, bookmarks (F9), saved views, and a right-click menu on each well.
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {

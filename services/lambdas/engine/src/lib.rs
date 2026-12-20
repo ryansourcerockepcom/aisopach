@@ -2255,7 +2255,7 @@ pub enum LimitCut {
     #[default]
     First,
     Last,
-    /// Stop where cumulative cash flow peaks (PHDWin's Max Cum Cash Flow).
+    /// Stop where cumulative cash flow peaks (max cum cash flow).
     Max,
 }
 /// Ruling 63: all fifteen knobs, each neutral by default. Scenarios never touch the case.

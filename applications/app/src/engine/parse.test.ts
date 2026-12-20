@@ -16,7 +16,7 @@ import {
   num,
   parseCsv,
   parseMonth,
-  phdwinExport,
+  caseTableExport,
   REFUSAL_HEADING,
   readThirdPartyForecast,
   vendorHint,
@@ -106,7 +106,7 @@ test("detectColumns handles a long-by-product layout", () => {
 });
 test("vendor hints name the party whose file it is", () => {
   assert.equal(vendorHint(["PROPNUM", "P_DATE", "OIL"]), "ARIES");
-  assert.equal(vendorHint(["Case Name", "Oil"]), "PHDWin");
+  assert.equal(vendorHint(["Case Name", "Oil"]), "Case table");
   assert.equal(vendorHint(["Lease", "Oil"]), null);
 });
 
@@ -250,7 +250,7 @@ const exp = (input: CaseEconInput): ExportCase => ({
   input,
   econ: runCase(input),
 });
-test("ARIES and PHDWin exports carry the forecast the report valued, under the heading", () => {
+test("ARIES and case table exports carry the forecast the report valued, under the heading", () => {
   const a = ariesExport([exp(inp())], "2025-06-01", "NAV deck");
   assert.ok(a.property.startsWith(REFUSAL_HEADING));
   assert.ok(a.economic.startsWith(REFUSAL_HEADING));
@@ -261,12 +261,12 @@ test("ARIES and PHDWin exports carry the forecast the report valued, under the h
   assert.match(a.economic, /OIL,[\d.]+ X B\/D TO LIFE B\/[\d.]+ [\d.]+ EXP/);
   assert.match(a.economic, /,5,\d+,FME,NET,0\.5 0\.4 X FRAC/);
   assert.match(a.economic, /ABAN,60 X M\$/);
-  const p = phdwinExport([exp(inp())]);
+  const p = caseTableExport([exp(inp())]);
   assert.ok(p.table.startsWith(REFUSAL_HEADING));
   assert.match(p.table, /PV10_COMPANY_ANALYSIS,FLATTENED/);
   assert.match(p.readme, /No case was flattened/);
 });
-test("defect 28: segments are sequential lines, steps are dated NET lines, and PHDWin flags the flattening", () => {
+test("defect 28: segments are sequential lines, steps are dated NET lines, and the case table flags the flattening", () => {
   const segmented = inp({
     forecast: {
       ...inp().forecast,
@@ -289,12 +289,12 @@ test("defect 28: segments are sequential lines, steps are dated NET lines, and P
   assert.match(a.economic, /OIL,300 X B\/D LIFE B\/0\.5/);
   assert.match(a.economic, /NET,1 0\.8 X FRAC TO LIFE/);
   assert.match(a.economic, /NET,0\.5 0\.4 X FRAC 01\/2027 TO LIFE/);
-  const p = phdwinExport([exp(segmented)]);
+  const p = caseTableExport([exp(segmented)]);
   assert.match(p.readme, /WARNING: 1 case/);
   assert.match(p.table, /,Y(\r|$)/m);
 });
 test("a third party's table reads back in the form the export writes, marked as theirs", () => {
-  const table = phdwinExport([exp(inp())]).table;
+  const table = caseTableExport([exp(inp())]).table;
   const rows = parseCsv(table).slice(1);
   const r = readThirdPartyForecast(rows);
   assert.equal(r[0]?.name, "Case");

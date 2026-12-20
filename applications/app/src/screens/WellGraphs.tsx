@@ -77,7 +77,7 @@ export function LayoutSwitch() {
   const opts: [Layout, string, string][] = [
     ["four", "4 graphs", "Four graphs side by side, each with its own template"],
     ["one", "1 graph", "One large graph with the template bar and curve styles"],
-    ["none", "No graph", "Forms only, full width (PHDWin's Laptop and Blank views)"],
+    ["none", "No graph", "Forms only, full width (Laptop and Blank views)"],
   ];
   return (
     <fieldset className="seg layoutswitch" aria-label="Graphs shown">

@@ -20,7 +20,7 @@ import {
   oneLinePerWell,
   type Period,
   PERIOD_LABEL,
-  phdwinFiles,
+  caseTableFiles,
   readBackup,
   type ReportSpec,
   type ReportTable,
@@ -130,7 +130,7 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
           <h1>Print, export and build your own reports</h1>
           <p className="muted">
             Every report prints to PDF from your browser and exports to Excel with live totals. Exports to ARIES and
-            PHDWin keep you free to move.
+            case tables keep you free to move.
           </p>
         </div>
         <div className="row">
@@ -199,7 +199,7 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
       <section className="panel noprint">
         <h2>Export to other software, and back up</h2>
         <p className="muted small">
-          ARIES and PHDWin files carry each well's forecast, interest and start as those programs read them. The
+          ARIES files and the case table carry each well's forecast, interest and start. The
           backup is the whole book (wells, settings, type curves, bookings, reports) as one file.
         </p>
         <div className="row">
@@ -219,12 +219,12 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
             type="button"
             disabled={!wells.length}
             onClick={() => {
-              const p = phdwinFiles(book, runs);
-              download(`phdwin-import-${book.settings.asOf}.csv`, p.table, "text/csv");
-              download("phdwin-readme.txt", p.readme, "text/plain");
+              const p = caseTableFiles(book, runs);
+              download(`case-table-${book.settings.asOf}.csv`, p.table, "text/csv");
+              download("case-table-readme.txt", p.readme, "text/plain");
             }}
           >
-            PHDWin import table
+            Case table (CSV)
           </button>
           <button type="button" disabled={!wells.length} onClick={() => download(`engine-report-${book.settings.asOf}.csv`, engineCsv(book, runs), "text/csv")}>
             Engine report (CSV)
@@ -706,7 +706,7 @@ function Builder({ book, setBook, runs, onOpen }: Props) {
   );
 }
 
-// ---------- PHDWin's other reports, and report batches ----------
+// ---------- More reports, and report batches ----------
 
 const READY_IDS: Record<string, string> = {
   "ready:summary": "Reserves summary",

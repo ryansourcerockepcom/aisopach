@@ -3098,7 +3098,7 @@ td.projcell form.row {
   }
 }
 
-/* ---------- Workstation look (the default): the desktop reserves workspace in the PHDwin product video.
+/* ---------- Workstation look (the default): a desktop reserves workspace.
    A charcoal title bar and ribbon, light grey panes with tab strips, a rose-tinted case list, four graphs to a
    well, a grey status bar. Built on the classic look (data-look="classic"), so only what differs is here. ---- */
 :root[data-skin="workstation"] {
@@ -3379,7 +3379,7 @@ td.projcell form.row {
   pointer-events: none;
 }
 
-/* Investments grid on the Costs tab (PHDWin's Investments form). */
+/* Investments grid on the Costs tab. */
 table.invest input,
 table.invest select {
   width: 100%;
@@ -3394,7 +3394,7 @@ table.invest tfoot td {
   font-weight: 600;
 }
 
-/* Case list tools (PHDWin's Sorts, Filters, Search, bookmarks and views) */
+/* Case list tools (Sorts, Filters, Search, bookmarks and views) */
 .listtools {
   display: flex;
   flex-direction: column;
@@ -4069,7 +4069,7 @@ ul.checks { list-style: none; padding-left: 0; }
 .combograph .combopane { position: sticky; top: 8px; }
 @media (max-width: 1100px) { .combograph { grid-template-columns: 1fr; } }
 
-/* ---- Ocean look (a fourth theme, after PHDWin's four): the classic layout in cool blues with a pale blue ribbon. ---- */
+/* ---- Ocean look (another theme): the classic layout in cool blues with a pale blue ribbon. ---- */
 :root[data-look="classic"][data-skin="ocean"] {
   --ink-0: #d9e4ef;
   --ink-1: #ffffff;
