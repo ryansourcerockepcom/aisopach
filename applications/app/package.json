@@ -6,10 +6,11 @@
   "packageManager": "pnpm@10.30.2",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build --config mcp/vite.config.ts && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types --no-warnings src/engine/*.test.ts src/*.test.ts src/live/*.test.ts"
+    "test": "node --test --experimental-strip-types --no-warnings src/engine/*.test.ts src/*.test.ts src/live/*.test.ts",
+    "build:mcp": "vite build --config mcp/vite.config.ts"
   },
   "dependencies": {
     "proj4": "^2.23.0",

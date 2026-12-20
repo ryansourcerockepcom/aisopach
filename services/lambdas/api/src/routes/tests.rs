@@ -259,6 +259,7 @@ fn cfg(term: Term, seats: Seats) -> Config {
         application_id: "aisopach".into(),
         signup_company: "AIsopachUsers".into(),
         assist: None,
+        payzone: None,
         admins: vec!["admin-sub".into()],
     }
 }
@@ -1697,4 +1698,247 @@ async fn a_persons_projects_save_on_the_server_by_version_and_stay_their_own() {
     ))
     .await;
     assert_eq!(r.status, 400);
+}
+
+// ---------- PayZone ----------
+
+fn with_payzone(c: Config) -> Config {
+    let mut c = with_assist(c);
+    c.payzone = Some(crate::payzone::PayzoneConfig {
+        base_fee_cents: 4_900,
+        per_well_quick_cents: 200,
+        per_well_full_cents: 400,
+        markup_bps: 20_000,
+        owner_free: true,
+        max_files: 60,
+        max_total_bytes: 250 * 1_048_576,
+        hold_wells: 10,
+        digest_effort: "medium".into(),
+        settle_effort: "high".into(),
+        concurrency: 3,
+    });
+    c
+}
+
+/// Inputs as the settle call returns them (nulls included), for a two-well override.
+fn settled() -> serde_json::Value {
+    let d = |qi: f64| serde_json::json!({"qi": qi, "de": 0.3, "b": 1.0, "dmin": 0.08});
+    let sc = serde_json::json!({"gas": d(38000.0), "oil": d(4800.0), "why": "recent trend"});
+    serde_json::json!({
+        "title": "Lot 1 - two wells", "interestType": "Override", "county": "Howard", "state": "TX", "operator": null,
+        "effectiveMonth": "2026-12", "lagMonths": 2, "decimal": 0.00038,
+        "netback": {"btu": 1.229, "gasDiff": -1.04, "gasDed": -1.25, "gasTax": 0.06, "nglYield": 6.36, "nglPctWti": 0.292,
+                    "nglProc": 0.162, "nglTax": 0.066, "oilPct": 1.017, "oilDed": 0.014, "oilTax": 0.047},
+        "floor": 40000, "scenarios": {"Low": sc, "Base": sc, "High": sc},
+        "history": [{"month": "2026-09", "oil": 4963, "gas": 37620, "water": null}],
+        "checks": [{"date": "2026-11-20", "month": "2026-09", "gross": 264.92, "net": 227.44, "face": null}],
+        "wells": [{"name": "A 1H", "api": null, "decimal": null, "firstProd": null, "status": null, "note": null},
+                  {"name": "A 2H", "api": null, "decimal": null, "firstProd": null, "status": null, "note": null}],
+        "costFree": false, "bid": null,
+        "narrative": {"bottomLine": "Small override.", "whatIsSold": [], "history": [], "pricing": [], "risks": [],
+                      "upside": [], "diligence": [], "method": [], "sources": []}
+    })
+}
+
+#[test]
+fn payzone_quote_prices_a_client_and_frees_the_owner() {
+    let c = with_payzone(cfg(Term::OneTime, Seats::PerUser));
+    let (pz, a) = (c.payzone.as_ref().unwrap(), c.assist.as_ref().unwrap());
+    let files = [
+        crate::payzone::FileSize {
+            name: "stubs.pdf".into(),
+            bytes: 3_000_000,
+        },
+        crate::payzone::FileSize {
+            name: "prod.xlsx".into(),
+            bytes: 60_000,
+        },
+    ];
+    let q = crate::payzone::quote(pz, a, &files, false);
+    assert!(q.ai_low_micros > 0 && q.ai_high_micros > q.ai_low_micros);
+    assert!(!q.owner);
+    assert_eq!(q.hold_micros, q.price_high_micros);
+    // $49 + 10 wells at $4 + 3x AI.
+    assert_eq!(
+        q.price_high_micros,
+        49_000_000 + 40_000_000 + q.ai_high_micros * 3
+    );
+    let o = crate::payzone::quote(pz, a, &files, true);
+    assert!(o.owner);
+    assert_eq!(o.hold_micros, 0);
+    use crate::payzone::{Depth, charge};
+    assert_eq!(
+        charge(pz, Depth::Full, 2, 2_000_000, false),
+        49_000_000 + 8_000_000 + 6_000_000
+    );
+    assert_eq!(
+        charge(pz, Depth::Quick, 2, 2_000_000, false),
+        49_000_000 + 4_000_000 + 6_000_000
+    );
+    assert_eq!(charge(pz, Depth::Full, 2, 2_000_000, true), 0);
+}
+
+#[test]
+fn payzone_settled_inputs_are_checked_and_completed() {
+    let strip = serde_json::json!([{"month": "2027-01", "hh": 3.9, "wti": 78.3}]);
+    let (v, wells) = crate::payzone::check_settled(settled(), "2026-12-17", &strip).unwrap();
+    assert_eq!(wells, 2);
+    assert_eq!(v["valuationDate"], "2026-12-17");
+    assert_eq!(v["strip"], strip);
+    assert!(v.get("operator").is_none(), "nulls are dropped");
+    assert!(v["wells"][0].get("api").is_none());
+    let mut bad = settled();
+    bad["decimal"] = serde_json::json!(1.5);
+    assert!(crate::payzone::check_settled(bad, "2026-12-17", &strip).is_err());
+    let mut bad = settled();
+    bad["scenarios"]["Low"]["gas"]["de"] = serde_json::json!(1.2);
+    assert!(crate::payzone::check_settled(bad, "2026-12-17", &strip).is_err());
+}
+
+#[tokio::test]
+async fn a_payzone_run_reads_every_file_settles_and_charges_a_client_once() {
+    let c = with_payzone(cfg(Term::OneTime, Seats::PerUser));
+    let (s, o, p) = (Mem::default(), Bucket::default(), Pay::default());
+    s.put_licence(
+        &account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-01", 1).unwrap(),
+    )
+    .await
+    .unwrap();
+    let k1 = "tenants/t1/uploads/a/stubs.pdf".to_string();
+    let k2 = "tenants/t1/uploads/b/prod.csv".to_string();
+    o.0.lock()
+        .unwrap()
+        .insert(k1.clone(), b"%PDF-1.7 stub".to_vec());
+    o.0.lock()
+        .unwrap()
+        .insert(k2.clone(), b"Month,Oil\n2026-09,4963\n".to_vec());
+    let body = serde_json::json!({"keys": [k1, k2], "depth": "full", "valuationDate": "2026-12-17",
+        "strip": [{"month": "2027-01", "hh": 3.9, "wti": 78.3}]})
+    .to_string();
+    let start = async || {
+        route(
+            &c,
+            &s,
+            &o,
+            &p,
+            &s,
+            &req("POST", "/v1/payzone/start", &body, Some("t1")),
+        )
+        .await
+    };
+    assert_eq!(start().await.body["code"], "credit_low");
+    s.book(
+        "t1",
+        &account::Entry {
+            at: "2026-12-01".into(),
+            kind: account::EntryKind::Purchase,
+            micros: 500_000_000,
+            reference: "pack".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let r = start().await;
+    assert_eq!(r.status, 202);
+    let id = r.body["jobId"].as_str().unwrap().to_string();
+    let theirs =
+        serde_json::json!({"keys": ["tenants/t2/uploads/x/a.pdf"], "depth": "quick"}).to_string();
+    assert_eq!(
+        route(
+            &c,
+            &s,
+            &o,
+            &p,
+            &s,
+            &req("POST", "/v1/payzone/start", &theirs, Some("t1"))
+        )
+        .await
+        .status,
+        403
+    );
+    let claude = Fake(
+        serde_json::json!({"model": "claude-opus-5-5", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": settled().to_string()}],
+            "usage": {"input_tokens": 100_000, "output_tokens": 10_000}}),
+        Mutex::new(vec![]),
+    );
+    run_job(&c, &s, &o, &claude, "t1", &id, "2026-12-17")
+        .await
+        .unwrap();
+    run_job(&c, &s, &o, &claude, "t1", &id, "2026-12-17")
+        .await
+        .unwrap();
+    let sent = claude.1.lock().unwrap().clone();
+    assert_eq!(sent.len(), 3, "two digests and one settle, once");
+    assert!(
+        sent.iter()
+            .any(|b| b["messages"][0]["content"][0]["type"] == "document"),
+        "the PDF goes as a document"
+    );
+    assert!(
+        sent[2]["output_config"]["format"].is_object(),
+        "the settle asks for structured inputs"
+    );
+    let done = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", &format!("/v1/assist/jobs/{id}"), "", Some("t1")),
+    )
+    .await
+    .body;
+    assert_eq!(done["status"], "done");
+    assert_eq!(done["result"]["wells"], 2);
+    assert_eq!(done["result"]["inputs"]["strip"][0]["month"], "2027-01");
+    // AI: 3 calls x (100K in at $4 + 10K out at $20) = 3 x $0.60 = $1.80; client: $49 + 2 x $4 + 3 x $1.80.
+    assert_eq!(done["result"]["aiCostMicros"], 1_800_000);
+    assert_eq!(done["chargedMicros"], 49_000_000 + 8_000_000 + 5_400_000);
+    assert_eq!(
+        s.ledger("t1").await.unwrap().balance(),
+        500_000_000 - 62_400_000
+    );
+}
+
+#[tokio::test]
+async fn the_owner_runs_payzone_without_credit_or_charge() {
+    let c = with_payzone(cfg(Term::OneTime, Seats::PerUser));
+    let (s, o, p) = (Mem::default(), Bucket::default(), Pay::default());
+    let k = "tenants/t9/uploads/a/stubs.pdf".to_string();
+    o.0.lock()
+        .unwrap()
+        .insert(k.clone(), b"%PDF-1.7 stub".to_vec());
+    let mut r = req(
+        "POST",
+        "/v1/payzone/start",
+        &serde_json::json!({"keys": [k], "depth": "full"}).to_string(),
+        Some("t9"),
+    );
+    r.caller.as_mut().unwrap().user_id = "admin-sub".into();
+    let started = route(&c, &s, &o, &p, &s, &r).await;
+    assert_eq!(
+        started.status, 202,
+        "no licence, no credit: the owner still runs"
+    );
+    let id = started.body["jobId"].as_str().unwrap().to_string();
+    let claude = Fake(
+        serde_json::json!({"model": "claude-opus-5-5", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": settled().to_string()}],
+            "usage": {"input_tokens": 100_000, "output_tokens": 10_000}}),
+        Mutex::new(vec![]),
+    );
+    run_job(&c, &s, &o, &claude, "t9", &id, "2026-12-17")
+        .await
+        .unwrap();
+    let j = s.job("t9", &id).await.unwrap().unwrap();
+    assert_eq!(j.status, crate::assist::Status::Done);
+    assert_eq!(j.charged_micros, 0);
+    assert_eq!(j.result.as_ref().unwrap()["owner"], true);
+    assert_eq!(
+        j.result.as_ref().unwrap()["aiCostMicros"],
+        1_200_000,
+        "the raw cost is recorded"
+    );
+    assert_eq!(s.ledger("t9").await.unwrap().balance(), 0);
 }

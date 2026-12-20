@@ -56,6 +56,7 @@ dependencies = [
  "aws-sdk-s3",
  "aws-sdk-ssm",
  "engine",
+ "futures-util",
  "hmac 0.12.1",
  "intake",
  "lambda_http",

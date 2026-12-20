@@ -38,6 +38,7 @@ import { buildMore, MORE_REPORTS, type MoreId, type MoreOpts, type ReportBatch }
 import { deckPoints } from "../decks.ts";
 import { addMonths } from "../engine/engine.ts";
 import { evaluate, runOne } from "../workbench.ts";
+import { Disclaimer } from "./Disclaimer.tsx";
 
 type Props = {
   book: Book;
@@ -138,6 +139,7 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
           </button>
         </div>
       </section>
+      <Disclaimer what="Reports" />
 
       {!wells.length && <p className="panel muted noprint">Add wells (or load the demo book) to see reports.</p>}
 

@@ -17,6 +17,7 @@ import { canChange, lockBooking } from "../audit.ts";
 import { backupJson } from "../reports.ts";
 import type { Book, CaseRun } from "../workbench.ts";
 import { download } from "./Reports.tsx";
+import { Disclaimer } from "./Disclaimer.tsx";
 
 type View = "base" | "roll" | "lookback";
 const VIEWS: [View, string][] = [
@@ -64,6 +65,7 @@ export function BankScreen({
           ))}
         </fieldset>
       </section>
+      <Disclaimer what="Borrowing base, bookings and lender figures" />
 
       {view === "base" && <BaseView book={book} setBook={setBook} onOpen={onOpen} />}
 

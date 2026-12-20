@@ -12,6 +12,7 @@ import {
   mcConfig,
 } from "../operators.ts";
 import type { Book } from "../workbench.ts";
+import { Disclaimer } from "./Disclaimer.tsx";
 
 const TRIALS = [100, 300, 1000];
 
@@ -65,6 +66,7 @@ export function RiskScreen({ book, set, setSet }: { book: Book; set: CaseSet; se
         </div>
         <CaseSetPicker value={set} onChange={setSet} mode={book.settings.mode} counts={counts} />
       </section>
+      <Disclaimer what="Risk and probability results" />
 
       {!prepared.cases.length ? (
         <p className="panel muted">There are no {CASE_SET_LABEL[set]} cases in this book yet.</p>

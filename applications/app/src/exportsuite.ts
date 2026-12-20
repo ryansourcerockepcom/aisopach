@@ -8,6 +8,7 @@ import { addMonths, IRR_CEILING, irrMonthly, monthIndex, RESOURCE_CATEGORIES, RE
 import { attrOf, GROUP_FIELDS, type GroupField } from "./operators.ts";
 import type { Display } from "./format.ts";
 import { headerOf, type Kind, toDisplay, unitOf } from "./reports.ts";
+import { DISCLAIMER_BRIEF, disclaimerCsvLines } from "./disclaimers.ts";
 import { sheetName, type XCell, type XSheet } from "./xlsx.ts";
 import { type Book, type CaseRun, INTEREST_LABEL, type WellCase } from "./workbench.ts";
 
@@ -894,7 +895,7 @@ const csvCell = (v: XCell) => {
 export function exportCsv(r: ExportResult, d: Display): string {
   const sheets = exportSheets({ ...r, spec: { ...r.spec, excel: "oneSheet" } }, d);
   const pick = isPeriodic(r.spec.report) ? sheets[sheets.length - 1]! : sheets[0]!;
-  return [pick.header, ...pick.rows].map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
+  return [pick.header, ...pick.rows].map((row) => row.map(csvCell).join(",")).join("\n") + `\n\n${disclaimerCsvLines()}\n`;
 }
 
 // ---------- graphs as SVG ----------
@@ -916,7 +917,8 @@ export function graphSvg(title: string, series: GraphSeries[], w = 900, h = 520,
   const pad = { l: 64, r: 16, t: 34, b: 40 };
   const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="Helvetica, Arial, sans-serif"><rect width="${w}" height="${h}" fill="#fff"/>`;
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  if (!all.length) return `${head}<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="14">${esc(title)}: no production to plot</text></svg>`;
+  const notice = `<text x="${w / 2}" y="${h - 6}" text-anchor="middle" font-size="9" fill="#666">${esc(DISCLAIMER_BRIEF)}</text>`;
+  if (!all.length) return `${head}<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="14">${esc(title)}: no production to plot</text>${notice}</svg>`;
   const months = all.map((p) => p.month).sort();
   const m0 = months[0]!;
   const m1 = months[months.length - 1]!;
@@ -947,7 +949,7 @@ export function graphSvg(title: string, series: GraphSeries[], w = 900, h = 520,
     if (pts.length > 1) out.push(`<polyline points="${pts.join(" ")}" fill="none" stroke="${s.color}" stroke-width="2"/>`);
     out.push(`<rect x="${pad.l + 10 + i * 90}" y="${pad.t + 8}" width="10" height="10" fill="${s.color}"/><text x="${pad.l + 24 + i * 90}" y="${pad.t + 17}" font-size="11">${esc(s.label)}</text>`);
   });
-  out.push("</svg>");
+  out.push(notice, "</svg>");
   return out.join("");
 }
 

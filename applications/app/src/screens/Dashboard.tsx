@@ -6,6 +6,7 @@ import type { Issue } from "../checks.ts";
 import type { Book } from "../workbench.ts";
 import type { Target } from "../workflow.ts";
 import { NextSteps } from "./NextSteps.tsx";
+import { Disclaimer } from "./Disclaimer.tsx";
 
 const SECTION: Record<string, string> = {
   reserves: "Reserves",
@@ -82,6 +83,7 @@ export function DashboardScreen({
             : "Each class is cumulative within itself and never added to another."}
         </p>
       </section>
+      <Disclaimer what="These reserves and values" />
       <Answer>
         Your proved reserves are <b>{boe(k("1p_boe"))}</b>, worth <b>{usd(k("1p_pv10"))}</b> today (<Term k="PV10" />
         ). With probable added (<Term k="2P" />) they are worth <b>{usd(k("2p_pv10"))}</b>.

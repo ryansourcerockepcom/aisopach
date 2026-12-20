@@ -5,6 +5,7 @@
 import { monthIndex } from "./engine/engine.ts";
 import { type Block, type ExportResult, type GraphSeries, hasOneLine, isPeriodic, REPORT_KINDS, scaledHeader, scaledText } from "./exportsuite.ts";
 import type { Display } from "./format.ts";
+import { DISCLAIMER_BRIEF, DISCLAIMER_PARAS, DISCLAIMER_SHORT, DISCLAIMER_TITLE } from "./disclaimers.ts";
 import { fitText, type JpegImage, pageBox, PdfDoc, type RGB, textWidth } from "./pdf.ts";
 import type { Kind } from "./reports.ts";
 
@@ -185,6 +186,7 @@ class Writer {
     const n = this.pages.length;
     this.pages.forEach((p, i) => {
       if (this.r.spec.layout.pageNumbers) this.doc.text(this.w - M, this.h - M + 6, `Page ${i + 1} of ${n}`, { size: 7, align: "right", color: GREY }, p);
+      this.doc.text(M, this.h - M - 4, fitText(DISCLAIMER_BRIEF, this.w - 2 * M, 6), { size: 6, color: GREY }, p);
       this.doc.text(M, this.h - M + 6, `${this.x.company ? `${this.x.company} · ` : ""}Prepared with AIsopach Forecast · ${this.x.generated}`, { size: 7, color: GREY }, p);
     });
   }
@@ -288,7 +290,9 @@ export function exportPdf(r: ExportResult, d: Display, x: PdfExtras): Uint8Array
       wr.y += 4;
       wr.para(w, 8, [0.6, 0.2, 0.1]);
     }
-    wr.y += 16;
+    wr.y += 6;
+    wr.para(DISCLAIMER_SHORT, 8, [0.6, 0.2, 0.1]);
+    wr.y += 10;
   }
   const contentsY = wr.y;
 
@@ -421,6 +425,16 @@ export function exportPdf(r: ExportResult, d: Display, x: PdfExtras): Uint8Array
     }
   }
 
+  if (!wr.pages.length) {
+    wr.newPage();
+    wr.para("Nothing to report: no wells matched the choices.");
+  }
+  // The full notice, always on its own last page.
+  wr.newPage();
+  mark("Important notice", 0);
+  wr.heading(DISCLAIMER_TITLE);
+  for (const p of DISCLAIMER_PARAS) wr.para(p, 9);
+
   // Contents on the cover, now that page numbers are known.
   if (coverPage >= 0 && spec.layout.contents && contents.length) {
     let y = contentsY;
@@ -436,10 +450,6 @@ export function exportPdf(r: ExportResult, d: Display, x: PdfExtras): Uint8Array
     }
     if (shown.length < contents.length)
       wr.doc.text(M, y, `…and ${contents.length - shown.length} more: use the bookmarks beside the pages.`, { size: 8, color: GREY }, coverPage);
-  }
-  if (!wr.pages.length) {
-    wr.newPage();
-    wr.para("Nothing to report: no wells matched the choices.");
   }
   wr.footers();
   return wr.doc.build();

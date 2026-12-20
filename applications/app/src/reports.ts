@@ -32,6 +32,7 @@ import { deckFor, deckYears } from "./decks.ts";
 import { zoneReady } from "./zones.ts";
 import { type Book, type CaseRun, inputFor, INTEREST_LABEL, outOfTotals, type WellCase } from "./workbench.ts";
 import type { XCell, XSheet } from "./xlsx.ts";
+import { disclaimerCsvLines } from "./disclaimers.ts";
 
 // ---------- tables ----------
 
@@ -153,7 +154,7 @@ export function tableCsv(t: ReportTable, d: Display): string {
     const tot = totalsOf(t);
     lines.push(t.cols.map((c, i) => (i === 0 ? "Total" : c.sum ? num(c, tot[c.key] ?? null) : "")).join(","));
   }
-  return `${[t.title, t.subtitle ?? ""].filter(Boolean).map(csvCell).join("\n")}\n\n${lines.join("\n")}\n`;
+  return `${[t.title, t.subtitle ?? ""].filter(Boolean).map(csvCell).join("\n")}\n\n${lines.join("\n")}\n\n${disclaimerCsvLines()}\n`;
 }
 
 /** The table as an Excel sheet, with a live SUM total row. */

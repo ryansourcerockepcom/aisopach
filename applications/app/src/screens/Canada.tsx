@@ -25,6 +25,7 @@ import { tableSheet } from "../reports.ts";
 import { type Book, type CaseRun, runOne, type WellCase } from "../workbench.ts";
 import { xlsx } from "../xlsx.ts";
 import { download, ReportView } from "./Reports.tsx";
+import { Disclaimer } from "./Disclaimer.tsx";
 
 type Props = { book: Book; setBook: (f: (b: Book) => Book) => void; runs: Map<string, CaseRun>; onOpen: (id: string) => void };
 
@@ -80,6 +81,7 @@ export function CanadaScreen({ book, setBook, runs, onOpen }: Props) {
           </button>
         </div>
       </section>
+      <Disclaimer what="These NI 51-101 tables" />
 
       {npv && canadian.length > 0 && (
         <Answer>
