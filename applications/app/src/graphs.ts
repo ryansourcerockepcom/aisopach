@@ -26,6 +26,8 @@ export interface GraphSetup {
   curves: Record<CurveKey, CurveStyle>;
   /** Years of forecast drawn past the last history (missing: 20). */
   years?: number;
+  /** Kept with the project rather than in this browser. */
+  project?: boolean;
 }
 
 export const CURVES: { key: CurveKey; stream: Stream; label: string }[] = [
@@ -110,6 +112,7 @@ export function normalise(s: Partial<GraphSetup> & { id: string; name: string })
     scale: s.scale && s.scale in SCALE_LABEL ? s.scale : "semilog",
     x: s.x && s.x in X_LABEL ? s.x : "date",
     curves,
+    ...(typeof s.years === "number" && s.years > 0 ? { years: s.years } : {}),
   };
 }
 
@@ -124,9 +127,25 @@ export function subscribe(f: () => void) {
 }
 export const currentSetup = () => current;
 export const savedTemplates = () => saved;
+// Setups kept with the open project (Settings.graphSetups): everyone on the project sees them.
+let projectSaved: GraphSetup[] = [];
+let projectWrite: ((list: GraphSetup[]) => void) | null = null;
+const rebuild = () => {
+  all = [...BUILT_IN, ...projectSaved, ...saved.filter((x) => !projectSaved.some((p) => p.id === x.id))];
+};
 let all: GraphSetup[] = [...BUILT_IN, ...saved];
-/** Built-in templates, then the evaluator's own. The same array until one is saved or deleted. */
+/** Built-in templates, then the project's, then the evaluator's own. The same array until one is saved or deleted. */
 export const templates = () => all;
+export const projectTemplates = () => projectSaved;
+/** The open project's setups and how to write them back (App calls this when the project changes). */
+export function bindProjectSetups(list: GraphSetup[] | null | undefined, write: ((list: GraphSetup[]) => void) | null) {
+  const next = (list ?? []).map((x) => ({ ...normalise(x), project: true }));
+  projectWrite = write;
+  if (JSON.stringify(next) === JSON.stringify(projectSaved)) return;
+  projectSaved = next;
+  rebuild();
+  emit();
+}
 
 /** Change the setup in use (every production graph follows it). */
 export function applySetup(next: GraphSetup) {
@@ -135,18 +154,27 @@ export function applySetup(next: GraphSetup) {
   emit();
 }
 /** Save the setup in use as a named template; a template of the same name is replaced. */
-export function saveTemplate(name: string): GraphSetup {
+export function saveTemplate(name: string, toProject = false): GraphSetup {
   const clean = name.trim() || "My graph";
   const t: GraphSetup = { ...current, id: `t-${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name: clean, builtIn: undefined };
-  saved = [...saved.filter((x) => x.id !== t.id), t];
-  all = [...BUILT_IN, ...saved];
-  write(KEY_TEMPLATES, saved);
+  if (toProject && projectWrite) {
+    projectSaved = [...projectSaved.filter((x) => x.id !== t.id), { ...t, project: true }];
+    projectWrite(projectSaved.map(({ project: _p, ...x }) => x));
+  } else {
+    saved = [...saved.filter((x) => x.id !== t.id), t];
+    write(KEY_TEMPLATES, saved);
+  }
+  rebuild();
   applySetup(t);
   return t;
 }
 export function deleteTemplate(id: string) {
+  if (projectSaved.some((x) => x.id === id) && projectWrite) {
+    projectSaved = projectSaved.filter((x) => x.id !== id);
+    projectWrite(projectSaved.map(({ project: _p, ...x }) => x));
+  }
   saved = saved.filter((x) => x.id !== id);
-  all = [...BUILT_IN, ...saved];
+  rebuild();
   write(KEY_TEMPLATES, saved);
   if (current.id === id) applySetup(BUILT_IN[0] as GraphSetup);
   else emit();

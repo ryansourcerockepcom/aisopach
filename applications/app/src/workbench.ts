@@ -66,6 +66,7 @@ import type { ReportSpec } from "./reports.ts";
 import { syncOrg } from "./org.ts";
 import type { WellLocation } from "./coords.ts";
 import type { CaseListState } from "./caselist.ts";
+import type { GraphSetup } from "./graphs.ts";
 import type { DevProject, ParentLink, ProspectLink, RiskNode } from "./prospects.ts";
 import type { DailyProd, GraphNotes, Memo, ProdTest, Wellbore } from "./casedata.ts";
 import { gelRuns, leftOutOfTotals, runsAsMembers, type UnitSpec } from "./units.ts";
@@ -344,6 +345,8 @@ export interface Settings {
   taxModels?: TaxModel[] | null;
   /** PHDWin's Streams settings: which interest taxes and costs are figured on (missing: taxes on NRI, costs on WI). */
   streams?: Streams | null;
+  /** Graph setups kept with the project (graphs.ts), beside each person's own. */
+  graphSetups?: GraphSetup[] | null;
   /** The project's own changes to a state's rates (by state code), on top of the shipped table. */
   stateTaxes?: Record<string, Partial<SeveranceRates>> | null;
 }

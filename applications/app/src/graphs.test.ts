@@ -47,3 +47,14 @@ test("each pane of the four-graph view draws a known template", async () => {
   g.setLayout("one");
   assert.equal(g.currentLayout(), "one");
 });
+
+test("graph setups kept with the project show beside the browser's and save back to it", async () => {
+  const g = await import("./graphs.ts");
+  let written: unknown = null;
+  g.bindProjectSetups([{ ...g.BUILT_IN[0]!, id: "t-team", name: "Team semi-log", builtIn: undefined, years: 30 }], (l) => (written = l));
+  assert.ok(g.templates().some((t) => t.id === "t-team" && t.project && t.years === 30));
+  g.saveTemplate("Shared two", true);
+  assert.deepEqual((written as { id: string }[]).map((x) => x.id), ["t-team", "t-shared-two"]);
+  g.deleteTemplate("t-team");
+  assert.deepEqual((written as { id: string }[]).map((x) => x.id), ["t-shared-two"]);
+});

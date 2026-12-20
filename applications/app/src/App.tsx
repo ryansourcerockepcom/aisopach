@@ -44,6 +44,7 @@ import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
 import { syncChildren } from "./prospects.ts";
+import { bindProjectSetups } from "./graphs.ts";
 import { activeScenario, scenarioBook, scenarioSummary } from "./scenarios.ts";
 import { type Book, type CaseRun, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
@@ -207,21 +208,22 @@ const LOOK = "aisopach-forecast/look";
 // The look picked since the workstation look arrived. Before it, everyone was stored as "classic" by default, so
 // only a stored "dark" (a real choice) carries over from the old key.
 const LOOK_CHOSEN = "aisopach-forecast/look-chosen";
-export type Look = "workstation" | "classic" | "dark";
+export type Look = "workstation" | "classic" | "ocean" | "dark";
 const LOOKS: [Look, string][] = [
   ["workstation", "Workstation look"],
   ["classic", "Classic look"],
+  ["ocean", "Ocean look"],
   ["dark", "Dark look"],
 ];
 function readLook(): Look {
   const v = localStorage.getItem(LOOK_CHOSEN);
-  if (v === "workstation" || v === "classic" || v === "dark") return v;
+  if (v === "workstation" || v === "classic" || v === "ocean" || v === "dark") return v;
   return localStorage.getItem(LOOK) === "dark" ? "dark" : "workstation";
 }
 /** The workstation look is the classic one with a charcoal ribbon and its own panes on top (data-skin). */
 function applyLook(look: Look) {
   document.documentElement.dataset.look = look === "dark" ? "dark" : "classic";
-  if (look === "workstation") document.documentElement.dataset.skin = "workstation";
+  if (look === "workstation" || look === "ocean") document.documentElement.dataset.skin = look;
   else delete document.documentElement.dataset.skin;
 }
 // Before any project opens (the portfolio and the project builder wear the same look).
@@ -635,6 +637,11 @@ function Workbench({
       </button>
     </li>
   );
+
+  // Graph setups kept with the project show beside each person's own (graphs.ts).
+  useEffect(() => {
+    bindProjectSetups(book.settings.graphSetups, (list) => setBook((b: Book) => ({ ...b, settings: { ...b.settings, graphSetups: list.length ? list : null } })));
+  }, [book.settings.graphSetups, setBook]);
 
   // Project shortcuts (Project settings > Keyboard shortcuts): new case, import, scenarios, reports, versions.
   const keyGo = useRef({ go, openCase, book, setBook });

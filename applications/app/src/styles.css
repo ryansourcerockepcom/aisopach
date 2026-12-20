@@ -4068,3 +4068,31 @@ ul.checks { list-style: none; padding-left: 0; }
 .combograph { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .combograph .combopane { position: sticky; top: 8px; }
 @media (max-width: 1100px) { .combograph { grid-template-columns: 1fr; } }
+
+/* ---- Ocean look (a fourth theme, after PHDWin's four): the classic layout in cool blues with a navy ribbon. ---- */
+:root[data-look="classic"][data-skin="ocean"] {
+  --ink-0: #d9e4ef;
+  --ink-1: #ffffff;
+  --ink-2: #edf3f9;
+  --phos: #0b4f8a;
+  --phos-g: #cfe1f3;
+  --white: #0f1b2a;
+  --fog: #3c4f63;
+  --dim: #5f7387;
+  --rule: #a9bdd2;
+  --btn-face: linear-gradient(#ffffff, #dde8f3);
+  --btn-face-hover: linear-gradient(#f4f9ff, #cfe2f6);
+  --btn-edge: #9fb6cd;
+  --btn-edge-hover: #2f6fa8;
+  --btn-pri: linear-gradient(#2c6fb0, #0b4f8a);
+  --btn-pri-hover: linear-gradient(#3a7fc2, #0f5c9e);
+  --btn-pri-edge: #083d6b;
+}
+[data-skin="ocean"] .top {
+  background: linear-gradient(#123a63, #0b2a4a);
+  color: #e8f0f8;
+}
+[data-skin="ocean"] .top .word,
+[data-skin="ocean"] .top .product {
+  color: #e8f0f8;
+}

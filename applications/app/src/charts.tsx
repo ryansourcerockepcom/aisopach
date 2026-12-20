@@ -1231,9 +1231,19 @@ function GraphToolbar({ setup }: { setup: GraphSetup }) {
             >
               Save template
             </button>
+            <button
+              type="button"
+              title="Kept with the project, so everyone who opens it has this setup"
+              onClick={() => {
+                saveTemplate(name || (setup.builtIn ? "My graph" : setup.name), true);
+                setName("");
+              }}
+            >
+              Save to the project
+            </button>
             {!setup.builtIn && known && (
               <button type="button" className="danger" onClick={() => deleteTemplate(setup.id)}>
-                Delete "{setup.name}"
+                Delete "{setup.name}"{setup.project ? " from the project" : ""}
               </button>
             )}
             <button type="button" className="link" onClick={() => set({ curves: DEFAULT_CURVES })}>

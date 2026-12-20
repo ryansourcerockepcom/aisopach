@@ -25,8 +25,8 @@ export interface Personal {
   setWho: (v: string) => void;
   large: boolean;
   setLarge: (v: boolean) => void;
-  look?: "workstation" | "classic" | "dark";
-  setLook?: (v: "workstation" | "classic" | "dark") => void;
+  look?: "workstation" | "classic" | "ocean" | "dark";
+  setLook?: (v: "workstation" | "classic" | "ocean" | "dark") => void;
 }
 
 /** Market inputs; a price is entered in the evaluator's currency and units and stored per barrel/mcf in USD. */
@@ -461,9 +461,10 @@ export function SettingsScreen({
           {personal.look && personal.setLook && (
             <label className="field">
               <span>Look</span>
-              <select value={personal.look} onChange={(e) => personal.setLook?.(e.target.value as "workstation" | "classic" | "dark")}>
+              <select value={personal.look} onChange={(e) => personal.setLook?.(e.target.value as "workstation" | "classic" | "ocean" | "dark")}>
                 <option value="workstation">Workstation: charcoal ribbon, four graphs to a well</option>
                 <option value="classic">Classic: light grey desktop</option>
+                <option value="ocean">Ocean: cool blues, navy ribbon</option>
                 <option value="dark">Dark</option>
               </select>
             </label>
