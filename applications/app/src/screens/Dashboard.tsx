@@ -44,7 +44,7 @@ export function DashboardScreen({
         <p className="eyebrow">Start here</p>
         <h1>Drop in your data, or try the demo book</h1>
         <p className="lede">
-          Production in CSV, Excel, ARIES or PHDWin exports, reserve reports in PDF or Word. The engine fits every
+          Production in CSV, Excel, ARIES exports or case tables, reserve reports in PDF or Word. The engine fits every
           well, runs the economics and books each case to its category under SEC or SPE-PRMS.
         </p>
         <ol className="steps">

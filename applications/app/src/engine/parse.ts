@@ -766,7 +766,7 @@ export function extract(rows: string[][], det: DetectResult): Extracted {
 export function vendorHint(headers: string[]): string | null {
   const h = headers.map((x) => x.toLowerCase());
   if (h.includes("propnum") || h.includes("p_date")) return "ARIES";
-  if (h.some((x) => /case\s*name|phdwin|econ\s*id/.test(x))) return "PHDWin";
+  if (h.some((x) => /case\s*name|econ\s*id/.test(x))) return "Case table";
   if (
     h.some((x) => /owner\s*(decimal|volume|value)|check\s*(no|number)/.test(x))
   )
@@ -894,7 +894,7 @@ export function newCaseProblems(
     );
   return out;
 }
-/** The third party's forecast parameters from the PHDWin flat table in ruling 67's form, marked as theirs. */
+/** The third party's forecast parameters from a flat case table in ruling 67's form, marked as theirs. */
 export function readThirdPartyForecast(rows: string[][]): {
   name: string;
   qiOil: number;
@@ -1146,7 +1146,7 @@ export function ariesExport(
   ].join("\n");
   return { property: prop.join("\r\n"), economic: econ.join("\r\n"), readme };
 }
-export function phdwinExport(cases: ExportCase[]): {
+export function caseTableExport(cases: ExportCase[]): {
   table: string;
   readme: string;
 } {
@@ -1231,7 +1231,7 @@ export function phdwinExport(cases: ExportCase[]): {
   const readme = [
     REFUSAL_HEADING,
     "",
-    `Reserves workbench export for PHDWin, ${cases.length} cases.`,
+    `Reserves workbench case table export, ${cases.length} cases.`,
     flat
       ? `WARNING: ${flat} case(s) have segments or ownership steps this flat table cannot hold. They export their current stream and interest with FLATTENED = Y. Use the ARIES export for those.`
       : "No case was flattened.",

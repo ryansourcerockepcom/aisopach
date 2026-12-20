@@ -1,4 +1,4 @@
-// Editing a forecast made of segments, as PHDWin does on its graph: drag a segment's start or end, change its
+// Editing a forecast made of segments on its graph: drag a segment's start or end, change its
 // length, split it at the walk point, add or remove one, force it exponential, and Lock Segs (each segment's end
 // rate kept equal to the next one's start). Pure: a SegmentedStream in, a new one out. Segment times are months
 // from the forecast start; the last segment runs to the end of the forecast.

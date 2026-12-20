@@ -28,7 +28,7 @@ python3 -m http.server 8080    # then open http://localhost:8080
 
 ## AIsopach Forecast
 
-The repo also holds **AIsopach Forecast**, the resource-evaluation app (a PHDWin replacement) built from Fifth
+The repo also holds **AIsopach Forecast**, the resource-evaluation app (a reserves and economics tool) built from Fifth
 Meridian's reserves engine. None of it is published by the Pages workflow, which ships only the files above.
 
 ```

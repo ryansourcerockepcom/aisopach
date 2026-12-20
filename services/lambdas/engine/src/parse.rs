@@ -1006,7 +1006,7 @@ pub fn extract(rows: &[Vec<String>], det: &DetectResult) -> Extracted {
         warnings,
     }
 }
-static RE_V_PHD: LazyLock<Regex> = LazyLock::new(|| re(r"case\s*name|phdwin|econ\s*id"));
+static RE_V_CASE: LazyLock<Regex> = LazyLock::new(|| re(r"case\s*name|econ\s*id"));
 static RE_V_EL: LazyLock<Regex> =
     LazyLock::new(|| re(r"owner\s*(decimal|volume|value)|check\s*(no|number)"));
 static RE_V_JIB: LazyLock<Regex> = LazyLock::new(|| re(r"afe|jib|joint"));
@@ -1015,8 +1015,8 @@ pub fn vendor_hint(headers: &[String]) -> Option<&'static str> {
     if h.iter().any(|x| x == "propnum" || x == "p_date") {
         return Some("ARIES");
     }
-    if h.iter().any(|x| RE_V_PHD.is_match(x)) {
-        return Some("PHDWin");
+    if h.iter().any(|x| RE_V_CASE.is_match(x)) {
+        return Some("Case table");
     }
     if h.iter().any(|x| RE_V_EL.is_match(x)) {
         return Some("EnergyLink / revenue statement");
@@ -1192,7 +1192,7 @@ pub struct ThirdPartyForecast {
     pub dmin_oil: f64,
     pub flattened: bool,
 }
-/// The third party's forecast parameters from the PHDWin flat table in ruling 67's form, marked as theirs.
+/// The third party's forecast parameters from a flat case table in ruling 67's form, marked as theirs.
 pub fn read_third_party_forecast(rows: &[Vec<String>]) -> EResult<Vec<ThirdPartyForecast>> {
     let h: Vec<&str> = rows
         .first()
@@ -1632,11 +1632,11 @@ pub fn aries_export(cases: &[ExportCase], as_of: &str, deck: &str) -> AriesFiles
         readme,
     }
 }
-pub struct PhdwinFiles {
+pub struct CaseTableFiles {
     pub table: String,
     pub readme: String,
 }
-pub fn phdwin_export(cases: &[ExportCase]) -> PhdwinFiles {
+pub fn case_table_export(cases: &[ExportCase]) -> CaseTableFiles {
     let mut lines = vec![
         REFUSAL_HEADING.to_string(),
         texts(&[
@@ -1715,7 +1715,7 @@ pub fn phdwin_export(cases: &[ExportCase]) -> PhdwinFiles {
     let readme = [
         REFUSAL_HEADING.to_string(),
         String::new(),
-        format!("Reserves workbench export for PHDWin, {} cases.", cases.len()),
+        format!("Reserves workbench case table export, {} cases.", cases.len()),
         if flat > 0 {
             format!(
                 "WARNING: {flat} case(s) have segments or ownership steps this flat table cannot hold. They export their current stream and interest with FLATTENED = Y. Use the ARIES export for those."
@@ -1725,7 +1725,7 @@ pub fn phdwin_export(cases: &[ExportCase]) -> PhdwinFiles {
         },
     ]
     .join("\n");
-    PhdwinFiles {
+    CaseTableFiles {
         table: lines.join("\r\n"),
         readme,
     }

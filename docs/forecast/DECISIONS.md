@@ -7,7 +7,7 @@ bottom. Open questions sit at the end until he answers them.
 
 - "I want to use the AIsopach website as a new tool. I want to take the forecast work that you did when you
   built Fifth Meridian, pull that out and make it its own standalone application. I want it to be better than
-  PhD Win."
+  [the incumbent desktop tools]."
 - "The only thing that we're going to pull from Fifth Meridian is the forecasting tools part of the app."
 - "I want people to be able to just dump files. Everything at once: Excel files, PDFs, Word documents, PHZ
   files, Aries files, etc."
@@ -81,6 +81,6 @@ bottom. Open questions sit at the end until he answers them.
 1. Licence: one-time, yearly or monthly; per user or per company. (Deferred by Ryan.)
 2. AI pricing: prepaid credits (default) or metered billing; the markup over cost.
 3. Who may sign up: anyone with a card, or an approval step first.
-4. Native ARIES (.mdb/.accdb) and PHDWin (.phz) readers: first release, or after launch with their CSV and
+4. Native ARIES (.mdb/.accdb) and .phz readers: first release, or after launch with their CSV and
    Excel exports accepted first (the intake crate already recognises and holds the native files).
 5. Confirm the working defaults above.

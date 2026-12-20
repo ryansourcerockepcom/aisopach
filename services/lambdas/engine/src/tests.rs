@@ -2064,7 +2064,7 @@ fn detect_columns_handles_a_long_by_product_layout() {
 fn vendor_hints_name_the_party_whose_file_it_is() {
     let h = |v: &[&str]| vendor_hint(&v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
     assert_eq!(h(&["PROPNUM", "P_DATE", "OIL"]), Some("ARIES"));
-    assert_eq!(h(&["Case Name", "Oil"]), Some("PHDWin"));
+    assert_eq!(h(&["Case Name", "Oil"]), Some("Case table"));
     assert_eq!(h(&["Lease", "Oil"]), None);
 }
 #[test]
@@ -2249,7 +2249,7 @@ fn exp(input: CaseEconInput) -> ExportCase {
     }
 }
 #[test]
-fn aries_and_phdwin_exports_carry_the_forecast_the_report_valued_under_the_heading() {
+fn aries_and_case_table_exports_carry_the_forecast_the_report_valued_under_the_heading() {
     let a = aries_export(&[exp(einp(|_| {}))], "2025-06-01", "NAV deck");
     assert!(a.property.starts_with(REFUSAL_HEADING));
     assert!(a.economic.starts_with(REFUSAL_HEADING));
@@ -2258,13 +2258,13 @@ fn aries_and_phdwin_exports_carry_the_forecast_the_report_valued_under_the_headi
     assert!(a.property.contains("PV10_COMPANY_ANALYSIS"));
     assert!(a.economic.contains(",2,1,FME,START,07/2025"));
     assert!(a.economic.contains("ABAN,60 X M$"));
-    let p = phdwin_export(&[exp(einp(|_| {}))]);
+    let p = case_table_export(&[exp(einp(|_| {}))]);
     assert!(p.table.starts_with(REFUSAL_HEADING));
     assert!(p.table.contains("PV10_COMPANY_ANALYSIS,FLATTENED"));
     assert!(p.readme.contains("No case was flattened"));
 }
 #[test]
-fn defect_28_segments_are_sequential_lines_steps_are_dated_and_phdwin_flags_the_flattening() {
+fn defect_28_segments_are_sequential_steps_are_dated_and_case_table_flags_flattening() {
     let segmented = || {
         einp(|c| {
             c.forecast.oil = StreamModel::Seg(SegmentedStream {
@@ -2296,13 +2296,13 @@ fn defect_28_segments_are_sequential_lines_steps_are_dated_and_phdwin_flags_the_
     assert!(a.economic.contains("OIL,300 X B/D LIFE B/0.5"));
     assert!(a.economic.contains("NET,1 0.8 X FRAC TO LIFE"));
     assert!(a.economic.contains("NET,0.5 0.4 X FRAC 01/2027 TO LIFE"));
-    let p = phdwin_export(&[exp(segmented())]);
+    let p = case_table_export(&[exp(segmented())]);
     assert!(p.readme.contains("WARNING: 1 case"));
     assert!(p.table.lines().any(|l| l.ends_with(",Y")));
 }
 #[test]
 fn a_third_partys_table_reads_back_in_the_form_the_export_writes() {
-    let table = phdwin_export(&[exp(einp(|_| {}))]).table;
+    let table = case_table_export(&[exp(einp(|_| {}))]).table;
     let rows = parse_csv(&table, None);
     let r = read_third_party_forecast(&rows[1..]).unwrap();
     assert_eq!(r[0].name, "Case");

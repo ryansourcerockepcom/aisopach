@@ -216,7 +216,7 @@ export interface CurvePreview {
 
 const STREAM_NAME: Record<EditStream, string> = { oil: "Oil", gas: "Gas", water: "Water" };
 
-/** What a well's graph carries besides its curves (PHDWin's Graph Properties): titles, the report date and economic
+/** What a well's graph carries besides its curves (graph properties): titles, the report date and economic
  * limit lines, production tests, notes and reference lines. Rates per day, in bbl and mcf. */
 export interface GraphAnnot {
   titles?: { top: string[]; bottom: string[] };
@@ -229,7 +229,7 @@ export interface GraphAnnot {
   watermark?: string | null;
 }
 
-/** Another case, or another version of this one, drawn on the same graph (PHDWin's related cases and qualifiers). */
+/** Another case, or another version of this one, drawn on the same graph (related cases and versions). */
 export interface Overlay {
   label: string;
   history: DeclinePoint[];
@@ -262,7 +262,7 @@ export function DeclineChart({
   const [hover, setHover] = useState<number | null>(null);
   const [sel, setSel] = useState<EditStream | null>(null);
   const [drag, setDrag] = useState<{ which: "start" | "end" | "mid"; p: ArpsParams; end?: { j: number; v: number } } | null>(null);
-  // PHDWin's graph tools: Lock X (dates held), Lock Y (rate held), the bend handle for b, walk mode, and the two
+  // Graph tools: Lock X (dates held), Lock Y (rate held), the bend handle for b, walk mode, and the two
   // fits drawn on the graph: Multi (through clicked points) and Cull (the points inside a drawn shape).
   const [lockAxis, setLockAxis] = useState<"x" | "y" | null>(null);
   const [bend, setBend] = useState(false);
@@ -276,7 +276,7 @@ export function DeclineChart({
   const [showN, setShowN] = useState<number | null>(null);
   // While a curve is being adjusted the rate axis holds still, so a dropped handle stays where it was let go.
   const [lock, setLock] = useState<[number, number] | null>(null);
-  // Zoom and scroll (PHDWin's Plus/Minus, Shift for time only, Ctrl for rate only, Ctrl+Shift+arrows to scroll, and
+  // Zoom and scroll (Plus/Minus, Shift for time only, Ctrl for rate only, Ctrl+Shift+arrows to scroll, and
   // Ctrl+Shift+Plus/Minus to add or take away a log cycle). Factors and shifts are in axis fractions.
   const [view, setView] = useState({ zx: 1, zy: 1, px: 0, py: 0, cycles: 0 });
   const clip = `clip${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -559,7 +559,7 @@ export function DeclineChart({
       return done();
     }
     if ((pressed(e, "graph.endUp", true) || pressed(e, "graph.endDown", true)) && lastPos > 0) {
-      // PHDWin: Left raises the end of the curve (less decline), Right lowers it.
+      // Left raises the end of the curve (less decline), Right lowers it.
       const t = lastPos + 0.5;
       const q = rateAt(base, t) * (pressed(e, "graph.endUp", true) ? 1 + step : 1 - step);
       edit?.commit(active, solveDi(base, t, q));
@@ -1335,7 +1335,7 @@ function testsShown<T extends { month: string }>(tests: T[], months: number): T[
   return tests.filter((t) => t.month > from);
 }
 
-/** PHDWin's total revenue and expense graph for a case: revenue, taxes, operating costs and capital by year, with
+/** The total revenue and expense graph for a case: revenue, taxes, operating costs and capital by year, with
  * net cash flow as a line. Money is the case's net share, in the display currency. */
 export function MoneyChart({ rows, years = 30 }: { rows: { month: string; grossRev: number; taxes: number; loe: number; waterCost: number; overhead: number; capex: number; aro: number; netCf: number }[]; years?: number }) {
   const byYear = new Map<string, { rev: number; tax: number; opex: number; capex: number; cf: number }>();

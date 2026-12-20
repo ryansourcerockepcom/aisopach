@@ -1,4 +1,4 @@
-// Versions of a well's inputs (PHDWin qualifiers, ARIES scenario qualifiers). A well keeps its base inputs and any
+// Versions of a well's inputs (also called qualifiers). A well keeps its base inputs and any
 // number of named versions; a version holds whole sections (forecast, ownership, costs, prices) copied from the well
 // the first time that section is changed in it. The project says which version each section runs on, with a
 // fallback order, so "Year-end 2026, else Base" runs the year-end forecast where a well has one and the base

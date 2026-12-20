@@ -76,11 +76,11 @@ export interface WellCase {
   prospect?: ProspectLink | null;
   /** An incremental child case: its parent and the kinds of data kept linked to it (prospects.ts). */
   parent?: ParentLink | null;
-  /** Nested chance factors (PHDWin's Risk Tree, prospects.ts). */
+  /** Nested chance factors (Risk Tree, prospects.ts). */
   riskTree?: RiskNode | null;
-  /** A subcategory under the reserve category (PHDWin's Classifications & Categories); hurdles can be set by it. */
+  /** A subcategory under the reserve category (classifications and categories); hurdles can be set by it. */
   subcategory?: string | null;
-  /** The lease's net revenue interest (8/8), so the NRI can be checked as WI × lease NRI (PHDWin warns when not). */
+  /** The lease's net revenue interest (8/8), so the NRI can be checked as WI × lease NRI (warned when not). */
   leaseNri?: number | null;
   id: string;
   name: string;
@@ -161,7 +161,7 @@ export interface WellCase {
   capex: Investment[];
   /** The project's ID codes (property number, cost center, AFE…) for this well, by code name (casedata.ts). */
   idCodes?: Record<string, string>;
-  /** Dated notes; those marked for reports print on them (PHDWin's Memo form). */
+  /** Dated notes; those marked for reports print on them (Memo form). */
   memos?: Memo[];
   /** Daily production, gross, when it is kept (plotted with the monthly history). */
   daily?: DailyProd[];
@@ -169,7 +169,7 @@ export interface WellCase {
   tests?: ProdTest[];
   /** Graph titles, notes and reference lines (casedata.ts GraphNotes). */
   graph?: GraphNotes | null;
-  /** Wellbore and completion: well number, status, dates and depths (PHDWin's Wellbore Completion form). */
+  /** Wellbore and completion: well number, status, dates and depths (Wellbore Completion form). */
   wellbore?: Wellbore | null;
   /** A group case (GEL, projection, aggregate, waterflood unit, sum plot, income tax group): units.ts. */
   unit?: UnitSpec | null;
@@ -182,7 +182,7 @@ export interface WellCase {
   source: string;
 }
 
-/** One investment: a month and amount, with PHDWin's detail (category, tangible and intangible split, multiplier). */
+/** One investment: a month and amount, with detail (category, tangible and intangible split, multiplier). */
 export interface Investment {
   month: string;
   /** Total, 8/8, before the multiplier: tangible plus intangible when those are given. */
@@ -196,7 +196,7 @@ export interface Investment {
   mult?: number | null;
   /** Days after it is spent that the asset goes into service: its tangible part depreciates from then. */
   inServiceDays?: number | null;
-  /** This investment's own working interest (PHDWin's custom interest), 0 to 1; missing: the case's. */
+  /** This investment's own working interest (custom interest), 0 to 1; missing: the case's. */
   wi?: number | null;
 }
 export const INVESTMENT_CATEGORIES = ["Drilling", "Completion", "Facilities", "Workover", "Recompletion", "Leasehold", "Plugging", "Other"];
@@ -249,7 +249,7 @@ export interface WellEcon {
   escStart?: string | null;
   /** A net profits interest this well's working interest pays. */
   npi?: NpiBurden | null;
-  /** Case multiplier (identical wells) and per-product volume multipliers (PHDWin's Eco Options). */
+  /** Case multiplier (identical wells) and per-product volume multipliers (Eco Options). */
   multipliers?: Multipliers | null;
 }
 export interface Reversion {
@@ -322,9 +322,9 @@ export interface Settings {
   jurisdiction?: { country?: string; state?: string };
   /** Settings sections someone has checked for this project: when, by whom, and what they held then. */
   checked?: Record<string, { at: string; by: string; sig: string }>;
-  /** How volumes and discounting are figured: the engine's mid-month defaults, or PHDWin's (calendar days, continuous). */
+  /** How volumes and discounting are figured: the engine's mid-month defaults, or calendar days with continuous discounting. */
   conventions?: Conventions | null;
-  /** The ID codes wells in this project carry (PHDWin's ID Codes settings); missing: the standard list. */
+  /** The ID codes wells in this project carry (ID Codes settings); missing: the standard list. */
   idCodes?: string[] | null;
   /** The present worth profile: discount rates (fractions) shown on reports, on top of the standard ones. */
   pwRates?: number[] | null;
@@ -337,13 +337,13 @@ export interface Settings {
   investCats?: InvestCat[] | null;
   /** Hurdles for case selection: cases that miss them are marked in the list and the status bar. */
   hurdles?: Hurdles | null;
-  /** Hurdles for one subcategory, in place of the project's (PHDWin applies hurdles by subcategory). */
+  /** Hurdles for one subcategory, in place of the project's (hurdles by subcategory). */
   hurdlesBySub?: Record<string, Hurdles> | null;
   /** The subcategories offered (cases may also carry others). */
   subcategories?: string[] | null;
-  /** Tax models the project made (PHDWin's custom fiscal models), picked per case. */
+  /** Tax models the project made (custom fiscal models), picked per case. */
   taxModels?: TaxModel[] | null;
-  /** PHDWin's Streams settings: which interest taxes and costs are figured on (missing: taxes on NRI, costs on WI). */
+  /** Streams settings: which interest taxes and costs are figured on (missing: taxes on NRI, costs on WI). */
   streams?: Streams | null;
   /** Graph setups kept with the project (graphs.ts), beside each person's own. */
   graphSetups?: GraphSetup[] | null;
@@ -417,7 +417,7 @@ export interface SavedTypeCurve {
   notes?: string;
 }
 
-/** A field: a named area that holds leases and wells (as in PHDWin). */
+/** A field: a named area that holds leases and wells. */
 export interface Field {
   id: string;
   name: string;
@@ -496,7 +496,7 @@ export interface Book {
   job?: string;
   /** The case list's saved sorts, filters and views, the ones in use, and bookmarks (caselist.ts). */
   caseList?: CaseListState;
-  /** PHDWin-style scenarios (scenarios.ts) and the one the project runs on (missing: Default). */
+  /** Scenarios (scenarios.ts) and the one the project runs on (missing: Default). */
   scenarios?: Scenario[];
   /** Development projects that prospect cases start from, by an offset in days (prospects.ts). */
   devProjects?: DevProject[];
@@ -804,17 +804,17 @@ export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string,
   return out;
 }
 
-/** The first forecast and cash flow month for an effective month, in words, and PHDWin's matching report date. */
+/** The first forecast and cash flow month for an effective month, in words, and the matching report date. */
 export function firstCashMonthText(asOf: string): string {
   const m = addMonths(asOf, 1);
   const [y, mm] = m.split("-").map(Number);
   const name = new Date(Date.UTC(y!, mm! - 1, 1)).toLocaleString("en-US", { month: "long", timeZone: "UTC" });
-  return `Forecasts and cash flows start ${name} ${y}, the month after. In PHDWin terms that is a report date of ${mm}/1/${y}.`;
+  return `Forecasts and cash flows start ${name} ${y}, the month after. That is a report date of ${mm}/1/${y}.`;
 }
 
 /**
  * Cases kept out of every total: members a group reports instead, graph-only groups (sum plots),
- * and non-economic cases, which PHDWin and reserves practice count as zero, not as a loss.
+ * and non-economic cases, which reserves practice counts as zero, not as a loss.
  */
 export function outOfTotals(book: Book, runs: Map<string, CaseRun>): Set<string> {
   const out = leftOutOfTotals(book);
@@ -867,7 +867,7 @@ const keyOf = (r: { api: string; well: string; lease: string }) =>
 let seq = 0;
 export const newId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-/** Text files (CSV, TSV, ARIES and PHDWin flat exports) are read here; everything else goes to the server. */
+/** Text files (CSV, TSV, ARIES exports and case tables) are read here; everything else goes to the server. */
 /** A column mapping the evaluator confirmed (from the AI's proposal), applied instead of the detected one. */
 export interface ConfirmedMapping {
   mapping: Mapping;

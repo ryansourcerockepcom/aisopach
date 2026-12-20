@@ -184,7 +184,7 @@ export function WellDetail({
   };
   // Which version of the inputs is being edited ("" = the base inputs); see qualifiers.ts.
   const [editing, setEditing] = useState("");
-  // Other cases and other versions of this one drawn on the same graphs (PHDWin's related cases and qualifiers).
+  // Other cases and other versions of this one drawn on the same graphs (related cases and versions).
   const [compare, setCompare] = useState<string[]>([]);
   const gp = useSyncExternalStore(subscribeGraphPrefs, graphPrefs);
   const overlays = useMemo(() => {
@@ -373,7 +373,7 @@ export function WellDetail({
         <button
           type="button"
           onClick={() => setPopped((x) => !x)}
-          title={popped ? "Put the forms back on this page" : "Open the forms in a window of their own, beside the graphs (PHDWin's floating forms)"}
+          title={popped ? "Put the forms back on this page" : "Open the forms in a window of their own, beside the graphs"}
         >
           {popped ? "Bring the forms back" : "Forms in their own window"}
         </button>
@@ -570,7 +570,7 @@ function curveEdit(c: WellCase, run: CaseRun | undefined, set: (p: Partial<WellC
     off: zones ? "This graph adds up every zone, so open a zone to drag its forecast." : run?.forecast ? undefined : "Run the forecast first.",
     params: { oil: pick("oil"), gas: pick("gas"), water: pick("water") },
     commit: (s, p) => {
-      // Full precision, as PHDWin keeps it: rounding here moved the forecast a little on every edit.
+      // Full precision: rounding here moved the forecast a little on every edit.
       const v = { qi: sig12(p.qi), di: sig12(p.di), b: sig12(p.b), dmin: sig12(p.dmin) };
       if (s === "water") set({ forecast: { ...f, water: "manual", waterManual: v } });
       else set({ forecast: { ...f, [s]: "manual" }, [s === "oil" ? "oilOverride" : "gasOverride"]: v });
@@ -682,8 +682,8 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
       <NumberField label={`Initial rate qi, ${unit}`} value={p?.qi != null ? r2(p.qi * k) : base ? r2(base.qi * k) : null} onChange={(v) => onSet("qi", v == null ? null : v / k)} />
       <NumberField label="Initial decline Di, % a year (nominal)" value={toPct(p?.di ?? base?.di)} onChange={(v) => onSet("di", fromPct(v))} />
       <NumberField
-        label="or effective, % a year (tangent, as PHDWin)"
-        hint="1 − e^(−Di): the share of the rate lost in the first year. PHDWin's decline input."
+        label="or effective, % a year (tangent)"
+        hint="1 − e^(−Di): the share of the rate lost in the first year."
         value={(() => {
           const di = p?.di ?? base?.di;
           return di == null ? null : Math.round((1 - Math.exp(-di)) * 1e6) / 1e4;
@@ -2025,7 +2025,7 @@ function wellSeries(book: Book, chain: WellCase[]) {
   return { history, forecast: [...sum.values()].sort((a, b) => a.month.localeCompare(b.month)) };
 }
 
-/** PHDWin's Investments form: description, category, date, tangible and intangible amounts, multiplier. */
+/** The Investments form: description, category, date, tangible and intangible amounts, multiplier. */
 function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<WellCase>) => void }) {
   const disp = getDisplay();
   const sym = currencySymbol(disp.currency);

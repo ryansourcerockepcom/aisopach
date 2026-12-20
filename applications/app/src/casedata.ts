@@ -1,4 +1,4 @@
-// A case's other forms, as PHDWin has them: ID codes, dated memos, daily production, production tests and the
+// A case's other forms: ID codes, dated memos, daily production, production tests and the
 // wellbore. Pure helpers; the forms are in screens/CaseForms.tsx.
 import type { Settings, WellCase } from "./workbench.ts";
 
@@ -115,11 +115,11 @@ export function dailyToMonthly(d: DailyProd[]): { month: string; oil: number; ga
   }
   return [...m.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
-/** Gas-oil ratio (scf/bbl) and water cut of a test: PHDWin's formula products. */
+/** Gas-oil ratio (scf/bbl) and water cut of a test (formula products). */
 export const testGor = (t: ProdTest) => (t.oil > 0 ? (t.gas * 1000) / t.oil : null);
 export const testWaterCut = (t: ProdTest) => (t.oil + t.water > 0 ? t.water / (t.oil + t.water) : null);
 
-/** What a well's graph carries besides its curves (PHDWin's Graph Properties): title lines above and below, notes
+/** What a well's graph carries besides its curves (graph properties): title lines above and below, notes
  * pinned to a month and rate, and horizontal reference lines. Rates per day (bbl, mcf). */
 export interface GraphNotes {
   titles?: { top: string[]; bottom: string[] };
@@ -131,7 +131,7 @@ export function fillTitle(t: string, vals: Record<string, string | null | undefi
   return t.replace(/\{(\w+)\}/g, (_, k: string) => vals[k] ?? "");
 }
 
-/** PHDWin warns when the revenue interest is not the working interest times the lease NRI. */
+/** Warn when the revenue interest is not the working interest times the lease NRI. */
 export function nriWarning(c: Pick<WellCase, "wi" | "nri" | "leaseNri">): string | null {
   if (c.leaseNri == null || !(c.leaseNri > 0)) return null;
   const want = c.wi * c.leaseNri;

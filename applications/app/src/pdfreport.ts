@@ -1,6 +1,6 @@
 // Lays an export (exportsuite.ts) out on PDF pages: a cover with contents, the assumptions, the one-liner, then a
 // page per well or total with its cash-flow table, and optionally its graph, PV profile, capital and notes.
-// Tables too wide for the page split into bands that repeat the first column, the way PHDWin's wide reports do.
+// Tables too wide for the page split into bands that repeat the first column, the way wide printed reports do.
 
 import { monthIndex } from "./engine/engine.ts";
 import { type Block, type ExportResult, type GraphSeries, hasOneLine, isPeriodic, REPORT_KINDS, scaledHeader, scaledText } from "./exportsuite.ts";

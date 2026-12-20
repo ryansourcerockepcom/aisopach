@@ -1,4 +1,4 @@
-// PHDWin's projection edit by file: write every well's decline numbers to a CSV, change them in Excel, read them
+// Projection edit by file: write every well's decline numbers to a CSV, change them in Excel, read them
 // back. Rows match on the well's id, then API / UWI, then name. A stream read back is saved as "set by hand".
 // Also the case list as CSV.
 

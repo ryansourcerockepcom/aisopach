@@ -83,8 +83,8 @@ const cases: Record<string, object> = {
   sedm: base({ months: 360, forecast: { ...fc(100), oil: { segments: [{ kind: "sedm", qi: 400, tau: 8, n: 0.45, dmin: 0.07 }], shift: 0 } } }),
   duong: base({ months: 360, forecast: { ...fc(100), gas: { segments: [{ kind: "duong", qi: 2500, a: 1.3, m: 1.15, dmin: 0.06, t0: 3 }], shift: 0 } } }),
   table_then_arps: base({ months: 240, forecast: { ...fc(100), oil: { segments: [{ kind: "table", rates: [50, 180, 320, 300, 280] }, { kind: "sedm", tau: 10, n: 0.5, dmin: 0.06, months: 60, t0: 7 }, { kind: "arps", di: 0.2, b: 0.5, dmin: 0.06 }], shift: 0 } } }),
-  // PHDWin conventions: calendar-day volumes, continuous discounting, Max Cum Cash Flow limit, case multipliers.
-  phdwin_calendar: base({ forecast: fc(120, 0.4, 0.8), conventions: { volumes: "calendar", discount: "continuous", discountDate: "2026-10-01" }, econLimit: { cut: "max" }, capex: [{ month: "2026-10", usd: 300_000 }] }),
+  // Calendar conventions: calendar-day volumes, continuous discounting, Max Cum Cash Flow limit, case multipliers.
+  calendar_continuous: base({ forecast: fc(120, 0.4, 0.8), conventions: { volumes: "calendar", discount: "continuous", discountDate: "2026-10-01" }, econLimit: { cut: "max" }, capex: [{ month: "2026-10", usd: 300_000 }] }),
   end_month_disc: base({ forecast: fc(120, 0.4, 0.8), months: 120, conventions: { discount: "endMonth", discountDate: "2026-09-15" }, capex: [{ month: "2027-02", usd: 200_000 }] }),
   calendar_adds: base({ forecast: fc(100, 0.5, 0.5), months: 180, adds: [job], conventions: { volumes: "calendar" } }),
   case_multiplier: base({ forecast: fc(100, 0.4, 0.8), months: 120, multipliers: { case: 3, gas: 0.5, water: 2 }, capex: [{ month: "2026-12", usd: 100_000 }] }),
@@ -271,11 +271,11 @@ const pinp = (over: object = {}) => ({ id: "c", name: "Case", category: "PDP", p
 const exp = (input: any) => ({ propnum: "42329412340000", name: input.name, lease: "Lease A", api: "42329412340000", state: "TX", county: "Midland", basin: "Permian", category: input.category, interest: input.interestType, input, econ: E.runCase(input) });
 const segd = pinp({ name: '=Evil, "Name"', forecast: { ...(pinp() as any).forecast, oil: { segments: [{ kind: "flat", qi: 300, months: 6 }, { kind: "ramp", qi: 300, qEnd: 200, months: 3 }, { kind: "linear", slope: -1, months: 6 }, { kind: "arps", di: 0.5, b: 0.5, dmin: 0.06 }] } }, ownership: { steps: [{ trigger: "start", wi: 1, nri: 0.8 }, { trigger: "month", month: "2027-01", wi: 0.5, nri: 0.4 }, { trigger: "payout", wi: 0.25, nri: 0.2 }, { trigger: "lease_end", month: "2029-01", wi: 0, nri: 0 }] } });
 const ex = [exp(pinp()), exp(segd)];
-const phd = P.phdwinExport(ex);
+const phd = P.caseTableExport(ex);
 out.parse.exportInputs = [pinp(), segd].map(stripDeck);
 out.parse.exportDeckStart = "2025-06";
 out.parse.aries = P.ariesExport(ex, "2025-06-01", "NAV deck");
-out.parse.phdwin = phd;
+out.parse.case_table = phd;
 out.parse.reportCsv = P.reportCsv(ex);
 out.parse.thirdParty = P.readThirdPartyForecast(P.parseCsv(phd.table).slice(1));
 writeFileSync(new URL("golden.json", import.meta.url), JSON.stringify(out));

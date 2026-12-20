@@ -1,4 +1,4 @@
-// PHDWin's other case forms: ID Codes, Memo, Wellbore Completion, Daily Production and Production Tests.
+// The other case forms: ID Codes, Memo, Wellbore Completion, Daily Production and Production Tests.
 import { useState } from "react";
 import {
   dailyToMonthly,
@@ -339,7 +339,7 @@ export function TestsPanel({ c, set }: { c: WellCase; set: Set }) {
   );
 }
 
-/** PHDWin's Graph Properties for one well: title lines above and below the graph, notes and reference lines. */
+/** Graph Properties for one well: title lines above and below the graph, notes and reference lines. */
 export function GraphNotesPanel({ c, set }: { c: WellCase; set: Set }) {
   const g: GraphNotes = c.graph ?? {};
   const put = (patch: Partial<GraphNotes>) => set({ graph: { ...g, ...patch } });

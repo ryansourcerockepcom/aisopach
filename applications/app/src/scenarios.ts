@@ -1,4 +1,4 @@
-// Scenarios as PHDWin keeps them: a named set of dates, discounting and chosen inputs. Each scenario can set its
+// Scenarios: a named set of dates, discounting and chosen inputs. Each scenario can set its
 // own report (effective) date, maximum life, discount method and date, price deck, which version of each input
 // (qualifier) the wells run on, its hurdles, and which cases belong to it. A scenario can link to another to share
 // its settings and/or its case list. The Default scenario holds every case and runs on the project's own settings.
@@ -167,7 +167,7 @@ const MEASURES = [
   { key: "capex", label: "Capital", kind: "money" as const, get: (r: CaseRun) => r.econ?.capex ?? 0 },
 ];
 
-/** PHDWin's Multi-Scenario Run: wells down the side, each scenario's numbers (or their sum) across. */
+/** The Multi-Scenario Run: wells down the side, each scenario's numbers (or their sum) across. */
 export function multiScenario(b: Book, sets: ScenarioRunSet[], mode: MultiMode): ReportTable {
   const cols: ReportTable["cols"] = [{ key: "well", label: "Well", kind: "text" }];
   const sumCols = mode === "sum";
@@ -210,7 +210,7 @@ export function multiScenario(b: Book, sets: ScenarioRunSet[], mode: MultiMode):
   }
   if (sets.some((s) => s.mult === -1)) notes.push("A scenario with a -1 multiplier is subtracted, so a sum shows the difference between them.");
   notes.push("Sum plots, members a group reports instead, and cases that lose money in a scenario are left out of it, as in every other total.");
-  notes.push("Investments are carried in full in each scenario (PHDWin halves them in multi-scenario runs; that is not copied).");
+  notes.push("Investments are carried in full in each scenario.");
   return {
     title: "Multi-scenario run",
     subtitle: `${sets.map((s) => s.name).join(" · ")} — ${MULTI_MODE_LABEL[mode]}`,

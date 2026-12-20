@@ -1,4 +1,4 @@
-// Merge from another project (PHDWin's Merge): bring chosen kinds of data for matching wells from a source project
+// Merge from another project: bring chosen kinds of data for matching wells from a source project
 // into this one. Wells match on the unique id first, then an ID code, then API / UWI, then name. Unmatched wells can
 // be added. Every action is logged.
 

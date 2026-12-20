@@ -21,7 +21,7 @@ fn files_are_known_by_their_bytes_not_their_names() {
     assert_eq!(sniff("x.bin", DOCX), FileKind::Docx);
     assert_eq!(sniff("x", b"%PDF-1.7\n..."), FileKind::Pdf);
     assert_eq!(sniff("x.txt", b"\x89PNG\r\n\x1a\n...."), FileKind::Image);
-    assert_eq!(sniff("project.phz", PHZ), FileKind::PhdwinPhz);
+    assert_eq!(sniff("project.phz", PHZ), FileKind::PhzProject);
     assert_eq!(sniff("bundle.zip", BUNDLE), FileKind::Zip);
     let mut mdb = vec![0, 1, 0, 0];
     mdb.extend_from_slice(b"Standard ACE DB\0");

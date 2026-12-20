@@ -1,4 +1,4 @@
-// How a project is organised, as in PHDWin: a project holds fields, leases and wells. A lease may sit in a field;
+// How a project is organised: a project holds fields, leases and wells. A lease may sit in a field;
 // a well may be on a lease, in a field, or both. A well's field is its lease's field when the lease has one,
 // otherwise the field set on the well itself.
 //

@@ -3,7 +3,7 @@ import { EconLimitFields } from "./EconLimitFields.tsx";
 import { useState } from "react";
 import type { ProjectLook } from "../projecticons.ts";
 import { IconPicker, ProjectBadge } from "./ProjectIcon.tsx";
-import { type Market, PHDWIN_CONVENTIONS } from "../engine/engine.ts";
+import { type Market, CALENDAR_CONVENTIONS } from "../engine/engine.ts";
 import {
   CURRENCIES,
   type Display,
@@ -278,12 +278,12 @@ export function SettingsScreen({
           <label className="field">
             <span>Calculation conventions</span>
             <select
-              value={s.conventions?.volumes === "calendar" && s.conventions?.discount === "continuous" ? "phdwin" : s.conventions ? "custom" : "engine"}
+              value={s.conventions?.volumes === "calendar" && s.conventions?.discount === "continuous" ? "calendar" : s.conventions ? "custom" : "engine"}
               onChange={(e) =>
                 set({
                   conventions:
-                    e.target.value === "phdwin"
-                      ? { ...PHDWIN_CONVENTIONS, discountDate: s.conventions?.discountDate ?? null }
+                    e.target.value === "calendar"
+                      ? { ...CALENDAR_CONVENTIONS, discountDate: s.conventions?.discountDate ?? null }
                       : e.target.value === "engine"
                         ? null
                         : { volumes: "midpoint", discount: "endMonth", discountDate: s.conventions?.discountDate ?? null },
@@ -291,7 +291,7 @@ export function SettingsScreen({
               }
             >
               <option value="engine">Mid-month (rate at mid-month, monthly compounding)</option>
-              <option value="phdwin">PHDWin (calendar days, continuous, end of month)</option>
+              <option value="calendar">Calendar days, continuous discounting, end of month</option>
               <option value="custom">Choose each</option>
             </select>
           </label>
@@ -346,7 +346,7 @@ export function SettingsScreen({
             />
           </label>
           <p className="muted small">
-            PHDWin conventions reproduce PHDWin's own figures to the cent: each month's volume is the exact integral of the curve over its
+            Calendar conventions: each month's volume is the exact integral of the curve over its
             calendar days, and cash is discounted continuously to the end of each month, with capital at the start of its month.
           </p>
           <h3>ID codes</h3>

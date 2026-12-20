@@ -65,7 +65,7 @@ export function svgToPng(svgText: string, width: number, height: number, scale =
   });
 }
 
-/** Print one graph on its own page, with its name as the title (PHDWin's Print Graph). */
+/** Print one graph on its own page, with its name as the title (Print Graph). */
 export function printSvg(svgText: string, title: string) {
   const f = document.createElement("iframe");
   f.style.position = "fixed";

@@ -1,4 +1,4 @@
-// Forms that float in their own window (PHDWin's floating forms). The window shows part of this page's own React
+// Forms that float in their own window. The window shows part of this page's own React
 // tree through a portal, so what is typed there changes the project at once, as it would on the page; nothing is
 // copied back and forth. The page's styles and look come along.
 import { type ReactNode, useEffect, useState } from "react";

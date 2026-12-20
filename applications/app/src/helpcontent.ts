@@ -56,7 +56,7 @@ export const GUIDES: Guide[] = [
     title: "Add data",
     what: "Bring in production, well headers, reports or exports from other software.",
     steps: [
-      "Drag every file onto the drop area at once: Excel, CSV, PDF, Word, PHDWin or ARIES exports.",
+      "Drag every file onto the drop area at once: Excel, CSV, PDF, Word, ARIES exports or case tables.",
       "Check how each file was read. If the columns were not recognised, match them by hand (or ask the AI to propose a match, when it is on).",
       "Add what was read to the book. Every change is recorded in History.",
     ],
@@ -165,7 +165,7 @@ export const GUIDES: Guide[] = [
   {
     key: "reports",
     title: "Reports",
-    what: "Print, export to Excel, ARIES or PHDWin, or build your own report.",
+    what: "Print, export to Excel, ARIES or a case table, or build your own report.",
     steps: [
       "Pick a ready-made report to print or download.",
       "Export to other software, or download a full backup of the book.",

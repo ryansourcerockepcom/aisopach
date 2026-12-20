@@ -1,4 +1,4 @@
-// The forecast tools PHDWin has on its graph, as pure functions: the bend handle (solve b), a fit through clicked
+// The forecast tools on the well graph, as pure functions: the bend handle (solve b), a fit through clicked
 // points (Multi), a fit to the points inside a drawn polygon (Cull), and walking along the curve.
 import { type ArpsParams, rateAt } from "./engine/engine.ts";
 
@@ -106,7 +106,7 @@ export function walk(rates: number[], days: number[], j: number) {
 }
 
 /**
- * The trumpet plot (PHDWin's type-curve uncertainty by well count): for a program of n wells drawn from the analogs,
+ * The trumpet plot (type-curve uncertainty by well count): for a program of n wells drawn from the analogs,
  * the P90, P50 and P10 of the average EUR. The band narrows (a trumpet) as n grows. Bootstrap with a fixed seed so the
  * same analogs always draw the same plot.
  */
