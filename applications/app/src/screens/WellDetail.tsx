@@ -370,10 +370,10 @@ function VersionBar({
   const usesVersions = runsOn.some(([, q]) => q);
   if (!names.length && !editing)
     return (
-      <p className="versionbar muted small">
+      <div className="versionbar muted small">
         Inputs: base.{" "}
         <AddVersion value={adding} onChange={setAdding} onAdd={(n) => (setEditing(n), setAdding(""))} />
-      </p>
+      </div>
     );
   return (
     <section className={`panel versionbar${editing ? " editing" : ""}`}>
