@@ -276,3 +276,63 @@ export const allRequests = (s: Session) =>
 /** Admin only: where a request stands, and the reply its sender sees. */
 export const updateRequest = (s: Session, id: string, status: RequestStatus, reply: string) =>
   call<AppRequest>(s, "POST", `/v1/admin/requests/${encodeURIComponent(id)}`, { status, reply });
+
+// ---------- PayZone: AI bid evaluations, charged per evaluation (the owner runs at no charge) ----------
+
+export interface PayzoneQuote {
+  files: number;
+  bytes: number;
+  aiLowMicros: number;
+  aiHighMicros: number;
+  baseFeeMicros: number;
+  perWellQuickMicros: number;
+  perWellFullMicros: number;
+  markupBps: number;
+  /** The caller runs at no charge (owner mode). */
+  owner: boolean;
+  holdMicros: number;
+  priceLowMicros: number;
+  priceHighMicros: number;
+}
+export interface PayzoneResult {
+  inputs: unknown;
+  wells: number;
+  unread: { file: string; why: string }[];
+  aiCostMicros: number;
+  owner: boolean;
+  depth: "quick" | "full";
+}
+
+export const payzoneQuote = (s: Session, files: { name: string; bytes: number }[]) =>
+  call<PayzoneQuote>(s, "POST", "/v1/payzone/quote", { files });
+
+/** One file into this account's uploads (a presigned PUT); its key for the evaluation. */
+export async function uploadOnly(s: Session, file: File): Promise<string> {
+  const up = await call<{ key: string; url: string }>(s, "POST", "/v1/uploads", { name: file.name, bytes: file.size });
+  let put: Response;
+  try {
+    put = await fetch(up.url, { method: "PUT", body: file });
+  } catch {
+    throw new ApiError(0, "network", `${file.name} did not finish uploading. Try again.`);
+  }
+  if (!put.ok) throw new ApiError(put.status, "upload_failed", `${file.name} was refused. Try again.`);
+  return up.key;
+}
+
+export const payzoneStart = (
+  s: Session,
+  body: { keys: string[]; depth: "quick" | "full"; valuationDate: string; strip: { month: string; hh: number; wti: number }[] | null; note?: string },
+) => call<{ jobId: string }>(s, "POST", "/v1/payzone/start", body);
+
+/** Waits for a PayZone run (up to 20 minutes), reporting the server's progress line as it goes. */
+export async function payzoneWait(s: Session, jobId: string, onProgress: (line: string) => void): Promise<{ result: PayzoneResult; chargedMicros: number }> {
+  const until = Date.now() + 20 * 60_000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 3_000));
+    const j = await call<JobState<PayzoneResult>>(s, "GET", `/v1/assist/jobs/${encodeURIComponent(jobId)}`);
+    if (j.status === "done" && j.result) return { result: j.result, chargedMicros: j.chargedMicros };
+    if (j.status === "failed") throw new ApiError(422, "payzone_failed", j.message ?? "The evaluation could not be finished.");
+    if (j.message) onProgress(j.message);
+  }
+  throw new ApiError(504, "payzone_slow", "The evaluation is taking longer than expected. It keeps running; check back here in a few minutes.");
+}

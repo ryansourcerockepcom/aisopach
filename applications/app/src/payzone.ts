@@ -165,13 +165,13 @@ export const FLAT_WTI = [50, 60, 70, 80, 90];
 // ---------- months ----------
 
 const mi = (m: string) => {
-  const [y, mo] = m.split("-").map(Number);
+  const [y = 0, mo = 1] = m.split("-").map(Number);
   return y * 12 + (mo - 1);
 };
 const mm = (i: number) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
 export const addMonths = (m: string, n: number) => mm(mi(m) + n);
 const dayNum = (d: string) => {
-  const [y, mo, da] = d.split("-").map(Number);
+  const [y = 0, mo = 1, da = 1] = d.split("-").map(Number);
   return Date.UTC(y, mo - 1, da) / 86_400_000;
 };
 
@@ -191,7 +191,7 @@ export function arps(d: Decline, n: number): number[] {
     if (inst <= term) break;
     out.push(q);
   }
-  let q = out.length ? out[out.length - 1] : qi;
+  let q = out.length ? out[out.length - 1]! : qi;
   const k = out.length;
   const dm = term / 12;
   for (let m = k; m < n; m++) {
@@ -247,7 +247,7 @@ export function buildModel(inputs: EvalInputs): Model {
   const hh: number[] = [];
   const wti: number[] = [];
   for (const m of months) {
-    const p = at.get(m) ?? (strip.length && m < strip[0].month ? strip[0] : undefined);
+    const p = at.get(m) ?? (strip[0] && m < strip[0].month ? strip[0] : undefined);
     hh.push(p ? p.hh : tail.hh);
     wti.push(p ? p.wti : tail.wti);
   }
@@ -275,10 +275,10 @@ export function buildModel(inputs: EvalInputs): Model {
     let netOil = 0;
     const nglPerGal = nb.nglPctWti / 42;
     for (let i = 0; i < n; i++) {
-      const H = o.hh ?? hh[i] * (o.gm ?? 1);
-      const W = o.wti ?? wti[i] * (o.om ?? 1);
-      const g = v.gas[i] * (o.vg ?? 1);
-      const oil = v.oil[i] * (o.vo ?? 1);
+      const H = o.hh ?? hh[i]! * (o.gm ?? 1);
+      const W = o.wti ?? wti[i]! * (o.om ?? 1);
+      const g = v.gas[i]! * (o.vg ?? 1);
+      const oil = v.oil[i]! * (o.vo ?? 1);
       const ngl = g * nb.nglYield;
       const gasNet = ((H + nb.gasDiff) * nb.btu + nb.gasDed) * (1 - nb.gasTax);
       const nglNet = W * nglPerGal * (1 - nb.nglProc) * (1 - nb.nglTax);
@@ -309,13 +309,13 @@ export function buildModel(inputs: EvalInputs): Model {
       const c = gc + nc + oc;
       cash.push(c);
       // Paid `lag` months after production, around mid-month, discounted from the valuation date.
-      const paid = addMonths(months[i], lag);
+      const paid = addMonths(months[i]!, lag);
       const t = (dayNum(`${paid}-01`) + 15 - val) / 365.25;
-      for (const r of RATES) pv[r] += c / (1 + r) ** t;
+      for (const r of RATES) pv[r] = (pv[r] ?? 0) + c / (1 + r) ** t;
     }
     return { months, cash, pv, lifeMonths: life, netGas, netOil, gasCash, nglCash, oilCash, rev8: rev8s };
   };
-  return { inputs, months, hh, wti, vols, run, pv: (o = {}, rate = 0.1) => run(o).pv[rate] };
+  return { inputs, months, hh, wti, vols, run, pv: (o = {}, rate = 0.1) => run(o).pv[rate] ?? 0 };
 }
 
 // ---------- the evaluation: every table the dashboard and the memo show ----------
@@ -446,19 +446,19 @@ export function evaluate(inputs: EvalInputs): Evaluation {
     };
   });
   const base = m.run();
-  const base10 = base.pv[0.1];
+  const base10 = base.pv[0.1]!;
   const priceGrid: Record<number, number[][]> = {};
-  for (const rate of [0.1, 0.15]) priceGrid[rate] = MULTS.map((om) => MULTS.map((gm) => m.run({ om, gm }).pv[rate]));
+  for (const rate of [0.1, 0.15]) priceGrid[rate] = MULTS.map((om) => MULTS.map((gm) => m.run({ om, gm }).pv[rate]!));
   const volGrid = MULTS.map((v) => MULTS.map((p) => m.pv({ vg: v, vo: v, gm: p, om: p })));
   const flatGrid = FLAT_WTI.map((w) => FLAT_HH.map((h) => m.pv({ hh: h, wti: w })));
   const scenPrice = {} as Evaluation["scenPrice"];
   for (const k of SCENARIOS) {
     const runs = MULTS.map((p) => m.run({ scenario: k, gm: p, om: p }).pv);
-    scenPrice[k] = Object.fromEntries([0.1, 0.15, 0.2].map((rate) => [rate, runs.map((pv) => pv[rate])]));
+    scenPrice[k] = Object.fromEntries([0.1, 0.15, 0.2].map((rate) => [rate, runs.map((pv) => pv[rate]!)]));
   }
   const pc = (name: string, o: RunOpts): PriceCase => {
     const r = m.run(o);
-    return { name, pv10: r.pv[0.1], pv15: r.pv[0.15], pv20: r.pv[0.2], life: r.lifeMonths };
+    return { name, pv10: r.pv[0.1]!, pv15: r.pv[0.15]!, pv20: r.pv[0.2]!, life: r.lifeMonths };
   };
   const priceCases = [
     pc("Strip", {}),
@@ -485,14 +485,14 @@ export function evaluate(inputs: EvalInputs): Evaluation {
         ["Cost-free override (all post-production costs)", { gasDed: true, nglProc: true, oilDed: true }],
       ] as const) {
         const r = m.run({ scenario: k, recover });
-        upside.push({ scenario: k, name, yr1: sum(r.cash, 0, 12), life: sum(r.cash), lifeMonths: r.lifeMonths, pv10: r.pv[0.1], pv15: r.pv[0.15], pv20: r.pv[0.2] });
+        upside.push({ scenario: k, name, yr1: sum(r.cash, 0, 12), life: sum(r.cash), lifeMonths: r.lifeMonths, pv10: r.pv[0.1]!, pv15: r.pv[0.15]!, pv20: r.pv[0.2]! });
       }
   const mixYr1 = { gas: sum(base.gasCash, 0, 12), ngl: sum(base.nglCash, 0, 12), oil: sum(base.oilCash, 0, 12) };
   const trailingAnnual = inputs.trailingAnnual ?? trailingOf(inputs.checks);
-  const b = scenarios[1].pv;
+  const b = scenarios[1]!.pv;
   const bid = inputs.bid
     ? { ...inputs.bid, computed: false }
-    : { low: roundSig(b[0.25], "down"), high: roundSig(b[0.15], "down"), walkAway: roundSig(b[0.1], "near"), computed: true };
+    : { low: roundSig(b[0.25]!, "down"), high: roundSig(b[0.15]!, "down"), walkAway: roundSig(b[0.1]!, "near"), computed: true };
   const forecast = m.months.map((month, i) => ({
     month,
     gas: Object.fromEntries(SCENARIOS.map((k) => [k, m.vols[k].gas[i]])) as Record<ScenarioName, number>,

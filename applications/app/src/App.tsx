@@ -57,6 +57,7 @@ import { AssetsScreen, type Target } from "./screens/Assets.tsx";
 import { PortfolioScreen } from "./screens/Portfolio.tsx";
 import { NewProjectScreen } from "./screens/NewProject.tsx";
 import { moveWells } from "./org.ts";
+import { PayZoneButton, PayZoneScreen } from "./screens/PayZone.tsx";
 import { saveSummary, summarize } from "./portfolio.ts";
 import { everywhere } from "./everywhere.ts";
 import { PROVED } from "./engine/engine.ts";
@@ -303,9 +304,16 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
     };
   }, [cloud]);
   // The app opens on the portfolio (back from a payment, it goes straight to the account page).
-  const [page, setPage] = useState<"portfolio" | "new" | "project">(() =>
-    new URLSearchParams(location.search).has("checkout") ? "project" : "portfolio",
+  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone">(() =>
+    new URLSearchParams(location.search).has("checkout") ? "project" : new URLSearchParams(location.search).has("payzone") ? "payzone" : "portfolio",
   );
+  // PayZone is its own place; Back returns to where it was opened from.
+  const [pzFrom, setPzFrom] = useState<"portfolio" | "project">("portfolio");
+  const toPayZone = (from: "portfolio" | "project") => {
+    setPzFrom(from);
+    setPage("payzone");
+    window.scrollTo(0, 0);
+  };
   // Where a project opens: its fields and wells (on a field when one was picked), or Add data into a field.
   const [entry, setEntry] = useState<Entry>({});
   const who = localStorage.getItem(WHO) || "You";
@@ -333,6 +341,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
         ? []
         : [
             { id: "do:new", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: () => setPage("new") },
+            { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: () => toPayZone("portfolio") },
             ...everywhere(localStorage, projects, null, (id, to) => {
               setProjects(openProject(localStorage, id));
               setEntry(to as Entry);
@@ -341,6 +350,16 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
           ],
     [page, projects],
   );
+  if (page === "payzone") {
+    setDisplay(DEFAULT_DISPLAY);
+    return (
+      <div className="shell pzshell">
+        <main className="page" id="content" tabIndex={-1}>
+          <PayZoneScreen session={session} onBack={() => setPage(pzFrom)} />
+        </main>
+      </div>
+    );
+  }
   if (page !== "project") {
     // The portfolio totals in US dollars and BOE, as the engine runs.
     setDisplay(DEFAULT_DISPLAY);
@@ -385,6 +404,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
             <kbd>Ctrl K</kbd>
           </button>
           <div className="topright">
+            <PayZoneButton onClick={() => toPayZone("portfolio")} />
             {cloud && <CloudChip cloud={cloud} />}
             <HelpButton onClick={() => help.show()} />
           </div>
@@ -437,6 +457,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
         setPage("portfolio");
       }}
       onNew={() => setPage("new")}
+      onPayZone={() => toPayZone("project")}
       session={session}
       onSignOut={onSignOut}
       projects={projects}
@@ -452,6 +473,7 @@ function Workbench({
   entry,
   onHome,
   onNew,
+  onPayZone,
   session,
   cloud,
   onSignOut,
@@ -461,6 +483,7 @@ function Workbench({
   entry: Entry;
   onHome: () => void;
   onNew: () => void;
+  onPayZone: () => void;
   session: Session | null;
   cloud: Cloud | null;
   onSignOut: () => void;
@@ -641,6 +664,7 @@ function Workbench({
       { id: "do:request", group: "Do", label: "Send a request or idea", hint: "Ask for a feature, a change, report a problem or ask a question", run: () => help.show("send") },
       { id: "do:myrequests", group: "Do", label: "My requests", hint: "Where each request stands, and our reply", run: () => help.show("mine") },
       { id: "do:project", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: onNew },
+      { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: onPayZone },
       { id: "go:home", group: "Go to", label: "Portfolio", hint: "Every project: what each is worth, settings side by side", run: onHome },
       { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields and wells", run: () => go("assets") },
       { id: "go:wells", group: "Go to", label: "Well list", hint: "Every well in one table, to edit many at once", run: () => go("cases") },
@@ -789,6 +813,7 @@ function Workbench({
           <kbd>Ctrl K</kbd>
         </button>
         <div className="topright">
+          <PayZoneButton onClick={onPayZone} />
           {cloud && <CloudChip cloud={cloud} />}
           <HelpButton onClick={() => help.show()} />
           <button
