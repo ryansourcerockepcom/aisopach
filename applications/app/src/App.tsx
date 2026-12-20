@@ -4,6 +4,8 @@ import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
 import { LIVE, intake, me, proposeExtraction, proposeMapping } from "./live/api.ts";
 import { Session } from "./live/auth.ts";
+import { Cloud, remoteFor, whoAmI } from "./live/cloud.ts";
+import { CloudChip } from "./screens/CloudChip.tsx";
 import { Account } from "./screens/Account.tsx";
 import { Admin } from "./screens/Admin.tsx";
 import { Cases } from "./screens/Cases.tsx";
@@ -226,13 +228,48 @@ const WHO = "aisopach-forecast/who";
 /** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
 export function App() {
   const [session] = useState(() => (LIVE ? new Session() : null));
-  const [state, setState] = useState<"checking" | "out" | "in">(LIVE ? "checking" : "in");
+  const [state, setState] = useState<"checking" | "out" | "loading" | "in">(LIVE ? "checking" : "in");
+  // Signed in, the person's projects are kept on the server: they come down before the app opens, and every change
+  // goes up a moment after it is made (live/cloud.ts).
+  const [cloud, setCloud] = useState<Cloud | null>(null);
   useEffect(() => {
-    if (session) void session.restore().then((ok) => setState(ok ? "in" : "out"));
+    if (session) void session.restore().then((ok) => setState(ok ? "loading" : "out"));
   }, [session]);
+  useEffect(() => {
+    if (!session || state !== "loading") return;
+    const c = new Cloud(localStorage, remoteFor(session));
+    let done = false;
+    const open = () => {
+      if (done) return;
+      done = true;
+      setCloud(c);
+      setState("in");
+    };
+    // A slow or unreachable server does not keep anyone out: the app opens on this browser's copy and keeps trying.
+    const t = setTimeout(open, 20_000);
+    void whoAmI(session)
+      .then((user) => c.start(user))
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(t);
+        open();
+      });
+    return () => clearTimeout(t);
+  }, [session, state]);
   if (session && state === "checking") return <div className="signin muted">Loading…</div>;
-  if (session && state === "out") return <SignIn session={session} onSignedIn={() => setState("in")} />;
-  return <Projects session={session} onSignOut={() => void session?.signOut().then(() => setState("out"))} />;
+  if (session && state === "loading") return <div className="signin muted">Loading your projects…</div>;
+  if (session && state === "out") return <SignIn session={session} onSignedIn={() => setState("loading")} />;
+  return (
+    <Projects
+      session={session}
+      cloud={cloud}
+      onSignOut={() => {
+        cloud?.close();
+        setCloud(null);
+        void session?.signOut().then(() => setState("out"));
+      }}
+    />
+  );
 }
 
 /** Where a project opens: a screen (else the one it was last on), a field or lease in the tree, a well, or Add data into a field. */
@@ -240,8 +277,23 @@ type Entry = { tab?: Tab; sub?: string; open?: string; importInto?: Target | nul
 const LAST_TAB = (id: string) => `aisopach-forecast/project/${id}/tab`;
 
 /** Each project is its own book; switching project opens the workbench afresh on that book. */
-function Projects({ session, onSignOut }: { session: Session | null; onSignOut: () => void }) {
+function Projects({ session, cloud, onSignOut }: { session: Session | null; cloud: Cloud | null; onSignOut: () => void }) {
   const [projects, setProjects] = useState<ProjectIndex>(() => loadIndex(localStorage));
+  // When the server's copy replaces a project here (saved from another computer), the list and an open project reload.
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    if (!cloud) return;
+    cloud.onReplaced = (r) => {
+      const ix = loadIndex(localStorage);
+      setProjects((now) => {
+        if (r.replaced.includes(now.active)) setRev((n) => n + 1);
+        return { ...ix, active: ix.list.some((p) => p.id === now.active) ? now.active : ix.active };
+      });
+    };
+    return () => {
+      cloud.onReplaced = () => {};
+    };
+  }, [cloud]);
   // The app opens on the portfolio (back from a payment, it goes straight to the account page).
   const [page, setPage] = useState<"portfolio" | "new" | "project">(() =>
     new URLSearchParams(location.search).has("checkout") ? "project" : "portfolio",
@@ -325,6 +377,7 @@ function Projects({ session, onSignOut }: { session: Session | null; onSignOut: 
             <kbd>Ctrl K</kbd>
           </button>
           <div className="topright">
+            {cloud && <CloudChip cloud={cloud} />}
             <HelpButton onClick={() => help.show()} />
           </div>
         </header>
@@ -366,7 +419,8 @@ function Projects({ session, onSignOut }: { session: Session | null; onSignOut: 
   }
   return (
     <Workbench
-      key={projects.active}
+      key={`${projects.active}:${rev}`}
+      cloud={cloud}
       entry={entry}
       onHome={() => {
         setProjects(loadIndex(localStorage));
@@ -390,6 +444,7 @@ function Workbench({
   onHome,
   onNew,
   session,
+  cloud,
   onSignOut,
   projects,
   setProjects,
@@ -398,6 +453,7 @@ function Workbench({
   onHome: () => void;
   onNew: () => void;
   session: Session | null;
+  cloud: Cloud | null;
   onSignOut: () => void;
   projects: ProjectIndex;
   /** Opens another project, landing as `to` says. */
@@ -687,6 +743,7 @@ function Workbench({
           <kbd>Ctrl K</kbd>
         </button>
         <div className="topright">
+          {cloud && <CloudChip cloud={cloud} />}
           <HelpButton onClick={() => help.show()} />
           <button
             type="button"

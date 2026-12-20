@@ -105,6 +105,12 @@ for key in "GET /v1/teams" "POST /v1/teams" "POST /v1/teams/join" "POST /v1/team
   ensure_route "$key" "$auth"
 done
 
+# Each person's own projects, saved on the server as they work (api/src/myprojects.rs). Only the caller's own.
+for key in "GET /v1/projects" "GET /v1/projects/{project}" "DELETE /v1/projects/{project}" \
+    "POST /v1/projects/{project}/upload" "POST /v1/projects/{project}/commit"; do
+  ensure_route "$key" "$auth"
+done
+
 step "stage \$default"
 if [[ $(aws apigatewayv2 get-stages --region "$REGION" --api-id "$api_id" \
         --query "length(Items[?StageName=='\$default'])" --output text) == 1 ]]; then ok "present"; else

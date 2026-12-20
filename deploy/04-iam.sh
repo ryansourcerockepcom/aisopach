@@ -13,6 +13,8 @@ policy=$(cat <<JSON
   "Resource":"arn:aws:dynamodb:$REGION:$ACCOUNT_ID:table/$TABLE_ACCOUNTS"},
  {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],
   "Resource":["arn:aws:s3:::$BUCKET_UPLOADS/tenants/*","arn:aws:s3:::$BUCKET_UPLOADS/projects/*"]},
+ {"Effect":"Allow","Action":["s3:DeleteObject"],
+  "Resource":"arn:aws:s3:::$BUCKET_UPLOADS/projects/users/*"},
  {"Effect":"Allow","Action":["ssm:GetParameter"],
   "Resource":["arn:aws:ssm:$REGION:$ACCOUNT_ID:parameter$SSM_PREFIX/config",
               "arn:aws:ssm:$REGION:$ACCOUNT_ID:parameter$SSM_PREFIX/stripe/*"]},
@@ -41,7 +43,7 @@ if exists aws iam get-role --role-name "$ROLE_API"; then ok "exists"; else
   change "create $ROLE_API" aws iam create-role --role-name "$ROLE_API" \
     --assume-role-policy-document "$trust" --tags "Key=$TAG_KEY,Value=$TAG_VALUE"
 fi
-change "set its inline policy (logs, $TABLE_ACCOUNTS, $BUCKET_UPLOADS/tenants/*, $SSM_PREFIX config, start $FUNCTION_ASSIST)" \
+change "set its inline policy (logs, $TABLE_ACCOUNTS, $BUCKET_UPLOADS/tenants/* and projects/*, deleting old saves of people's own projects, $SSM_PREFIX config, start $FUNCTION_ASSIST)" \
   aws iam put-role-policy --role-name "$ROLE_API" --policy-name "$ROLE_API-Access" --policy-document "$policy"
 
 step "role $ROLE_ASSIST"
