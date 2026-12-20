@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { moveWells } from "../org.ts";
 import { applyFieldPlan, parseFieldList } from "../portfolio.ts";
 import { createProject, type ProjectIndex, readBook, settingsSummary, withSettingsOf } from "../projects.ts";
-import { type Book, emptyBook, withDefaults } from "../workbench.ts";
+import { type Book, emptyBook, firstCashMonthText, withDefaults } from "../workbench.ts";
 import { newWell } from "../wells.ts";
 import { projectLook, type ProjectLook } from "../projecticons.ts";
 import type { Target } from "./Assets.tsx";
@@ -170,6 +170,7 @@ export function NewProjectScreen({
               <span>Effective date</span>
               <input type="month" value={date} onChange={(e) => setAsOf(e.target.value || null)} />
             </label>
+            {date && <p className="muted small">{firstCashMonthText(date)}</p>}
           </div>
         </section>
 

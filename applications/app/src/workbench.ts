@@ -722,6 +722,14 @@ export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string,
   return out;
 }
 
+/** The first forecast and cash flow month for an effective month, in words, and PHDWin's matching report date. */
+export function firstCashMonthText(asOf: string): string {
+  const m = addMonths(asOf, 1);
+  const [y, mm] = m.split("-").map(Number);
+  const name = new Date(Date.UTC(y!, mm! - 1, 1)).toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+  return `Forecasts and cash flows start ${name} ${y}, the month after. In PHDWin terms that is a report date of ${mm}/1/${y}.`;
+}
+
 /**
  * Cases kept out of every total: members a group reports instead, graph-only groups (sum plots),
  * and non-economic cases, which PHDWin and reserves practice count as zero, not as a loss.
