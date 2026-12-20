@@ -15,6 +15,7 @@ import {
 import type { Book, Settings } from "../workbench.ts";
 import { JOBS } from "../workflow.ts";
 import { SECTIONS, sectionState, sigOf } from "../settings.ts";
+import { idCodesOf } from "../casedata.ts";
 
 /** Preferences that belong to the person in this browser, not to a project. */
 export interface Personal {
@@ -344,6 +345,18 @@ export function SettingsScreen({
             PHDWin conventions reproduce PHDWin's own figures to the cent: each month's volume is the exact integral of the curve over its
             calendar days, and cash is discounted continuously to the end of each month, with capital at the start of its month.
           </p>
+          <h3>ID codes</h3>
+          <label className="field">
+            <span>The identifiers each well carries, one per line (Case ID is automatic)</span>
+            <textarea
+              rows={4}
+              defaultValue={idCodesOf(s).join("\n")}
+              onBlur={(e) => {
+                const xs = [...new Set(e.target.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))];
+                set({ idCodes: xs.length ? xs : null });
+              }}
+            />
+          </label>
           <h3>Economic limit</h3>
           <p className="muted small">Every well stops here unless it has its own limit on its Costs tab.</p>
           <EconLimitFields value={s.econLimit} onChange={(v) => set({ econLimit: v })} />

@@ -3559,3 +3559,22 @@ table.grid tr.grp td {
 .foot .cell.ok {
   color: #1d7a37;
 }
+.kv {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.kv span {
+  color: var(--fog);
+}
+.tablewrap.short {
+  max-height: 320px;
+  overflow: auto;
+}
+table.tests input {
+  width: 100%;
+  min-width: 4.5em;
+  box-sizing: border-box;
+}

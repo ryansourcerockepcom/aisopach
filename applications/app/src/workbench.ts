@@ -59,6 +59,7 @@ import type { ReportSpec } from "./reports.ts";
 import { syncOrg } from "./org.ts";
 import type { WellLocation } from "./coords.ts";
 import type { CaseListState } from "./caselist.ts";
+import type { DailyProd, Memo, ProdTest, Wellbore } from "./casedata.ts";
 
 export interface WellCase {
   id: string;
@@ -138,6 +139,18 @@ export interface WellCase {
   /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
   report?: ReportFlags | null;
   capex: Investment[];
+  /** The project's ID codes (property number, cost center, AFE…) for this well, by code name (casedata.ts). */
+  idCodes?: Record<string, string>;
+  /** Dated notes; those marked for reports print on them (PHDWin's Memo form). */
+  memos?: Memo[];
+  /** Daily production, gross, when it is kept (plotted with the monthly history). */
+  daily?: DailyProd[];
+  /** Production tests (well tests): rates over a test period. */
+  tests?: ProdTest[];
+  /** Wellbore and completion: well number, status, dates and depths (PHDWin's Wellbore Completion form). */
+  wellbore?: Wellbore | null;
+  /** Main product: decides which stream leads the graphs and the type (missing: from the forecast). */
+  majorPhase?: "oil" | "gas" | null;
   loeFixed: number;
   loeVarBoe: number;
   meta: CaseClassMeta;
@@ -273,6 +286,8 @@ export interface Settings {
   checked?: Record<string, { at: string; by: string; sig: string }>;
   /** How volumes and discounting are figured: the engine's mid-month defaults, or PHDWin's (calendar days, continuous). */
   conventions?: Conventions | null;
+  /** The ID codes wells in this project carry (PHDWin's ID Codes settings); missing: the standard list. */
+  idCodes?: string[] | null;
   /** The present worth profile: discount rates (fractions) shown on reports, on top of the standard ones. */
   pwRates?: number[] | null;
 }

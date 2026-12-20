@@ -71,6 +71,7 @@ import { ReportView } from "./Reports.tsx";
 import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
 import { LocationPanel } from "./WellLocation.tsx";
+import { DailyPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
 const TABS: [Tab, string][] = [
@@ -308,7 +309,13 @@ export function WellDetail({
       {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
       {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}
       {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
-      {tab === "history" && <HistoryTab c={c} set={set} />}
+      {tab === "history" && (
+        <>
+          <HistoryTab c={c} set={set} />
+          <TestsPanel c={c} set={set} />
+          <DailyPanel c={c} set={set} />
+        </>
+      )}
     </>
   );
 }
@@ -937,6 +944,9 @@ function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         <p className="muted small">Source: {c.source}</p>
       </section>
       <LocationPanel c={c} set={set} />
+      <IdCodesPanel book={book} c={c} set={set} />
+      <WellborePanel c={c} set={set} />
+      <MemoPanel c={c} set={set} />
     </div>
   );
 }
@@ -1172,8 +1182,7 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
               <NumberField label={`Plugging and abandonment, ${sym} (8/8)`} value={money(e.aroUsd)} onChange={(v) => setE({ aroUsd: unmoney(v) })} />
               <NumberField label={`Salvage, ${sym}`} value={money(e.salvageUsd)} onChange={(v) => setE({ salvageUsd: unmoney(v) })} />
             </div>
-            <h3>Investments</h3>
-            <InvestmentsGrid book={book} c={c} set={set} />
+            <p className="muted small">Capital is entered under Investments, below.</p>
             <h3>Multipliers</h3>
             <p className="muted small">The case multiplier counts identical wells (volumes, costs and capital); volume multipliers scale one product.</p>
             <div className="row">
@@ -1236,6 +1245,12 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
           )}
         </section>
       </div>
+      {!costFree && (
+        <section className="panel">
+          <h2>Investments</h2>
+          <InvestmentsGrid book={book} c={c} set={set} />
+        </section>
+      )}
       <section className="panel">
         <h2>Prices, differentials and production taxes for this well</h2>
         <p className="muted small">Blank uses the book's value from Settings (shown faintly). Fill in only what differs for this well.</p>
