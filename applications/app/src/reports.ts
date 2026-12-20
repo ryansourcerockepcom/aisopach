@@ -6,11 +6,12 @@ import { evaluateMetric, runReport } from "./engine/analysis.ts";
 import {
   addMonths,
   classOf,
+  type Conventions,
+  discountFactors,
   DEFAULT_KNOBS,
   DEFAULT_RISK,
   type EconRow,
   irrMonthly,
-  monthIndex,
   RESOURCE_CATEGORIES,
   RESOURCE_CATEGORY_LABEL,
   type ResourceCategory,
@@ -257,7 +258,7 @@ export function reservesSummary(book: Book, runs: Map<string, CaseRun>): ReportT
     ],
     rows,
     notes: [
-      "Volumes are net to the evaluated interest. Future net revenue is before income tax, undiscounted; PV10 is discounted at 10% a year, mid-month.",
+      "Volumes are net to the evaluated interest. Future net revenue is before income tax, undiscounted; PV10 is discounted at 10% a year, " + discountingText(book.settings.conventions) + ".",
       ...(book.settings.mode === "prms" && !book.settings.ni51
         ? ["Contingent and prospective resources are unrisked here and are not reserves; they are not added to reserves."]
         : []),
@@ -334,14 +335,23 @@ const CF_COLS: Col[] = [
   { key: "disc", label: "Discounted at 10%", kind: "money", sum: true },
 ];
 
-const df10 = (i: number) => 1 / (1.1 ** (1 / 12)) ** (i + 0.5);
+/** How the book discounts, in words, for footnotes and the assumptions page. */
+export function discountingText(conv?: Conventions | null): string {
+  const m = conv?.discount ?? "midMonth";
+  const from = conv?.discountDate ? `from ${conv.discountDate}` : "from the first forecast month";
+  if (m === "continuous") return `continuously ${from}, cash at month end and capital at month start`;
+  if (m === "endMonth") return `annually compounded ${from}, cash at month end and capital at month start`;
+  return "monthly at mid-month, annual effective rates";
+}
 
 /** Monthly rows from several cases summed by period (month or year). */
 function cashFlowRows(book: Book, rowsByCase: EconRow[][], by: "year" | "month"): Row[] {
-  const start = addMonths(book.settings.asOf, 1);
+  const conv = book.settings.conventions ?? null;
   const acc = new Map<string, Row & { _ow: number; _gw: number }>();
-  for (const rows of rowsByCase)
-    for (const r of rows) {
+  for (const rows of rowsByCase) {
+    // The same factors the engine uses for the case's PV10, so the column adds up to it.
+    const f = discountFactors(rows.map((r) => r.month), 0.1, conv);
+    rows.forEach((r, i) => {
       const k = by === "year" ? r.month.slice(0, 4) : r.month;
       const a =
         acc.get(k) ??
@@ -362,14 +372,15 @@ function cashFlowRows(book: Book, rowsByCase: EconRow[][], by: "year" | "month")
       add("opex", r.loe + r.waterCost + r.overhead);
       add("capex", r.capex + r.aro - r.salvage);
       add("netCf", r.netCf);
-      add("disc", r.netCf * df10(monthIndex(start, r.month)));
+      add("disc", (r.netCf + r.capex) * f.cash[i]! - r.capex * f.capital[i]!);
       // Volume-weighted realised prices.
       a.oilPrice = (a.oilPrice as number) + r.oilPrice * r.netOil;
       a._ow += r.netOil;
       a.gasPrice = (a.gasPrice as number) + r.gasPrice * r.netGas;
       a._gw += r.netGas;
       acc.set(k, a);
-    }
+    });
+  }
   let cum = 0;
   return [...acc.values()]
     .sort((x, y) => String(x.period).localeCompare(String(y.period)))
@@ -468,7 +479,7 @@ export function assumptions(book: Book): ReportTable {
     { label: "Ad valorem tax", v: `${f2.format(m.ad_val_pct * 100)}%` },
     { label: "Cost escalation", v: `${f1.format(s.costEscPct * 100)}% a year` },
     { label: "Units and currency", v: `${d.units === "metric" ? "Metric" : "Field"} · ${d.currency}` },
-    { label: "Discounting", v: "Monthly, mid-month, annual effective rates" },
+    { label: "Discounting", v: discountingText(s.conventions) },
   ];
   return {
     title: "Assumptions",
@@ -581,16 +592,18 @@ function wellScope(book: Book, c: WellCase, run: CaseRun, period: Period): Recor
   const e = run.econ;
   if (!e) return {};
   const keep = inPeriod(period, book.settings.asOf);
-  const start = addMonths(book.settings.asOf, 1);
+  const conv = book.settings.conventions ?? null;
+  const months = e.rows.map((r) => r.month);
   const rows = e.rows.filter((r) => keep(r.month));
   const sum = (f: (r: EconRow) => number) => rows.reduce((a, r) => a + f(r), 0);
-  const pvAt = (rate: number) => {
-    const mr = (1 + rate) ** (1 / 12) - 1;
-    return rows.reduce((a, r) => a + r.netCf / (1 + mr) ** (monthIndex(start, r.month) + 0.5), 0);
+  // Discounted the way the engine discounts the case's PV, so a life-of-well row matches it.
+  const pvOfFlow = (rate: number, flow: (r: EconRow) => number) => {
+    const f = discountFactors(months, rate, conv);
+    return e.rows.reduce((a, r, i) => (keep(r.month) ? a + (flow(r) + r.capex) * f.cash[i]! - r.capex * f.capital[i]! : a), 0);
   };
+  const pvAt = (rate: number) => pvOfFlow(rate, (r) => r.netCf);
   const netBoe = sum((r) => r.netOil + r.netNgl + r.netGas / DEFAULT_KNOBS.boeGas);
   const pv10 = pvAt(0.1);
-  const mr10 = 1.1 ** (1 / 12) - 1;
   return {
     wells: 1,
     wi: c.wi,
@@ -622,7 +635,7 @@ function wellScope(book: Book, c: WellCase, run: CaseRun, period: Period): Recor
     pv20: pvAt(0.2),
     pv25: pvAt(0.25),
     riskedPv10: pv10 * (DEFAULT_RISK[c.category] ?? 1),
-    atPv10: rows.reduce((a, r) => a + r.atCf / (1 + mr10) ** (monthIndex(start, r.month) + 0.5), 0),
+    atPv10: pvOfFlow(0.1, (r) => r.atCf),
     payout: e.payoutMonths ?? Number.NaN,
     life: rows.length,
   };
