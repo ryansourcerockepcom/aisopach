@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
-import { type CurveEdit, type CurvePreview, DeclineChart } from "../charts.tsx";
+import { type CurveEdit, type CurvePreview, DeclineChart, type GraphAnnot } from "../charts.tsx";
 import { GraphSaver } from "../graphexport.tsx";
 import { currentLayout, type Layout, paneIds, paneSetup, setLayout, setPane, subscribe, templates } from "../graphs.ts";
 import type { DeclinePoint } from "../charts.tsx";
@@ -7,7 +7,7 @@ import type { DeclinePoint } from "../charts.tsx";
 type Series = { history: DeclinePoint[]; forecast: DeclinePoint[] };
 
 /** One or four graphs of a well. In four, every pane has its own template and a curve dragged in one moves in all. */
-export function WellGraphs({ name, series, edit, gasWell }: { name: string; series: Series; edit: CurveEdit; gasWell: boolean }) {
+export function WellGraphs({ name, series, edit, gasWell, annot }: { name: string; series: Series; edit: CurveEdit; gasWell: boolean; annot?: GraphAnnot }) {
   const layout = useSyncExternalStore(subscribe, currentLayout);
   const ids = useSyncExternalStore(subscribe, paneIds);
   const list = useSyncExternalStore(subscribe, templates);
@@ -18,7 +18,7 @@ export function WellGraphs({ name, series, edit, gasWell }: { name: string; seri
   if (layout === "one") {
     return (
       <GraphSaver name={`${name} graph`}>
-        <DeclineChart history={series.history} forecast={series.forecast} edit={edit} />
+        <DeclineChart history={series.history} forecast={series.forecast} edit={edit} annot={annot} />
       </GraphSaver>
     );
   }
@@ -48,7 +48,7 @@ export function WellGraphs({ name, series, edit, gasWell }: { name: string; seri
                 {big == null ? "Enlarge" : "All four"}
               </button>
             </header>
-            <DeclineChart history={series.history} forecast={series.forecast} edit={shared} setup={setup} compact />
+            <DeclineChart history={series.history} forecast={series.forecast} edit={shared} setup={setup} compact annot={annot && { ...annot, titles: i === 0 ? annot.titles : undefined }} />
           </section>
         );
       })}

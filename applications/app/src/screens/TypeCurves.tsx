@@ -22,6 +22,7 @@ import {
   usesOf,
 } from "../typecurves.ts";
 import { attrOf } from "../operators.ts";
+import { trumpet } from "../graphtools.ts";
 import type { Book, CaseRun, SavedTypeCurve } from "../workbench.ts";
 
 const PCTS: [Percentile, string][] = [
@@ -389,7 +390,62 @@ function ProbitPanel({ p }: { p: Probit }) {
         Larger EURs to the right. {p.points.length} wells, Hazen plotting positions, SPEE Monograph 5 convention (P10 is the high case).
         Mean {boe(p.mean)}.
       </p>
+      <TrumpetPlot eurs={p.points.map((x) => x.eur)} />
     </section>
+  );
+}
+
+/** The trumpet plot: P90, P50 and P10 of the average EUR of a program of n wells, drawn from these analogs. */
+function TrumpetPlot({ eurs }: { eurs: number[] }) {
+  const t = useMemo(() => trumpet(eurs, 100), [eurs]);
+  if (t.length < 2) return null;
+  const W = 760;
+  const H = 240;
+  const pad = { l: 64, r: 16, t: 12, b: 36 };
+  const k = volumeScale("boe", getDisplay());
+  const lo = Math.min(...t.map((r) => r.p90)) * 0.9;
+  const hi = Math.max(...t.map((r) => r.p10)) * 1.05;
+  const nMax = t.at(-1)!.n;
+  const x = (n: number) => pad.l + ((Math.log10(n) - 0) / Math.log10(nMax)) * (W - pad.l - pad.r);
+  const y = (v: number) => pad.t + (H - pad.t - pad.b) * (1 - (v - lo) / (hi - lo || 1));
+  const path = (key: "p90" | "p50" | "p10") => t.map((r, i) => `${i ? "L" : "M"}${x(r.n).toFixed(1)},${y(r[key]).toFixed(1)}`).join("");
+  const at = (n: number) => t.find((r) => r.n === n) ?? t.at(-1)!;
+  const ten = at(10);
+  return (
+    <figure className="chart">
+      <h3>Trumpet plot: average EUR by number of wells</h3>
+      <p className="muted small">
+        One well could come in anywhere from {boe(t[0]!.p90)} to {boe(t[0]!.p10)}; the average of {ten.n} wells runs {boe(ten.p90)} to {boe(ten.p10)}. Drawn
+        from the analogs (1,500 draws per point).
+      </p>
+      <div className="plot">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Trumpet plot of average EUR against number of wells">
+          {[0, 0.25, 0.5, 0.75, 1].map((f) => {
+            const v = lo + f * (hi - lo);
+            return (
+              <g key={f}>
+                <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="gridline" />
+                <text x={pad.l - 8} y={y(v) + 4} textAnchor="end" className="tick">
+                  {tick(v * k)}
+                </text>
+              </g>
+            );
+          })}
+          {t.map((r) => (
+            <text key={r.n} x={x(r.n)} y={H - pad.b + 14} textAnchor="middle" className="tick">
+              {r.n}
+            </text>
+          ))}
+          <text x={pad.l + (W - pad.l - pad.r) / 2} y={H - 4} textAnchor="middle" className="tick">
+            Number of wells (log scale)
+          </text>
+          <path className="fline" stroke="var(--s2)" strokeDasharray="6 4" d={path("p10")} />
+          <path className="fline" stroke="var(--s1)" strokeWidth={2} d={path("p50")} />
+          <path className="fline" stroke="var(--s2)" strokeDasharray="2 3" d={path("p90")} />
+        </svg>
+      </div>
+      <p className="muted small">Average EUR per well: P10 dashed, P50 solid, P90 dotted.</p>
+    </figure>
   );
 }
 

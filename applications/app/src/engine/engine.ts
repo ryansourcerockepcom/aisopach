@@ -1570,6 +1570,8 @@ const NO_TAX: TaxRow = {
   incomeTax: 0,
   carryforwardUsed: 0,
 };
+const idcOf = (r: { capex: number; capexSplit?: { capex: number; idc: number } }, p: IncomeTaxParams) =>
+  r.capexSplit ? r.capexSplit.idc + (r.capex - r.capexSplit.capex) * p.idcPct : r.capex * p.idcPct;
 export function incomeTaxRows(
   rows: {
     grossRev: number;
@@ -1577,6 +1579,7 @@ export function incomeTaxRows(
     loe: number;
     overhead: number;
     capex: number;
+    capexSplit?: { capex: number; idc: number };
     aro: number;
     netOil: number;
     netGas: number;
@@ -1597,8 +1600,8 @@ export function incomeTaxRows(
   rows.forEach((row, i) => {
     const capex = row.capex;
     if (capex <= 0) return;
-    const tangible = capex * (1 - p.idcPct);
-    const idc = capex * p.idcPct;
+    const idc = idcOf(row, p);
+    const tangible = capex - idc;
     const deferredIdc = idc * (1 - p.idcExpensePct);
     for (let k = 0; k < 60 && i + k < rows.length; k++)
       idcDeferred[i + k] = at(idcDeferred, i + k) + deferredIdc / 60;
@@ -1612,7 +1615,7 @@ export function incomeTaxRows(
     } else basisLeft += tangible;
   });
   return rows.map((r, i) => {
-    const idcExpense = r.capex > 0 ? r.capex * p.idcPct * p.idcExpensePct : 0;
+    const idcExpense = r.capex > 0 ? idcOf(r, p) * p.idcExpensePct : 0;
     const boeThisMonth = r.netOil + r.netGas / boeGas;
     let costDepl = 0;
     if (basisLeft > 0 && boeLeft > 0 && boeThisMonth > 0)
@@ -1701,8 +1704,11 @@ export interface EconLimit {
   minGasPerDay?: number;
   /** Leave overhead out of the cash flow the limit tests (it is still charged). */
   excludeOverhead?: boolean;
-  /** "first": end at the first run of losing months. "last": run on to the last month that clears the limit. */
-  cut?: "first" | "last";
+  /**
+   * "first": end at the first run of losing months. "last": run on to the last month that clears the limit.
+   * "max": stop where cumulative cash flow peaks (PHDWin's Max Cum Cash Flow).
+   */
+  cut?: "first" | "last" | "max";
   /** YYYY-MM the case stops whatever its cash flow, with plugging that month. */
   stopMonth?: string | null;
 }
@@ -1901,7 +1907,8 @@ export interface CaseEconInput {
   loeFixed: number;
   loeVarBoe: number;
   overheadPerMonth: number;
-  capex: { month: string; usd: number; note?: string; escalate?: boolean }[];
+  /** `intangiblePct`: the intangible (IDC) share of this investment for income tax; missing uses the tax's IDC share. */
+  capex: { month: string; usd: number; note?: string; escalate?: boolean; intangiblePct?: number | null }[];
   aroUsd: number;
   salvageUsd?: number;
   waterDisposalPerBbl?: number | null;
@@ -1936,6 +1943,120 @@ export interface CaseEconInput {
   escStart?: string | null;
   /** A net profits interest this working interest pays. */
   npi?: NpiBurden | null;
+  /** How volumes and discounting are figured (missing: the engine's mid-month conventions). */
+  conventions?: Conventions | null;
+  /** Case multiplier (copies of the well: volumes, costs and capital) and per-product volume multipliers. */
+  multipliers?: Multipliers | null;
+}
+/**
+ * Calculation conventions. The defaults are the engine's own (rate at mid-month times the month's days; monthly
+ * compounding at mid-month). "PHDWin" conventions: volumes are the exact integral of the rate over the calendar
+ * days of each month, and cash is discounted continuously, exp(-r·days/365.25), from the discount date to the
+ * first of the next month (end-of-month cash), with capital at the start of its month (so capital in the first
+ * month is not discounted).
+ */
+export interface Conventions {
+  volumes?: "midpoint" | "calendar";
+  discount?: "midMonth" | "endMonth" | "continuous";
+  /** YYYY-MM-DD; missing: the first day of the first forecast month. */
+  discountDate?: string | null;
+}
+export interface Multipliers {
+  case?: number | null;
+  oil?: number | null;
+  gas?: number | null;
+  water?: number | null;
+}
+export const PHDWIN_CONVENTIONS: Conventions = { volumes: "calendar", discount: "continuous" };
+const DAY_MS = 86_400_000;
+const dayNumber = (d: string) => {
+  const [y, m, dd] = d.split("-").map(Number);
+  return Date.UTC(y ?? 1970, (m ?? 1) - 1, dd ?? 1) / DAY_MS;
+};
+/** Days from a date (YYYY-MM-DD) to the first of month `m` (YYYY-MM). */
+export const daysToMonthStart = (from: string, m: string) => dayNumber(`${m}-01`) - dayNumber(from);
+const GL_X = [-0.906179845938664, -0.5384693101056831, 0, 0.5384693101056831, 0.906179845938664];
+const GL_W = [0.23692688505618908, 0.47862867049936647, 0.5688888888888889, 0.47862867049936647, 0.23692688505618908];
+/** Integral of f from a to b (five-point Gauss-Legendre in two halves). */
+export function integrate(f: (x: number) => number, a: number, b: number): number {
+  let out = 0;
+  const half = (b - a) / 2;
+  for (const [lo, hi] of [[a, a + half], [a + half, b]] as const) {
+    const c = (lo + hi) / 2;
+    const h = (hi - lo) / 2;
+    for (let k = 0; k < 5; k++) out += GL_W[k]! * f(c + h * GL_X[k]!) * h;
+  }
+  return out;
+}
+/**
+ * The discount factor for cash at the end of row i's month and for capital at its start, under the conventions.
+ * The mid-month default is kept for both (capital there is mid-month too).
+ */
+export function discountFactors(months: string[], rate: number, conv?: Conventions | null): { cash: number[]; capital: number[] } {
+  const method = conv?.discount ?? "midMonth";
+  if (method === "midMonth") {
+    const mr = (1 + rate) ** (1 / 12) - 1;
+    const f = months.map((_, i) => 1 / (1 + mr) ** (i + 0.5));
+    return { cash: f, capital: f };
+  }
+  const d0 = conv?.discountDate || (months[0] ? `${months[0]}-01` : "2000-01-01");
+  const fac = (days: number) =>
+    method === "continuous" ? Math.exp((-rate * days) / 365.25) : (1 + rate) ** (-days / 365.25);
+  return {
+    cash: months.map((m) => fac(daysToMonthStart(d0, addMonths(m, 1)))),
+    capital: months.map((m) => fac(daysToMonthStart(d0, m))),
+  };
+}
+/** Present value of rows' flows (capital split out so it can sit at the start of its month). */
+export function pvRows(rows: { month: string; capex: number }[], flow: number[], rate: number, conv?: Conventions | null): number {
+  if ((conv?.discount ?? "midMonth") === "midMonth") return pvOf(flow, rate);
+  const f = discountFactors(rows.map((r) => r.month), rate, conv);
+  return flow.reduce((a, x, i) => {
+    const cap = rows[i]?.capex ?? 0;
+    return a + (x + cap) * f.cash[i]! - cap * f.capital[i]!;
+  }, 0);
+}
+/** The annual rate at which pvRows is zero (the IRR under non-default discounting). */
+function irrRows(rows: { month: string; capex: number }[], flow: number[], conv: Conventions): number | null {
+  if (!flow.some((x) => x < 0) || !flow.some((x) => x > 0)) return null;
+  const f = (r: number) => pvRows(rows, flow, r, conv);
+  let lo = -0.99;
+  let hi = IRR_CEILING;
+  if (f(hi) > 0) return IRR_CEILING;
+  if (f(lo) < 0) return null;
+  for (let i = 0; i < 200; i++) {
+    const m = (lo + hi) / 2;
+    if (f(m) > 0) lo = m;
+    else hi = m;
+  }
+  return Math.max(-0.9999, Math.min((lo + hi) / 2, IRR_CEILING));
+}
+/** Scale a case by its case multiplier: costs and capital here, volumes in the monthly loop. */
+function scaleCase(c: CaseEconInput): CaseEconInput {
+  const k = c.multipliers?.case ?? 1;
+  if (k === 1 || !(k >= 0)) return c;
+  const mul = (x: number | null | undefined) => (x == null ? x : x * k);
+  return {
+    ...c,
+    loeFixed: c.loeFixed * k,
+    overheadPerMonth: c.overheadPerMonth * k,
+    aroUsd: c.aroUsd * k,
+    salvageUsd: mul(c.salvageUsd) ?? undefined,
+    capex: c.capex.map((x) => ({ ...x, usd: x.usd * k })),
+    costSteps: c.costSteps?.map((x) => ({ ...x, loeFixed: mul(x.loeFixed), overheadPerMonth: mul(x.overheadPerMonth) })),
+    adds: c.adds?.map((a) => ({
+      ...a,
+      capex: a.capex.map((x) => ({ ...x, usd: x.usd * k })),
+      loeDeltaMonth: a.loeDeltaMonth * k,
+      aroDeltaUsd: a.aroDeltaUsd * k,
+    })),
+    multipliers: {
+      case: 1,
+      oil: (c.multipliers?.oil ?? 1) * k,
+      gas: (c.multipliers?.gas ?? 1) * k,
+      water: (c.multipliers?.water ?? 1) * k,
+    },
+  };
 }
 export interface EconRow {
   month: string;
@@ -1973,6 +2094,8 @@ export interface EconRow {
   crown?: number;
   /** The net profits interest paid this month, US dollars, included in taxes. */
   npi?: number;
+  /** Capital this month that carries its own intangible share, and that intangible amount (income tax). */
+  capexSplit?: { capex: number; idc: number };
 }
 export interface CaseEcon {
   id: string;
@@ -2135,7 +2258,20 @@ function runToLastProfit(c: CaseEconInput, lim: EconLimit): CaseEcon {
   const minLife = lim.minLifeMonths ?? 0;
   let last = -1;
   let producedAfter = false;
+  let cumCf = 0;
+  let best = Number.NEGATIVE_INFINITY;
   free.rows.forEach((r, i) => {
+    if (lim.cut === "max") {
+      // Maximum cumulative cash flow: stop after the month where the running total of net cash flow peaks.
+      cumCf += r.netCf + (lim.excludeOverhead ? r.overhead : 0) + r.aro - r.salvage + lim.lossUsd;
+      if (!(r.oil > 0 || r.gas > 0)) return;
+      if (cumCf >= best || i < Math.max(1, minLife)) {
+        best = Math.max(best, cumCf);
+        last = i;
+        producedAfter = false;
+      } else producedAfter = true;
+      return;
+    }
     if (!(r.oil > 0 || r.gas > 0)) return;
     const op = opCfOf(r) + (lim.excludeOverhead ? r.overhead : 0);
     if (op >= -lim.lossUsd || i < Math.max(1, minLife)) {
@@ -2148,10 +2284,17 @@ function runToLastProfit(c: CaseEconInput, lim: EconLimit): CaseEcon {
   const stop = at(free.rows, last + 1).month;
   if (lim.stopMonth && lim.stopMonth <= stop) return free;
   const out = runCase({ ...c, econLimit: { ...rest, stopMonth: stop } });
-  return { ...out, limitReason: `the last month that clears the cash-flow limit is ${at(free.rows, last).month}` };
+  return {
+    ...out,
+    limitReason:
+      lim.cut === "max"
+        ? `cumulative cash flow peaks in ${at(free.rows, last).month}`
+        : `the last month that clears the cash-flow limit is ${at(free.rows, last).month}`,
+  };
 }
 
-export function runCase(c: CaseEconInput): CaseEcon {
+export function runCase(input: CaseEconInput): CaseEcon {
+  const c = scaleCase(input);
   const knobs = c.knobs ?? DEFAULT_KNOBS;
   validateStreams(c, knobs);
   const lim: EconLimit = {
@@ -2159,7 +2302,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
     lossUsd: c.econLimitUsd ?? 0,
     ...(c.econLimit ?? {}),
   };
-  if (lim.cut === "last" && (lim.mode === "cashflow" || lim.mode === "both"))
+  if ((lim.cut === "last" || lim.cut === "max") && (lim.mode === "cashflow" || lim.mode === "both"))
     return runToLastProfit(c, lim);
   const n = Math.min(
     c.months ?? FORECAST_HORIZON_MONTHS,
@@ -2203,15 +2346,27 @@ export function runCase(c: CaseEconInput): CaseEcon {
   const price = deckReader(c.deck, c.deckExtend);
   const warnings: string[] = [];
 
-  const capexBy = new Map<string, { usd: number; escalate: boolean }[]>();
-  const pushCap = (month: string, usd: number, escalate = true) => {
+  const capexBy = new Map<string, { usd: number; escalate: boolean; idc: number | null }[]>();
+  const pushCap = (month: string, usd: number, escalate = true, idc: number | null = null) => {
     const k = addMonths(month.slice(0, 7), delay);
     const arr = capexBy.get(k) ?? [];
-    arr.push({ usd: usd * capMult, escalate });
+    arr.push({ usd: usd * capMult, escalate, idc });
     capexBy.set(k, arr);
   };
   for (const k of c.capex ?? [])
-    if (k.month) pushCap(k.month, k.usd, k.escalate !== false);
+    if (k.month) pushCap(k.month, k.usd, k.escalate !== false, k.intangiblePct ?? null);
+  const conv = c.conventions ?? null;
+  const calendar = conv?.volumes === "calendar";
+  // scaleCase folded the case multiplier into these.
+  const kOil = c.multipliers?.oil ?? 1;
+  const kGas = c.multipliers?.gas ?? 1;
+  const kWater = c.multipliers?.water ?? 1;
+  /** A month's volume of a stream whose clock starts at `clock` (YYYY-MM), t months in. */
+  const volOf = (rate: (x: number) => number, clock: string, t: number, m: string, days: number) => {
+    if (!calendar) return rate(t + 0.5) * days;
+    const a = daysToMonthStart(`${clock}-01`, m) / DAYS_PER_MONTH;
+    return integrate(rate, a, a + days / DAYS_PER_MONTH) * DAYS_PER_MONTH;
+  };
   const adds = c.adds ?? [];
   for (const a of adds)
     for (const k of a.capex) if (k.month) pushCap(k.month, k.usd);
@@ -2311,6 +2466,12 @@ export function runCase(c: CaseEconInput): CaseEcon {
         (a, k) => a + k.usd * (k.escalate ? eCap : 1),
         0,
       ) * (isWI ? capWi : 0);
+    let capexSplit: { capex: number; idc: number } | undefined;
+    for (const k of capexBy.get(m) ?? []) {
+      if (k.idc == null || !isWI) continue;
+      const amt = k.usd * (k.escalate ? eCap : 1) * capWi;
+      capexSplit = { capex: (capexSplit?.capex ?? 0) + amt, idc: (capexSplit?.idc ?? 0) + amt * k.idc };
+    }
 
     // Ruling 59: lease_end. Revenue stops from that month; a working interest books ARO there.
     let bookAro = false;
@@ -2331,12 +2492,12 @@ export function runCase(c: CaseEconInput): CaseEcon {
     let gas = 0;
     let water = 0;
     if (!dead && t >= 0) {
-      oil = modelRate(oilS, t + 0.5) * days * volMult;
+      oil = volOf((x) => modelRate(oilS, x), clockStart, t, m, days) * volMult * kOil;
       const gor = trendAt(ratios.gor, t);
       gas =
         gor != null
           ? (oil * gor) / 1000
-          : modelRate(gasS, t + 0.5) * days * volMult;
+          : volOf((x) => modelRate(gasS, x), clockStart, t, m, days) * volMult * kGas;
       const wor = trendAt(ratios.wor, t);
       const wcut = trendAt(ratios.waterCut, t);
       water =
@@ -2345,7 +2506,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
           : wcut != null && wcut < 1
             ? (oil * wcut) / (1 - wcut)
             : waterS
-              ? modelRate(waterS, t + 0.5) * days
+              ? volOf((x) => modelRate(waterS, x), clockStart, t, m, days) * kWater
               : 0) * waterMult;
     }
     let addLoe = 0;
@@ -2354,8 +2515,9 @@ export function runCase(c: CaseEconInput): CaseEcon {
       const jt = monthIndex(addMonths(a.firstProdMonth, delay), m);
       if (jt < 0) continue;
       if (!dead) {
-        oil += rateAt(a.oil, jt + 0.5) * days * a.risk * volMult;
-        gas += rateAt(a.gas, jt + 0.5) * days * a.risk * volMult;
+        const aClock = addMonths(a.firstProdMonth, delay);
+        oil += volOf((x) => rateAt(a.oil, x), aClock, jt, m, days) * a.risk * volMult * kOil;
+        gas += volOf((x) => rateAt(a.gas, x), aClock, jt, m, days) * a.risk * volMult * kGas;
         if (a.arrestPct > 0 && t >= 0) {
           const tJob = t - jt;
           const slowed = tJob + (1 - a.arrestPct) * jt;
@@ -2369,8 +2531,8 @@ export function runCase(c: CaseEconInput): CaseEcon {
               0,
               modelRate(gasS, slowed + 0.5) - modelRate(gasS, t + 0.5),
             ) * days;
-          oil += heldO * a.risk * volMult;
-          gas += heldG * a.risk * volMult;
+          oil += heldO * a.risk * volMult * kOil;
+          gas += heldG * a.risk * volMult * kGas;
         }
         addLoe += a.loeDeltaMonth;
       }
@@ -2619,6 +2781,7 @@ export function runCase(c: CaseEconInput): CaseEcon {
       payout: payout === i,
       ...(crown > 0 ? { crown } : {}),
       ...(npiPaid > 0 ? { npi: npiPaid } : {}),
+      ...(capexSplit && capex > 0 ? { capexSplit } : {}),
     });
     if (dead && [...capexBy.keys()].every((k) => k <= m)) break;
   }
@@ -2684,26 +2847,28 @@ export function finishCase(
   const atPv: Record<string, number> = {};
   const netFlow = rows.map((x) => x.netCf);
   const atFlow = rows.map((x) => x.atCf);
+  const conv = c.conventions ?? null;
   for (const r of rates) {
     const key = String(Math.round(r * 100));
-    pv[key] = pvOf(netFlow, r);
-    atPv[key] = pvOf(atFlow, r);
+    pv[key] = pvRows(rows, netFlow, r, conv);
+    atPv[key] = pvRows(rows, atFlow, r, conv);
   }
-  const mr10 = 1.1 ** (1 / 12) - 1;
+  const f10 = discountFactors(rows.map((r) => r.month), 0.1, conv);
   let dcum = 0;
   let dspent = 0;
   let discPayout: number | null = null;
   for (let i = 0; i < rows.length; i++) {
     const r = at(rows, i);
-    dcum += r.netCf / (1 + mr10) ** (i + 0.5);
+    dcum += (r.netCf + r.capex) * at(f10.cash, i) - r.capex * at(f10.capital, i);
     dspent += r.capex;
     if (discPayout === null && dspent > 0 && dcum >= 0 && i > 0) {
       discPayout = i;
       break;
     }
   }
-  const irr = irrMonthly(netFlow);
-  const atIrr = c.tax?.enabled ? irrMonthly(atFlow) : irr;
+  const plainDisc = (conv?.discount ?? "midMonth") === "midMonth";
+  const irr = plainDisc ? irrMonthly(netFlow) : irrRows(rows, netFlow, conv!);
+  const atIrr = c.tax?.enabled ? (plainDisc ? irrMonthly(atFlow) : irrRows(rows, atFlow, conv!)) : irr;
   const gross = {
     oil: sum((r) => r.oil),
     gas: sum((r) => r.gas),

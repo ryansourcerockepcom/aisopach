@@ -111,6 +111,7 @@ fn capex(month: &str, usd: f64) -> CapexEntry {
         usd,
         note: None,
         escalate: true,
+        intangible_pct: None,
     }
 }
 fn trend1(value: f64) -> Option<Trend> {

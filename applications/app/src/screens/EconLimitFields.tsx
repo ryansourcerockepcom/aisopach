@@ -45,9 +45,10 @@ export function EconLimitFields({
           </div>
           <label className="field">
             <span>Where it cuts off</span>
-            <select value={lim.cut ?? "first"} onChange={(ev) => set({ cut: ev.target.value as "first" | "last" })}>
+            <select value={lim.cut ?? "first"} onChange={(ev) => set({ cut: ev.target.value as "first" | "last" | "max" })}>
               <option value="first">At the first run of losing months</option>
               <option value="last">At the last month that makes money (ride through a bad patch)</option>
+              <option value="max">Where cumulative cash flow peaks (PHDWin's Max Cum Cash Flow)</option>
             </select>
           </label>
           <label className="check">

@@ -2,7 +2,7 @@ import { EconLimitFields } from "./EconLimitFields.tsx";
 import { useState } from "react";
 import type { ProjectLook } from "../projecticons.ts";
 import { IconPicker, ProjectBadge } from "./ProjectIcon.tsx";
-import type { Market } from "../engine/engine.ts";
+import { type Market, PHDWIN_CONVENTIONS } from "../engine/engine.ts";
 import {
   CURRENCIES,
   type Display,
@@ -15,6 +15,8 @@ import {
 import type { Book, Settings } from "../workbench.ts";
 import { JOBS } from "../workflow.ts";
 import { SECTIONS, sectionState, sigOf } from "../settings.ts";
+import { idCodesOf } from "../casedata.ts";
+import { PersonalPrefs, ProjectLists } from "./PrefsPanels.tsx";
 
 /** Preferences that belong to the person in this browser, not to a project. */
 export interface Personal {
@@ -269,6 +271,93 @@ export function SettingsScreen({
             </select>
           </label>
           <p className="muted small">Build or paste price decks on Prices and differentials.</p>
+          <h3>Volumes and discounting</h3>
+          <label className="field">
+            <span>Calculation conventions</span>
+            <select
+              value={s.conventions?.volumes === "calendar" && s.conventions?.discount === "continuous" ? "phdwin" : s.conventions ? "custom" : "engine"}
+              onChange={(e) =>
+                set({
+                  conventions:
+                    e.target.value === "phdwin"
+                      ? { ...PHDWIN_CONVENTIONS, discountDate: s.conventions?.discountDate ?? null }
+                      : e.target.value === "engine"
+                        ? null
+                        : { volumes: "midpoint", discount: "endMonth", discountDate: s.conventions?.discountDate ?? null },
+                })
+              }
+            >
+              <option value="engine">Mid-month (rate at mid-month, monthly compounding)</option>
+              <option value="phdwin">PHDWin (calendar days, continuous, end of month)</option>
+              <option value="custom">Choose each</option>
+            </select>
+          </label>
+          {s.conventions && (
+            <div className="row">
+              <label className="field">
+                <span>Monthly volumes</span>
+                <select
+                  value={s.conventions.volumes ?? "midpoint"}
+                  onChange={(e) => set({ conventions: { ...s.conventions, volumes: e.target.value as "midpoint" | "calendar" } })}
+                >
+                  <option value="midpoint">Rate at mid-month times the days</option>
+                  <option value="calendar">Exact over the calendar days</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>Discounting</span>
+                <select
+                  value={s.conventions.discount ?? "midMonth"}
+                  onChange={(e) => set({ conventions: { ...s.conventions, discount: e.target.value as "midMonth" | "endMonth" | "continuous" } })}
+                >
+                  <option value="midMonth">Mid-month, monthly compounding</option>
+                  <option value="endMonth">End of month, annual compounding</option>
+                  <option value="continuous">Continuous, end of month (capital at the start)</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>Discount date (blank: first forecast month)</span>
+                <input
+                  type="date"
+                  value={s.conventions.discountDate ?? ""}
+                  onChange={(e) => set({ conventions: { ...s.conventions, discountDate: e.target.value || null } })}
+                />
+              </label>
+            </div>
+          )}
+          <label className="field">
+            <span>Present worth profile, % (the discount rates shown on reports, up to ten)</span>
+            <input
+              defaultValue={(s.pwRates ?? []).map((r) => Math.round(r * 100)).join(", ")}
+              placeholder="e.g. 5, 8, 10, 12, 15, 20, 25, 30, 40, 50"
+              onBlur={(e) =>
+                set({
+                  pwRates: e.target.value
+                    .split(/[,\s]+/)
+                    .map(Number)
+                    .filter((x) => Number.isFinite(x) && x >= 0 && x <= 100 && e.target.value.trim() !== "")
+                    .slice(0, 10)
+                    .map((x) => Math.round(x) / 100),
+                })
+              }
+            />
+          </label>
+          <p className="muted small">
+            PHDWin conventions reproduce PHDWin's own figures to the cent: each month's volume is the exact integral of the curve over its
+            calendar days, and cash is discounted continuously to the end of each month, with capital at the start of its month.
+          </p>
+          <h3>ID codes</h3>
+          <label className="field">
+            <span>The identifiers each well carries, one per line (Case ID is automatic)</span>
+            <textarea
+              rows={4}
+              defaultValue={idCodesOf(s).join("\n")}
+              onBlur={(e) => {
+                const xs = [...new Set(e.target.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))];
+                set({ idCodes: xs.length ? xs : null });
+              }}
+            />
+          </label>
           <h3>Economic limit</h3>
           <p className="muted small">Every well stops here unless it has its own limit on its Costs tab.</p>
           <EconLimitFields value={s.econLimit} onChange={(v) => set({ econLimit: v })} />
@@ -378,7 +467,9 @@ export function SettingsScreen({
               </select>
             </label>
           )}
+          <PersonalPrefs />
         </section>
+        <ProjectLists s={s} set={set} />
         <section className="panel">
           <h2>This project's wells</h2>
           <p className="muted small">

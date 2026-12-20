@@ -7,6 +7,9 @@ import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
 import { addsOf, type WellProject } from "./wellprojects.ts";
 import type { DrillSchedule } from "./schedule.ts";
 import type { Lookup } from "./massedit.ts";
+import type { ReportBatch } from "./morereports.ts";
+import type { ImportLayout, Overwrite } from "./importplus.ts";
+import { type FxPoint, type Hurdles, type InvestCat, intangibleFor } from "./prefs.ts";
 import { fromVendor } from "./vendors.ts";
 import {
   type CaseClassMeta,
@@ -43,6 +46,9 @@ import {
   type ResourceCategory,
   runCase,
   runGroup,
+  RATES,
+  type Conventions,
+  type Multipliers,
 } from "./engine/engine.ts";
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
@@ -55,6 +61,9 @@ import { type Zone, zoneReady } from "./zones.ts";
 import type { ReportSpec } from "./reports.ts";
 import { syncOrg } from "./org.ts";
 import type { WellLocation } from "./coords.ts";
+import type { CaseListState } from "./caselist.ts";
+import type { DailyProd, GraphNotes, Memo, ProdTest, Wellbore } from "./casedata.ts";
+import { gelRuns, leftOutOfTotals, runsAsMembers, type UnitSpec } from "./units.ts";
 
 export interface WellCase {
   id: string;
@@ -133,13 +142,46 @@ export interface WellCase {
   projects?: WellProject[];
   /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
   report?: ReportFlags | null;
-  capex: { month: string; usd: number; note?: string }[];
+  capex: Investment[];
+  /** The project's ID codes (property number, cost center, AFE…) for this well, by code name (casedata.ts). */
+  idCodes?: Record<string, string>;
+  /** Dated notes; those marked for reports print on them (PHDWin's Memo form). */
+  memos?: Memo[];
+  /** Daily production, gross, when it is kept (plotted with the monthly history). */
+  daily?: DailyProd[];
+  /** Production tests (well tests): rates over a test period. */
+  tests?: ProdTest[];
+  /** Graph titles, notes and reference lines (casedata.ts GraphNotes). */
+  graph?: GraphNotes | null;
+  /** Wellbore and completion: well number, status, dates and depths (PHDWin's Wellbore Completion form). */
+  wellbore?: Wellbore | null;
+  /** A group case (GEL, projection, aggregate, waterflood unit, sum plot, income tax group): units.ts. */
+  unit?: UnitSpec | null;
+  /** Main product: decides which stream leads the graphs and the type (missing: from the forecast). */
+  majorPhase?: "oil" | "gas" | null;
   loeFixed: number;
   loeVarBoe: number;
   meta: CaseClassMeta;
   /** The file it came from. */
   source: string;
 }
+
+/** One investment: a month and amount, with PHDWin's detail (category, tangible and intangible split, multiplier). */
+export interface Investment {
+  month: string;
+  /** Total, 8/8, before the multiplier: tangible plus intangible when those are given. */
+  usd: number;
+  note?: string;
+  /** Drilling, Completion, Facilities, Workover, Leasehold, Plugging, Other (or the project's own). */
+  category?: string | null;
+  /** The intangible (IDC) share, 0 to 1; missing uses the tax's default share. */
+  intangiblePct?: number | null;
+  /** Applied to the amount (0.5 for a half share, 2 for two wells). */
+  mult?: number | null;
+  /** Days after the first of the month the asset goes into service (for reports; money is booked in the month). */
+  inServiceDays?: number | null;
+}
+export const INVESTMENT_CATEGORIES = ["Drilling", "Completion", "Facilities", "Workover", "Recompletion", "Leasehold", "Plugging", "Other"];
 
 /** How each stream is forecast. Missing means fitted to history (or the type curve, for a well not yet drilled). */
 export type StreamMethod = "fit" | "manual" | "segments" | "ratio";
@@ -185,6 +227,8 @@ export interface WellEcon {
   escStart?: string | null;
   /** A net profits interest this well's working interest pays. */
   npi?: NpiBurden | null;
+  /** Case multiplier (identical wells) and per-product volume multipliers (PHDWin's Eco Options). */
+  multipliers?: Multipliers | null;
 }
 export interface Reversion {
   trigger: "payout" | "month" | "irr" | "volume";
@@ -248,6 +292,28 @@ export interface Settings {
   jurisdiction?: { country?: string; state?: string };
   /** Settings sections someone has checked for this project: when, by whom, and what they held then. */
   checked?: Record<string, { at: string; by: string; sig: string }>;
+  /** How volumes and discounting are figured: the engine's mid-month defaults, or PHDWin's (calendar days, continuous). */
+  conventions?: Conventions | null;
+  /** The ID codes wells in this project carry (PHDWin's ID Codes settings); missing: the standard list. */
+  idCodes?: string[] | null;
+  /** The present worth profile: discount rates (fractions) shown on reports, on top of the standard ones. */
+  pwRates?: number[] | null;
+  /** Exchange rates over time for the display currency (prefs.ts); with fxFollow the effective date's rate is used. */
+  fxTable?: FxPoint[] | null;
+  fxFollow?: boolean;
+  /** The project's reservoirs (formations) list, offered when a well's formation is typed. */
+  reservoirs?: string[] | null;
+  /** Investment categories with their starting intangible share (missing: the built-in list, no default share). */
+  investCats?: InvestCat[] | null;
+  /** Hurdles for case selection: cases that miss them are marked in the list and the status bar. */
+  hurdles?: Hurdles | null;
+}
+
+/** The rates every run carries: the standard ones plus the project's present worth profile, in order. */
+export function ratesFor(s: Settings): number[] {
+  const out = new Set<number>(RATES);
+  for (const r of s.pwRates ?? []) if (Number.isFinite(r) && r >= 0 && r <= 1) out.add(Math.round(r * 100) / 100);
+  return [...out].sort((a, b) => a - b);
 }
 
 /** Market terms for the wells in an area; a well picks its area, or the first area that matches it. */
@@ -350,6 +416,10 @@ export interface Book {
   /** Export formats the evaluator saved (Export screen), groups of wells to report on, and runs kept with their numbers. */
   exportFormats?: ExportSpec[];
   reportGroups?: ReportGroup[];
+  /** Saved sets of reports run together (morereports.ts). */
+  reportBatches?: ReportBatch[];
+  /** Saved import layouts: column maps by header name (importplus.ts). */
+  importLayouts?: ImportLayout[];
   exportRuns?: SavedRun[];
   /** The drilling schedule: rigs, pace and the order undeveloped wells are drilled (schedule.ts). */
   schedule?: DrillSchedule | null;
@@ -365,6 +435,8 @@ export interface Book {
   progress?: Record<string, boolean>;
   /** The job this project is for (workflow.ts), so Home's guide opens on it. */
   job?: string;
+  /** The case list's saved sorts, filters and views, the ones in use, and bookmarks (caselist.ts). */
+  caseList?: CaseListState;
 }
 
 export const DEFAULT_MARKET: Market = {
@@ -541,7 +613,12 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     loeFixed: c.loeFixed,
     loeVarBoe: c.loeVarBoe,
     overheadPerMonth: costFree ? 0 : (e.overheadPerMonth ?? 0),
-    capex: c.capex,
+    capex: c.capex.map((k) => ({
+      month: k.month,
+      usd: k.usd * (k.mult ?? 1),
+      ...(k.note ? { note: k.note } : {}),
+      ...(intangibleFor(k, s) != null ? { intangiblePct: intangibleFor(k, s)! } : {}),
+    })),
     aroUsd: costFree ? 0 : (e.aroUsd ?? 0),
     salvageUsd: costFree ? 0 : (e.salvageUsd ?? 0),
     econLimitUsd: 0,
@@ -556,6 +633,9 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     cumGas: c.history.reduce((a, h) => a + h.gas, 0),
     crown: c.canada ? crownSpecFor(c, canadaSettings(s)) : null,
     adds: addsOf(c.projects),
+    rates: ratesFor(s),
+    ...(s.conventions ? { conventions: s.conventions } : {}),
+    ...(e.multipliers ? { multipliers: e.multipliers } : {}),
     ...overTime(c, s, costFree),
   };
 }
@@ -601,7 +681,11 @@ export interface Evaluation {
 export function evaluate(book: Book): Evaluation {
   // Behind-pipe zones start when the zone above stops, so cases run in that order (zones.ts).
   const { runs } = zoneReady(book);
-  const out = leaseLimits(book, runs);
+  const leased = leaseLimits(book, runs);
+  // Group cases that run as their members (GEL units, income tax groups) have no run of their own.
+  const own = new Map(leased);
+  for (const c of book.cases) if (c.unit && runsAsMembers(c.unit.type)) own.set(c.id, { forecast: null, econ: null, error: null });
+  const { runs: out } = gelRuns(book, own);
   return { runs: out, dashboard: dashboardOf(book, out) };
 }
 
@@ -642,8 +726,11 @@ export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string,
 export function dashboardOf(book: Book, runs: Map<string, CaseRun>, ids?: Iterable<string>): Dashboard {
   const s = book.settings;
   const only = ids ? new Set(ids) : null;
+  // Members a group reports instead, and graph-only groups, stay out of the totals.
+  const out = leftOutOfTotals(book);
   const inputs = book.cases.flatMap((c) => {
     if (only && !only.has(c.id)) return [];
+    if (out.has(c.id) && !(only && only.size === 1)) return [];
     const econ = runs.get(c.id)?.econ;
     return econ ? [{ case: econ, meta: c.meta }] : [];
   });
@@ -690,6 +777,7 @@ export function importText(
   text: string,
   book: Book,
   confirmed?: ConfirmedMapping,
+  opts: { overwrite?: Overwrite } = {},
 ): { book: Book; result: ImportResult } {
   // A vendor's or regulator's download is put into plain columns first (vendors.ts).
   const v = confirmed ? null : fromVendor(text);
@@ -707,7 +795,7 @@ export function importText(
           "The columns were not recognised with enough confidence. AI-assisted mapping will propose one for you to confirm.",
       },
     };
-  return mergeProduction(file, a.extracted.production, a.extracted.warnings.length, base, book);
+  return mergeProduction(file, a.extracted.production, a.extracted.warnings.length, base, book, opts);
 }
 
 /** Production rows into the book: one case per API (or well and lease), months summed, existing cases extended. */
@@ -717,7 +805,9 @@ export function mergeProduction(
   warnings: number,
   base: Omit<ImportResult, "status" | "message">,
   book: Book,
+  opts: { overwrite?: Overwrite } = {},
 ): { book: Book; result: ImportResult } {
+  const overwrite = opts.overwrite ?? "months";
   const byKey = new Map<string, ProdRec[]>();
   for (const r of production) {
     const k = keyOf(r);
@@ -743,8 +833,8 @@ export function mergeProduction(
     const at = cases.findIndex((c) => keyOf({ api: c.api, well: c.name, lease: c.lease }) === k);
     if (at >= 0) {
       const c = cases[at] as WellCase;
-      const hist = new Map(c.history.map((h) => [h.month, h]));
-      for (const [m, v] of monthly) hist.set(m, v);
+      const hist = new Map(overwrite === "all" ? [] : c.history.map((h) => [h.month, h]));
+      for (const [m, v] of monthly) if (overwrite !== "keep" || !hist.has(m)) hist.set(m, v);
       cases[at] = {
         ...c,
         // A location in the file fills one the well does not have yet.
