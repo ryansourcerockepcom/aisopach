@@ -356,6 +356,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
       <div className="shell pzshell">
         <main className="page" id="content" tabIndex={-1}>
           <PayZoneScreen session={session} onBack={() => setPage(pzFrom)} />
+          <PrintDisclaimer />
         </main>
       </div>
     );
