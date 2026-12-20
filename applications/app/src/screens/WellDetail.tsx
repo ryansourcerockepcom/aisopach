@@ -63,12 +63,19 @@ import {
   areaFor,
   marketFor,
   runOne,
+  type Investment,
 } from "../workbench.ts";
 import { EconLimitFields } from "./EconLimitFields.tsx";
 import { ReportView } from "./Reports.tsx";
 import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
 import { LocationPanel } from "./WellLocation.tsx";
+import { UnitPanel } from "./UnitPanel.tsx";
+import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
+import { fillTitle } from "../casedata.ts";
+import { intangibleFor, investCatsOf } from "../prefs.ts";
+import { unitStatus } from "../units.ts";
+import type { GraphAnnot } from "../charts.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
 const TABS: [Tab, string][] = [
@@ -170,6 +177,18 @@ export function WellDetail({
   const chain = [top, ...zonesBelow(book, top.id)];
   const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
   const edit = curveEdit(c, run, set, chain.length > 1);
+  // What the graph shows besides the curves: titles, report date, economic limit, tests, notes and lines.
+  const fill = { name: c.name, field: c.field, lease: c.lease, operator: c.operator, county: c.county, state: c.state, asOf: book.settings.asOf };
+  const gTitles = c.graph?.titles ?? { top: ["{name}", "{field} · {county}, {state}"], bottom: [] };
+  const annot: GraphAnnot = {
+    titles: { top: gTitles.top.map((t) => fillTitle(t, fill).replace(/^[\s·,]+|[\s·,]+$/g, "")), bottom: gTitles.bottom.map((t) => fillTitle(t, fill)) },
+    reportMonth: book.settings.asOf,
+    eclMonth: econ?.lastMonth ?? null,
+    tests: (c.tests ?? []).map((t) => ({ month: t.date.slice(0, 7), oil: t.oil, gas: t.gas, water: t.water })),
+    notes: c.graph?.notes,
+    refs: c.graph?.refs,
+    watermark: c.unit && unitStatus(book, c) !== "compiled" ? "Unresolved" : null,
+  };
   // A gas well's first graph runs along cumulative gas; an oil well's along cumulative oil.
   const gasWell = econ ? econ.eur.gas / 6 > econ.eur.oil : (c.forecast?.gas ?? null) != null && !(c.forecast?.oil ?? null);
   // [ and ] step through the wells, Esc goes back to the list (not while typing in a field).
@@ -259,11 +278,12 @@ export function WellDetail({
 
       {run?.error && <p className="warn panel">{run.error}</p>}
 
-      <ZoneStrip book={book} c={c} openWell={openWell} addZoneHere={addZoneHere} />
+      {c.unit && <UnitPanel book={book} c={c} set={set} openWell={openWell} />}
+      {!c.unit && <ZoneStrip book={book} c={c} openWell={openWell} addZoneHere={addZoneHere} />}
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
-        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} />
+        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} annot={annot} />
         {run?.forecast?.notes.length ? (
           <ul className="notes">
             {run.forecast.notes.map((n) => (
@@ -275,6 +295,8 @@ export function WellDetail({
           </ul>
         ) : null}
       </section>
+
+      <GraphNotesPanel c={c} set={set} />
 
       <VersionBar book={book} well={well} editing={editing} setEditing={setEditing} save={save} />
 
@@ -306,7 +328,13 @@ export function WellDetail({
       {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
       {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}
       {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
-      {tab === "history" && <HistoryTab c={c} set={set} />}
+      {tab === "history" && (
+        <>
+          <HistoryTab c={c} set={set} />
+          <TestsPanel c={c} set={set} />
+          <DailyPanel c={c} set={set} />
+        </>
+      )}
     </>
   );
 }
@@ -342,10 +370,10 @@ function VersionBar({
   const usesVersions = runsOn.some(([, q]) => q);
   if (!names.length && !editing)
     return (
-      <p className="versionbar muted small">
+      <div className="versionbar muted small">
         Inputs: base.{" "}
         <AddVersion value={adding} onChange={setAdding} onAdd={(n) => (setEditing(n), setAdding(""))} />
-      </p>
+      </div>
     );
   return (
     <section className={`panel versionbar${editing ? " editing" : ""}`}>
@@ -930,11 +958,22 @@ function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         <TextField label="State or province (two letters)" value={c.state} onChange={(v) => set({ state: v.toUpperCase() })} />
         <TextField label="Country" value={c.country} onChange={(v) => set({ country: v })} />
         <TextField label="Basin" value={c.basin} onChange={(v) => set({ basin: v })} />
-        <TextField label="Formation or landing zone" value={c.formation} onChange={(v) => set({ formation: v })} />
+        <TextField label="Formation or landing zone" value={c.formation} onChange={(v) => set({ formation: v })} list="reservoir-list" />
+        <datalist id="reservoir-list">
+          {[...new Set([...(book.settings.reservoirs ?? []), ...book.cases.map((x) => x.formation ?? "")])]
+            .filter(Boolean)
+            .sort()
+            .map((r) => (
+              <option key={r} value={r} />
+            ))}
+        </datalist>
         <NumberField label="Lateral length, ft" value={c.lateralFt} onChange={(v) => set({ lateralFt: v })} />
         <p className="muted small">Source: {c.source}</p>
       </section>
       <LocationPanel c={c} set={set} />
+      <IdCodesPanel book={book} c={c} set={set} />
+      <WellborePanel c={c} set={set} />
+      <MemoPanel c={c} set={set} />
     </div>
   );
 }
@@ -1170,38 +1209,23 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
               <NumberField label={`Plugging and abandonment, ${sym} (8/8)`} value={money(e.aroUsd)} onChange={(v) => setE({ aroUsd: unmoney(v) })} />
               <NumberField label={`Salvage, ${sym}`} value={money(e.salvageUsd)} onChange={(v) => setE({ salvageUsd: unmoney(v) })} />
             </div>
-            <h3>Capital</h3>
-            {c.capex.map((x, i) => (
-              <div className="row" key={i}>
-                <label className="field inline">
-                  <span>Month</span>
-                  <input type="month" value={x.month} onChange={(ev) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, month: ev.target.value } : y)) })} />
-                </label>
-                <label className="field inline">
-                  <span>{sym} (8/8)</span>
-                  <input
-                    type="number"
-                    step="any"
-                    value={money(x.usd) ?? ""}
-                    onChange={(ev) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, usd: unmoney(Number(ev.target.value)) ?? 0 } : y)) })}
-                  />
-                </label>
-                <label className="field inline grow">
-                  <span>What for</span>
-                  <input
-                    value={x.note ?? ""}
-                    placeholder="drill, complete, facilities, workover…"
-                    onChange={(ev) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, note: ev.target.value } : y)) })}
-                  />
-                </label>
-                <button type="button" className="link" onClick={() => set({ capex: c.capex.filter((_, j) => j !== i) })}>
-                  Remove
-                </button>
-              </div>
-            ))}
-            <button type="button" onClick={() => set({ capex: [...c.capex, { month: c.startMonth ?? book.settings.asOf, usd: 0 }] })}>
-              Add capital
-            </button>
+            <p className="muted small">Capital is entered under Investments, below.</p>
+            <h3>Multipliers</h3>
+            <p className="muted small">The case multiplier counts identical wells (volumes, costs and capital); volume multipliers scale one product.</p>
+            <div className="row">
+              {(["case", "oil", "gas", "water"] as const).map((k) => (
+                <NumberField
+                  key={k}
+                  label={k === "case" ? "Case multiplier" : `${k[0]!.toUpperCase()}${k.slice(1)} volumes ×`}
+                  value={e.multipliers?.[k] ?? null}
+                  onChange={(v) => {
+                    const next = { ...(e.multipliers ?? {}), [k]: v };
+                    const any = Object.values(next).some((x) => x != null && x !== 1);
+                    setE({ multipliers: any ? next : null });
+                  }}
+                />
+              ))}
+            </div>
           </section>
         )}
         <section className="panel">
@@ -1248,6 +1272,12 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
           )}
         </section>
       </div>
+      {!costFree && (
+        <section className="panel">
+          <h2>Investments</h2>
+          <InvestmentsGrid book={book} c={c} set={set} />
+        </section>
+      )}
       <section className="panel">
         <h2>Prices, differentials and production taxes for this well</h2>
         <p className="muted small">Blank uses the book's value from Settings (shown faintly). Fill in only what differs for this well.</p>
@@ -1790,4 +1820,99 @@ function wellSeries(book: Book, chain: WellCase[]) {
       sum.set(r.month, { month: r.month, oil: a.oil + r.oil / d, gas: a.gas + r.gas / d, water: a.water + r.water / d });
     }
   return { history, forecast: [...sum.values()].sort((a, b) => a.month.localeCompare(b.month)) };
+}
+
+/** PHDWin's Investments form: description, category, date, tangible and intangible amounts, multiplier. */
+function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<WellCase>) => void }) {
+  const disp = getDisplay();
+  const sym = currencySymbol(disp.currency);
+  const money = (vUsd: number) => Math.round(vUsd * disp.perUsd * 100) / 100;
+  const unmoney = (v: number) => v / (disp.perUsd > 0 ? disp.perUsd : 1);
+  const tax = c.econ?.tax?.idcPct ?? DEFAULT_INCOME_TAX.idcPct;
+  const split = (x: Investment) => {
+    const idc = intangibleFor(x, book.settings) ?? tax;
+    return { tan: x.usd * (1 - idc), intan: x.usd * idc };
+  };
+  const patch = (i: number, p: Partial<Investment>) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, ...p } : y)) });
+  const setSplit = (i: number, tan: number, intan: number) => {
+    const usd = Math.max(0, tan) + Math.max(0, intan);
+    patch(i, { usd, intangiblePct: usd > 0 ? Math.max(0, intan) / usd : null });
+  };
+  const total = c.capex.reduce((a, x) => a + x.usd * (x.mult ?? 1), 0);
+  return (
+    <>
+      {c.capex.length > 0 && (
+        <div className="tablewrap">
+          <table className="grid compact invest">
+            <thead>
+              <tr>
+                <th>Description</th>
+                <th>Category</th>
+                <th>Month</th>
+                <th className="num">Tangible, {sym}</th>
+                <th className="num">Intangible, {sym}</th>
+                <th className="num">×</th>
+                <th className="num">Total, {sym}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {c.capex.map((x, i) => {
+                const { tan, intan } = split(x);
+                return (
+                  <tr key={i}>
+                    <td>
+                      <input value={x.note ?? ""} placeholder="Drill and complete" aria-label="Description" onChange={(ev) => patch(i, { note: ev.target.value })} />
+                    </td>
+                    <td>
+                      <select value={x.category ?? ""} aria-label="Category" onChange={(ev) => patch(i, { category: ev.target.value || null })}>
+                        <option value="">—</option>
+                        {investCatsOf(book.settings).map((k) => (
+                          <option key={k.name}>{k.name}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <input type="month" value={x.month} aria-label="Month" onChange={(ev) => patch(i, { month: ev.target.value })} />
+                    </td>
+                    <td className="num">
+                      <input type="number" step="any" aria-label="Tangible" value={money(tan)} onChange={(ev) => setSplit(i, unmoney(Number(ev.target.value)), intan)} />
+                    </td>
+                    <td className="num">
+                      <input type="number" step="any" aria-label="Intangible" value={money(intan)} onChange={(ev) => setSplit(i, tan, unmoney(Number(ev.target.value)))} />
+                    </td>
+                    <td className="num">
+                      <input
+                        type="number"
+                        step="any"
+                        aria-label="Multiplier"
+                        value={x.mult ?? 1}
+                        onChange={(ev) => patch(i, { mult: ev.target.value === "" || Number(ev.target.value) === 1 ? null : Number(ev.target.value) })}
+                      />
+                    </td>
+                    <td className="num">{money(x.usd * (x.mult ?? 1)).toLocaleString()}</td>
+                    <td>
+                      <button type="button" className="link" onClick={() => set({ capex: c.capex.filter((_, j) => j !== i) })}>
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={6}>Total (8/8)</td>
+                <td className="num">{money(total).toLocaleString()}</td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <button type="button" onClick={() => set({ capex: [...c.capex, { month: c.startMonth ?? book.settings.asOf, usd: 0, category: "Drilling" }] })}>
+        Add an investment
+      </button>
+    </>
+  );
 }

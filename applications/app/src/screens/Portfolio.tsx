@@ -9,6 +9,8 @@ import { projectLook } from "../projecticons.ts";
 import { createProject, deleteProject, type ProjectIndex, readBook, renameProject, setProjectLook } from "../projects.ts";
 import { evaluate, withDefaults } from "../workbench.ts";
 import { BadgeButton, ProjectBadge } from "./ProjectIcon.tsx";
+import { NeedsPassword, packProject, readTransferMeta, uniqueName, unpackProject } from "../transfer.ts";
+import { download } from "./Reports.tsx";
 
 export function PortfolioScreen({
   projects,
@@ -68,11 +70,48 @@ export function PortfolioScreen({
           {projects.list.length > 6 && (
             <input className="search" placeholder="Find a project" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Find a project" />
           )}
+          <label className="button" title="Read in a project transferred out of AIsopach (a .aisproj file). It never overwrites a project here.">
+            Transfer in
+            <input
+              type="file"
+              accept=".aisproj,.zip,application/zip"
+              className="sr"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                try {
+                  const bytes = new Uint8Array(await f.arrayBuffer());
+                  const meta = await readTransferMeta(bytes);
+                  const pw = meta.locked ? (prompt(`"${meta.name}" is locked. Its password:`) ?? "") : "";
+                  if (meta.locked && !pw) return;
+                  const { name, book: b } = await unpackProject(bytes, pw);
+                  const fresh = uniqueName(
+                    projects.list.map((x) => x.name),
+                    name,
+                  );
+                  const ix = createProject(kv, fresh, withDefaults(b));
+                  setProjects(ix);
+                  setDone(`Transferred in "${fresh}" with ${b.cases.length} wells${fresh !== name ? ` (a project named "${name}" was already here, so this one is "${fresh}")` : ""}.`);
+                } catch (err) {
+                  setDone(err instanceof NeedsPassword ? err.message : `Could not read the file: ${err instanceof Error ? err.message : String(err)}`);
+                }
+              }}
+            />
+          </label>
           <button type="button" className="primary" onClick={onNew}>
             + New project
           </button>
         </div>
       </section>
+      {done && (
+        <p className="notes panel" role="status">
+          {done}{" "}
+          <button type="button" className="link" onClick={() => setDone(null)}>
+            Dismiss
+          </button>
+        </p>
+      )}
 
       <section className="kpis">
         <div className="kpi">
@@ -219,6 +258,22 @@ export function PortfolioScreen({
                             }}
                           >
                             Copy
+                          </button>
+                          <button
+                            type="button"
+                            className="link"
+                            title="The whole project as one file to move to another computer or send to someone; you can lock it with a password"
+                            onClick={async () => {
+                              const bk = readBook(kv, p.id);
+                              if (!bk) return;
+                              const pw = prompt(`Transfer out "${p.name}". A password to lock the file (leave blank for none):`);
+                              if (pw === null) return;
+                              const bytes = await packProject(p.name, bk, pw);
+                              download(`${p.name.replace(/[^\w-]+/g, "-")}.aisproj`, bytes, "application/zip");
+                              setDone(`"${p.name}" transferred out${pw ? ", locked with your password" : ""}.`);
+                            }}
+                          >
+                            Transfer out
                           </button>
                           {projects.list.length > 1 && (
                             <button type="button" className="link" onClick={() => setDeleting(p.id)}>

@@ -40,6 +40,7 @@ export const ECON_SECTION: Record<keyof WellEcon, Section> = {
   capexEscPct: "costs",
   escStart: "costs",
   npi: "ownership",
+  multipliers: "forecast",
 };
 
 /** One section of a version: the well's fields, and its economics settings, as they are in that version. */

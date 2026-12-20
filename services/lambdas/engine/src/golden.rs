@@ -316,6 +316,7 @@ fn input(v: &Value, deck: &Arc<Vec<PricePoint>>) -> CaseEconInput {
                 usd: fz(c, "usd"),
                 note: s(c, "note"),
                 escalate: c["escalate"].as_bool().unwrap_or(true),
+                intangible_pct: f(c, "intangiblePct"),
             })
             .collect(),
         aro_usd: fz(v, "aroUsd"),
@@ -339,12 +340,10 @@ fn input(v: &Value, deck: &Arc<Vec<PricePoint>>) -> CaseEconInput {
                 min_oil_per_day: f(l, "minOilPerDay"),
                 min_gas_per_day: f(l, "minGasPerDay"),
                 exclude_overhead: l["excludeOverhead"].as_bool(),
-                cut: l["cut"].as_str().map(|x| {
-                    if x == "last" {
-                        LimitCut::Last
-                    } else {
-                        LimitCut::First
-                    }
+                cut: l["cut"].as_str().map(|x| match x {
+                    "last" => LimitCut::Last,
+                    "max" => LimitCut::Max,
+                    _ => LimitCut::First,
                 }),
                 stop_month: l["stopMonth"].as_str().map(to_index),
             }
@@ -433,6 +432,38 @@ fn input(v: &Value, deck: &Arc<Vec<PricePoint>>) -> CaseEconInput {
             recover_capex: v["npi"]["recoverCapex"].as_bool().unwrap_or(true),
             from: s(&v["npi"], "from"),
         }),
+        conventions: v["conventions"]
+            .as_object()
+            .map_or_else(Conventions::default, |_| {
+                let cv = &v["conventions"];
+                Conventions {
+                    volumes: if cv["volumes"].as_str() == Some("calendar") {
+                        VolumeConv::Calendar
+                    } else {
+                        VolumeConv::Midpoint
+                    },
+                    discount: match cv["discount"].as_str() {
+                        Some("continuous") => DiscountConv::Continuous,
+                        Some("endMonth") => DiscountConv::EndMonth,
+                        _ => DiscountConv::MidMonth,
+                    },
+                    discount_day: cv["discountDate"]
+                        .as_str()
+                        .filter(|d| !d.is_empty())
+                        .map(date_day),
+                }
+            }),
+        multipliers: v["multipliers"]
+            .as_object()
+            .map_or_else(Multipliers::default, |_| {
+                let mm = &v["multipliers"];
+                Multipliers {
+                    case: f(mm, "case").unwrap_or(1.0),
+                    oil: f(mm, "oil").unwrap_or(1.0),
+                    gas: f(mm, "gas").unwrap_or(1.0),
+                    water: f(mm, "water").unwrap_or(1.0),
+                }
+            }),
         ..CaseEconInput::default()
     }
 }

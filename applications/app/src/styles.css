@@ -3379,6 +3379,258 @@ td.projcell form.row {
   pointer-events: none;
 }
 
+/* Investments grid on the Costs tab (PHDWin's Investments form). */
+table.invest input,
+table.invest select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+table.invest td.num input {
+  text-align: right;
+  max-width: 9em;
+}
+table.invest tfoot td {
+  font-weight: 600;
+}
+
+/* Case list tools (PHDWin's Sorts, Filters, Search, bookmarks and views) */
+.listtools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.listtools.compact {
+  margin: 6px 6px 4px;
+}
+.listtools .lt-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.listtools .lt-pick {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--fog);
+}
+.listtools .lt-pick select {
+  max-width: 150px;
+}
+.listtools.compact .lt-pick select {
+  max-width: 95px;
+}
+.listtools .search {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}
+.listtools .lt-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fog);
+}
+.listtools .lt-opts {
+  font-size: 12px;
+}
+button.mini,
+select.mini {
+  padding: 2px 7px;
+  font-size: 12px;
+  min-height: 0;
+}
+button.mini.on {
+  background: var(--phos-g);
+  font-weight: 600;
+}
+.wellsplit.nopane {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wellpane tr.grp td,
+table.grid tr.grp td {
+  background: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+.caret {
+  display: inline-block;
+  width: 1em;
+  color: var(--fog);
+}
+.star {
+  color: #d29a00;
+  margin-right: 3px;
+}
+.wellpane tr.on td.n {
+  box-shadow: inset 3px 0 0 #2e9d4a;
+}
+.wellpane .count kbd,
+.rowmenu kbd {
+  font-size: 10.5px;
+  padding: 0 3px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: #fff;
+}
+.rowmenu {
+  position: fixed;
+  z-index: 60;
+  min-width: 230px;
+  background: #fff;
+  border: 1px solid #9aa5b1;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  padding: 3px 0;
+  display: flex;
+  flex-direction: column;
+}
+.rowmenu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 5px 12px;
+  font-size: 13px;
+  border-radius: 0;
+}
+.rowmenu button:hover {
+  background: var(--phos-g);
+}
+.rowmenu button.danger {
+  color: #b3261e;
+}
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(20, 26, 33, 0.35);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8vh;
+}
+.modal-box {
+  background: #fff;
+  border: 1px solid #9aa5b1;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  padding: 16px 20px;
+  width: min(720px, 94vw);
+  max-height: 80vh;
+  overflow: auto;
+}
+.modal-box h2 {
+  margin-top: 0;
+}
+.row.end {
+  justify-content: flex-end;
+}
+.rulegroup {
+  border-left: 3px solid var(--rule);
+  padding: 4px 0 4px 10px;
+  margin: 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.rulegroup.d1 {
+  border-left-color: #8fb3d9;
+}
+.rulegroup.d2 {
+  border-left-color: #d9b38f;
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.foot .cell.strong {
+  font-weight: 700;
+  color: var(--ink, #1b232b);
+}
+.foot .cell.ok {
+  color: #1d7a37;
+}
+.kv {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.kv span {
+  color: var(--fog);
+}
+.tablewrap.short {
+  max-height: 320px;
+  overflow: auto;
+}
+table.tests input {
+  width: 100%;
+  min-width: 4.5em;
+  box-sizing: border-box;
+}
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ink-2);
+}
+.badge.ok {
+  background: #dcf1e2;
+  color: #1d7a37;
+}
+.badge.warn {
+  background: #fdecc8;
+  color: #8a5a00;
+}
+.unitpanel.unresolved,
+.unitpanel.never {
+  border-left: 4px solid #e0a100;
+}
+
+/* Graph tools (Lock X/Y, bend, walk, fits) and what the graph carries besides its curves. */
+.gtools { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.gtools .mini.on { background: var(--accent, #2f6fd6); color: #fff; border-color: transparent; }
+.gtools .mini.primary { background: var(--accent, #2f6fd6); color: #fff; }
+figure.chart:focus { outline: 2px solid var(--accent, #2f6fd6); outline-offset: 2px; }
+.handle.mid { stroke-dasharray: 2 2; }
+svg.picking { cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.annot .vline line { stroke: #8a8f98; stroke-width: 1; stroke-dasharray: 6 3; }
+.annot .vline.ecl line { stroke: #c0392b; }
+.annot .refline line { stroke: #6c5ce7; stroke-width: 1; stroke-dasharray: 2 3; }
+.annot .testpt { stroke: #fff; stroke-width: 1; }
+.annot .gnote circle { fill: currentColor; }
+.annot .gnote text { font-style: italic; }
+.watermark { font-size: 54px; font-weight: 700; fill: #c0392b; opacity: 0.13; pointer-events: none; }
+.pick { fill: none; stroke: #e67e22; stroke-width: 2; }
+.cullpoly { fill: rgba(230, 126, 34, 0.12); stroke: #e67e22; stroke-width: 1.5; stroke-dasharray: 4 2; }
+.walk line { stroke: #16a085; stroke-width: 1.5; }
+.walk circle { fill: #16a085; }
+.walkout { font-size: 12px; padding: 4px 8px; border-top: 1px solid var(--line, #ddd); }
+.gtitles { text-align: center; font-size: 12px; line-height: 1.35; }
+.gtitles .main { font-weight: 600; font-size: 13px; }
+.gtitles.bottom { color: var(--muted, #666); }
+details.gnotes summary { cursor: pointer; font-weight: 600; }
+details.gnotes .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+details.gnotes textarea { width: 100%; }
+ul.checks.cols3 { columns: 3; list-style: none; padding: 0; }
+.printall .pagebreak { break-before: page; }
+figure.pie svg { max-width: 460px; }
+.handmap .mapgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 14px; margin: 8px 0; }
+.handmap .mapgrid select { width: 100%; }
+ul.checks { list-style: none; padding-left: 0; }
+.importopts { margin: 8px 0; align-items: flex-end; }
 /* ---------- the project tree on Fields and wells: projects › fields › leases › wells › intervals ---------- */
 .treehead {
   margin: 0;
