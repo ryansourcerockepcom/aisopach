@@ -1,3 +1,4 @@
+import { fxAt, hurdleFails } from "./prefs.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
@@ -453,7 +454,9 @@ function Workbench({
       return { ...d, settings: { ...d.settings, display: b.settings.display }, bookings: [demoPriorBooking(d)] };
     });
   // Every number on screen is formatted in the book's units and currency; set before the screens draw.
-  setDisplay(book.settings.display);
+  // With exchange rates over time and "follow" on, the rate is the one in effect at the effective date.
+  const fxNow = book.settings.fxFollow && book.settings.display.currency !== "USD" ? fxAt(book.settings.fxTable, book.settings.asOf) : null;
+  setDisplay(fxNow ? { ...book.settings.display, perUsd: fxNow } : book.settings.display);
   useEffect(() => {
     writeBook(localStorage, projectId, book);
   }, [book, projectId]);
@@ -939,6 +942,9 @@ function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
           <span className={`cell ${isCommercial(r) ? "ok" : "warn"}`}>{isCommercial(r) ? "Commercial" : "Non-economic"}</span>
           <span className="cell" title="Economic limit: the last month the case produces">ECL {e.lastMonth ?? "none"}</span>
           <span className="cell">Life {(e.lifeMonths / 12).toFixed(1)} yr</span>
+          {hurdleFails(r, book.settings.hurdles).length > 0 && (
+            <span className="cell warn" title="Project hurdles (Project settings)">Below hurdle: {hurdleFails(r, book.settings.hurdles).join(", ")}</span>
+          )}
         </>
       ) : c.unit ? (
         <span className="cell">Members run as a group</span>

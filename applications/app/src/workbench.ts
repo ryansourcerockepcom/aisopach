@@ -8,6 +8,7 @@ import { addsOf, type WellProject } from "./wellprojects.ts";
 import type { DrillSchedule } from "./schedule.ts";
 import type { Lookup } from "./massedit.ts";
 import type { ReportBatch } from "./morereports.ts";
+import { type FxPoint, type Hurdles, type InvestCat, intangibleFor } from "./prefs.ts";
 import { fromVendor } from "./vendors.ts";
 import {
   type CaseClassMeta,
@@ -296,6 +297,15 @@ export interface Settings {
   idCodes?: string[] | null;
   /** The present worth profile: discount rates (fractions) shown on reports, on top of the standard ones. */
   pwRates?: number[] | null;
+  /** Exchange rates over time for the display currency (prefs.ts); with fxFollow the effective date's rate is used. */
+  fxTable?: FxPoint[] | null;
+  fxFollow?: boolean;
+  /** The project's reservoirs (formations) list, offered when a well's formation is typed. */
+  reservoirs?: string[] | null;
+  /** Investment categories with their starting intangible share (missing: the built-in list, no default share). */
+  investCats?: InvestCat[] | null;
+  /** Hurdles for case selection: cases that miss them are marked in the list and the status bar. */
+  hurdles?: Hurdles | null;
 }
 
 /** The rates every run carries: the standard ones plus the project's present worth profile, in order. */
@@ -604,7 +614,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
       month: k.month,
       usd: k.usd * (k.mult ?? 1),
       ...(k.note ? { note: k.note } : {}),
-      ...(k.intangiblePct != null ? { intangiblePct: k.intangiblePct } : {}),
+      ...(intangibleFor(k, s) != null ? { intangiblePct: intangibleFor(k, s)! } : {}),
     })),
     aroUsd: costFree ? 0 : (e.aroUsd ?? 0),
     salvageUsd: costFree ? 0 : (e.salvageUsd ?? 0),

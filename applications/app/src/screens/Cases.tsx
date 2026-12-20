@@ -12,6 +12,7 @@ import { WellDetail } from "./WellDetail.tsx";
 import { download } from "./Reports.tsx";
 import { applyProjection, projectionCsv, readProjectionCsv } from "../projcsv.ts";
 import { caseListCsv } from "../caselist.ts";
+import { hurdleFails, keyOf, pressed } from "../prefs.ts";
 
 type Props = {
   book: Book;
@@ -72,28 +73,32 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
       const k = keyRef.current;
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       if (!k.c) return;
-      if ((e.key === "PageDown" || e.key === "PageUp") && !typing) {
+      if ((pressed(e, "list.next") || pressed(e, "list.prev")) && !typing) {
         e.preventDefault();
-        k.step(e.key === "PageDown" ? 1 : -1);
-      } else if (e.key === "F9") {
+        k.step(pressed(e, "list.next") ? 1 : -1);
+      } else if (e.key === "F9" && e.shiftKey && !e.ctrlKey) {
+        // Shift+F9 clears every bookmark.
+        e.preventDefault();
+        k.setSt({ bookmarks: [] });
+      } else if (pressed(e, "list.nextBookmark") || (keyOf("list.nextBookmark") === "Ctrl+F9" && e.key === "F9" && e.ctrlKey && e.shiftKey)) {
         e.preventDefault();
         const ids = k.order.map((x) => x.id);
-        if (e.shiftKey && !e.ctrlKey) k.setSt({ bookmarks: [] });
-        else if (e.ctrlKey) {
-          const n = nextBookmark(ids, k.st.bookmarks ?? [], k.c.id, e.shiftKey ? -1 : 1);
-          if (n) setOpen(n);
-        } else k.setSt({ bookmarks: toggleBookmark(k.st, k.c.id) });
-      } else if ((e.key === "f" || e.key === "F") && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        const n = nextBookmark(ids, k.st.bookmarks ?? [], k.c.id, e.shiftKey ? -1 : 1);
+        if (n) setOpen(n);
+      } else if (pressed(e, "list.bookmark") && !(typing && e.key.length === 1)) {
+        e.preventDefault();
+        k.setSt({ bookmarks: toggleBookmark(k.st, k.c.id) });
+      } else if (pressed(e, "list.search")) {
         e.preventDefault();
         setPaneHidden(false);
         setTimeout(() => searchRef.current?.focus(), 0);
-      } else if ((e.key === "l" || e.key === "L") && e.ctrlKey && e.shiftKey) {
+      } else if (pressed(e, "list.toggle")) {
         e.preventDefault();
         setPaneHidden((h) => {
           localStorage.setItem("caselist-hidden", h ? "0" : "1");
           return !h;
         });
-      } else if ((e.key === "b" || e.key === "B") && e.ctrlKey && e.shiftKey) {
+      } else if (pressed(e, "list.onlyBookmarks")) {
         e.preventDefault();
         setOnlyMarks((x) => !x);
       }
@@ -249,6 +254,14 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
             <button type="button" className="link" onClick={() => setOpen(x.id)}>
               {x.name}
             </button>
+            {(() => {
+              const f = hurdleFails(runs.get(x.id), book.settings.hurdles);
+              return f.length ? (
+                <span className="badge warn" title={`Misses the project's hurdles: ${f.join(", ")}`}>
+                  below hurdle
+                </span>
+              ) : null;
+            })()}
             <div className="muted small">{x.api}</div>
           </td>
           <td>

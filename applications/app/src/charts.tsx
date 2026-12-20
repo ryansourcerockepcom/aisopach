@@ -29,6 +29,7 @@ import {
 } from "./graphs.ts";
 import { type ArpsParams, FORECAST_HORIZON_MONTHS, addMonths, daysInMonth, monthIndex, rateAt } from "./engine/engine.ts";
 import { fitThrough, inside, solveB, walk } from "./graphtools.ts";
+import { graphPrefs, keyOf, pressed, subscribeGraphPrefs } from "./prefs.ts";
 import { dragStart, previewRate, solveDi } from "./curveedit.ts";
 import { FLOW_REGIMES } from "./forecasttools.ts";
 
@@ -246,6 +247,7 @@ export function DeclineChart({
   compact?: boolean;
 }) {
   const shared = useSyncExternalStore(subscribeGraphs, currentSetup);
+  const gp = useSyncExternalStore(subscribeGraphPrefs, graphPrefs);
   const setup = fixed ?? shared;
   const [hover, setHover] = useState<number | null>(null);
   const [sel, setSel] = useState<EditStream | null>(null);
@@ -495,47 +497,47 @@ export function DeclineChart({
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (!active || !base || (e.target as HTMLElement).closest("input,select,textarea")) return;
     const ctrl = e.ctrlKey || e.metaKey;
-    const key = e.key.toLowerCase();
     const step = ctrl ? 0.03 : 0.05;
     const done = () => {
       e.preventDefault();
       e.stopPropagation();
     };
-    if (e.key === "Escape") {
+    if (pressed(e, "graph.clear")) {
       clearTools();
       setWalkJ(null);
       setMode("drag");
       return done();
     }
-    if (key === "b" && !e.altKey) {
+    if (pressed(e, "graph.bend")) {
       setBend(!bend);
       return done();
     }
-    if (key === "e" && !e.altKey) {
+    if (pressed(e, "graph.exponential")) {
       edit?.commit(active, { ...base, b: 0, form: undefined });
       return done();
     }
-    if (key === "w" && !ctrl && !e.altKey) {
+    if (pressed(e, "graph.walk")) {
       setWalkJ(walkJ == null ? Math.max(0, Math.min(lastPos, 12)) : null);
       return done();
     }
-    if (e.key === "Enter" && proposal) {
+    if (proposal && pressed(e, "graph.useFit")) {
       useProposal();
       return done();
     }
-    if (walkJ != null && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      const n = (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 12 : 1);
+    // Walking: the end-rate keys step along the curve instead (Shift: a year at a time).
+    if (walkJ != null && (pressed(e, "graph.endUp", true) || pressed(e, "graph.endDown", true))) {
+      const n = (pressed(e, "graph.endUp", true) ? -1 : 1) * (e.shiftKey ? 12 : 1);
       setWalkJ(Math.max(0, Math.min(lastPos, walkJ + n)));
       return done();
     }
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      edit?.commit(active, { ...base, qi: base.qi * (e.key === "ArrowUp" ? 1 + step : 1 - step) });
+    if (pressed(e, "graph.qiUp", true) || pressed(e, "graph.qiDown", true)) {
+      edit?.commit(active, { ...base, qi: base.qi * (pressed(e, "graph.qiUp", true) ? 1 + step : 1 - step) });
       return done();
     }
-    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && lastPos > 0) {
+    if ((pressed(e, "graph.endUp", true) || pressed(e, "graph.endDown", true)) && lastPos > 0) {
       // PHDWin: Left raises the end of the curve (less decline), Right lowers it.
       const t = lastPos + 0.5;
-      const q = rateAt(base, t) * (e.key === "ArrowLeft" ? 1 + step : 1 - step);
+      const q = rateAt(base, t) * (pressed(e, "graph.endUp", true) ? 1 + step : 1 - step);
       edit?.commit(active, solveDi(base, t, q));
       return done();
     }
@@ -590,7 +592,7 @@ export function DeclineChart({
   return (
     <figure className={`chart${compact ? " compact" : ""}`} tabIndex={active ? 0 : undefined} onKeyDown={onKey}>
       {!fixed && <GraphToolbar setup={setup} />}
-      {annot?.titles?.top.some((t) => t.trim()) && (
+      {gp.titles && annot?.titles?.top.some((t) => t.trim()) && (
         <div className="gtitles top">
           {annot.titles.top.filter((t) => t.trim()).map((t, i) => (
             <div key={i} className={i ? "" : "main"}>
@@ -665,13 +667,13 @@ export function DeclineChart({
                     <button type="button" className={`mini${lockAxis === "y" ? " on" : ""}`} aria-pressed={lockAxis === "y"} onClick={() => setLockAxis(lockAxis === "y" ? null : "y")} title="Lock Y: the end keeps its rate, only its date moves">
                       Lock Y
                     </button>
-                    <button type="button" className={`mini${bend ? " on" : ""}`} aria-pressed={bend} onClick={() => setBend(!bend)} title="Bend handle (B): drag the middle of the curve to change b, keeping qi and Di">
+                    <button type="button" className={`mini${bend ? " on" : ""}`} aria-pressed={bend} onClick={() => setBend(!bend)} title={`Bend handle (${keyOf("graph.bend")}): drag the middle of the curve to change b, keeping qi and Di`}>
                       Bend
                     </button>
-                    <button type="button" className="mini" onClick={() => edit.commit(active, { ...live, b: 0, form: undefined })} title="Exponential (E): set b to 0">
+                    <button type="button" className="mini" onClick={() => edit.commit(active, { ...live, b: 0, form: undefined })} title={`Exponential (${keyOf("graph.exponential")}): set b to 0`}>
                       Exponential
                     </button>
-                    <button type="button" className={`mini${walkJ != null ? " on" : ""}`} aria-pressed={walkJ != null} onClick={() => setWalkJ(walkJ == null ? Math.max(0, Math.min(lastPos, 12)) : null)} title="Walk (W): step along the forecast with the arrow keys or a click; shows rate, cumulative and remaining">
+                    <button type="button" className={`mini${walkJ != null ? " on" : ""}`} aria-pressed={walkJ != null} onClick={() => setWalkJ(walkJ == null ? Math.max(0, Math.min(lastPos, 12)) : null)} title={`Walk (${keyOf("graph.walk")}): step along the forecast with the arrow keys or a click; shows rate, cumulative and remaining`}>
                       Walk
                     </button>
                     <select
@@ -709,7 +711,7 @@ export function DeclineChart({
                       ? "Click two or more points on the graph; the curve is fitted through them."
                       : mode === "cull"
                         ? "Hold the mouse down and draw around the history points to fit; let go to fit."
-                        : "Drag the handles, or click the graph and use the keys: Up/Down start rate (Ctrl finer), Left/Right end rate, B bend, E exponential, W walk, Esc clear."}
+                        : `Drag the handles, or click the graph and use the keys: ${keyOf("graph.qiUp")}/${keyOf("graph.qiDown")} start rate (Ctrl finer), ${keyOf("graph.endUp")}/${keyOf("graph.endDown")} end rate, ${keyOf("graph.bend")} bend, ${keyOf("graph.exponential")} exponential, ${keyOf("graph.walk")} walk, ${keyOf("graph.clear")} clear.`}
                   </span>
                 </>
               ) : (
@@ -736,7 +738,7 @@ export function DeclineChart({
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${setup.name}: production rates, ${SCALE_LABEL[setup.scale]}`} onPointerMove={onMove} onClick={onClick} onPointerDown={cullDown} onPointerUp={cullUp} className={active && mode !== "drag" ? "picking" : undefined}>
           {yTicks.map((d) => (
             <g key={`y${d}`}>
-              <line x1={pad.l} x2={W - pad.r} y1={y(d)} y2={y(d)} className="gridline" />
+              {gp.grid && <line x1={pad.l} x2={W - pad.r} y1={y(d)} y2={y(d)} className="gridline" />}
               <text x={pad.l - 8} y={y(d) + 4} textAnchor="end" className="tick">
                 {tick(d)}
               </text>
@@ -744,7 +746,7 @@ export function DeclineChart({
           ))}
           {xTicks.map((t) => (
             <g key={`x${t.v}`}>
-              <line x1={x(t.v)} x2={x(t.v)} y1={pad.t} y2={H - pad.b} className="gridline" />
+              {gp.grid && <line x1={x(t.v)} x2={x(t.v)} y1={pad.t} y2={H - pad.b} className="gridline" />}
               <text x={x(t.v)} y={H - pad.b + (compact ? 19 : 14)} textAnchor="middle" className="tick">
                 {t.label}
               </text>
@@ -857,8 +859,8 @@ export function DeclineChart({
             <g className="annot" clipPath={`url(#${clip})`}>
               {(
                 [
-                  [annot.reportMonth, "Report date", "rep"],
-                  [annot.eclMonth, "Economic limit", "ecl"],
+                  [gp.reportLine ? annot.reportMonth : null, "Report date", "rep"],
+                  [gp.eclLine ? annot.eclMonth : null, "Economic limit", "ecl"],
                 ] as const
               ).map(([m, label, k]) => {
                 const px = xOfMonth(m);
@@ -883,7 +885,7 @@ export function DeclineChart({
                   </g>
                 );
               })}
-              {(annot.tests ?? []).flatMap((t, i) =>
+              {(gp.tests ? (annot.tests ?? []) : []).flatMap((t, i) =>
                 (["oil", "gas", "water"] as const).map((s) => {
                   const px = xOfMonth(t.month);
                   const v = t[s] * streamScale(s);
@@ -896,7 +898,7 @@ export function DeclineChart({
                   );
                 }),
               )}
-              {(annot.notes ?? []).map((n, i) => {
+              {(gp.notes ? (annot.notes ?? []) : []).map((n, i) => {
                 const px = xOfMonth(n.month);
                 const v = n.rate * streamScale(n.stream);
                 if (px == null || !(v > 0)) return null;
@@ -955,7 +957,7 @@ export function DeclineChart({
           </div>
         )}
       </div>
-      {annot?.titles?.bottom.some((t) => t.trim()) && (
+      {gp.titles && annot?.titles?.bottom.some((t) => t.trim()) && (
         <div className="gtitles bottom">
           {annot.titles.bottom.filter((t) => t.trim()).map((t, i) => (
             <div key={i}>{t}</div>

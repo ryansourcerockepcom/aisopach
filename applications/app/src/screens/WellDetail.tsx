@@ -64,7 +64,6 @@ import {
   marketFor,
   runOne,
   type Investment,
-  INVESTMENT_CATEGORIES,
 } from "../workbench.ts";
 import { EconLimitFields } from "./EconLimitFields.tsx";
 import { ReportView } from "./Reports.tsx";
@@ -74,6 +73,7 @@ import { LocationPanel } from "./WellLocation.tsx";
 import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 import { fillTitle } from "../casedata.ts";
+import { intangibleFor, investCatsOf } from "../prefs.ts";
 import { unitStatus } from "../units.ts";
 import type { GraphAnnot } from "../charts.tsx";
 
@@ -958,7 +958,15 @@ function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         <TextField label="State or province (two letters)" value={c.state} onChange={(v) => set({ state: v.toUpperCase() })} />
         <TextField label="Country" value={c.country} onChange={(v) => set({ country: v })} />
         <TextField label="Basin" value={c.basin} onChange={(v) => set({ basin: v })} />
-        <TextField label="Formation or landing zone" value={c.formation} onChange={(v) => set({ formation: v })} />
+        <TextField label="Formation or landing zone" value={c.formation} onChange={(v) => set({ formation: v })} list="reservoir-list" />
+        <datalist id="reservoir-list">
+          {[...new Set([...(book.settings.reservoirs ?? []), ...book.cases.map((x) => x.formation ?? "")])]
+            .filter(Boolean)
+            .sort()
+            .map((r) => (
+              <option key={r} value={r} />
+            ))}
+        </datalist>
         <NumberField label="Lateral length, ft" value={c.lateralFt} onChange={(v) => set({ lateralFt: v })} />
         <p className="muted small">Source: {c.source}</p>
       </section>
@@ -1822,7 +1830,7 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
   const unmoney = (v: number) => v / (disp.perUsd > 0 ? disp.perUsd : 1);
   const tax = c.econ?.tax?.idcPct ?? DEFAULT_INCOME_TAX.idcPct;
   const split = (x: Investment) => {
-    const idc = x.intangiblePct ?? tax;
+    const idc = intangibleFor(x, book.settings) ?? tax;
     return { tan: x.usd * (1 - idc), intan: x.usd * idc };
   };
   const patch = (i: number, p: Partial<Investment>) => set({ capex: c.capex.map((y, j) => (j === i ? { ...y, ...p } : y)) });
@@ -1859,8 +1867,8 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
                     <td>
                       <select value={x.category ?? ""} aria-label="Category" onChange={(ev) => patch(i, { category: ev.target.value || null })}>
                         <option value="">—</option>
-                        {INVESTMENT_CATEGORIES.map((k) => (
-                          <option key={k}>{k}</option>
+                        {investCatsOf(book.settings).map((k) => (
+                          <option key={k.name}>{k.name}</option>
                         ))}
                       </select>
                     </td>

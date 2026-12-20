@@ -16,6 +16,7 @@ import type { Book, Settings } from "../workbench.ts";
 import { JOBS } from "../workflow.ts";
 import { SECTIONS, sectionState, sigOf } from "../settings.ts";
 import { idCodesOf } from "../casedata.ts";
+import { PersonalPrefs, ProjectLists } from "./PrefsPanels.tsx";
 
 /** Preferences that belong to the person in this browser, not to a project. */
 export interface Personal {
@@ -466,7 +467,9 @@ export function SettingsScreen({
               </select>
             </label>
           )}
+          <PersonalPrefs />
         </section>
+        <ProjectLists s={s} set={set} />
         <section className="panel">
           <h2>This project's wells</h2>
           <p className="muted small">
