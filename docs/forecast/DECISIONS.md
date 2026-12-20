@@ -81,6 +81,6 @@ bottom. Open questions sit at the end until he answers them.
 1. Licence: one-time, yearly or monthly; per user or per company. (Deferred by Ryan.)
 2. AI pricing: prepaid credits (default) or metered billing; the markup over cost.
 3. Who may sign up: anyone with a card, or an approval step first.
-4. Native ARIES (.mdb/.accdb) and PHDWin (.phz) readers: first release, or after launch with their CSV and
+4. Native ARIES (.mdb/.accdb) and .phz readers: first release, or after launch with their CSV and
    Excel exports accepted first (the intake crate already recognises and holds the native files).
 5. Confirm the working defaults above.

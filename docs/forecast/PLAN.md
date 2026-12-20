@@ -1,7 +1,7 @@
 # AIsopach Forecast: build plan
 
 A web resource-evaluation tool. A user signs in at aisopach.com, buys a licence, drops in
-whatever they have (Excel, CSV, PDF, Word, ARIES and PHDWin files) and gets decline-curve forecasts,
+whatever they have (Excel, CSV, PDF, Word, ARIES and other reserves files) and gets decline-curve forecasts,
 economics, and reserves and resources in every category, with a dashboard, reported under SEC or SPE-PRMS at
 the flip of a switch. Claude reads the messy inputs and explains results; the deterministic engine computes
 every number. Decisions and open questions: [DECISIONS.md](DECISIONS.md).
@@ -19,7 +19,7 @@ What the engine already does: Arps exponential, hyperbolic and harmonic and segm
 WOR trend fits; auto, manual and type-curve forecasts; PDP, PDNP, PUD, probable and possible with risking;
 price decks with differentials and escalation; realised pricing; LOE statistics; ownership with reversion;
 severance and income tax; PV at any rate; reports with custom metrics; tornado sensitivities; the SEC
-twelve-month deck; type curves; capital projects and budgets; Monte Carlo; rollforward; ARIES and PHDWin
+twelve-month deck; type curves; capital projects and budgets; Monte Carlo; rollforward; ARIES and case table
 export; CSV import with column auto-detection and vendor hints.
 
 ## Layout
@@ -41,7 +41,7 @@ docs/forecast/                   this plan and the decision log
    1C/2C/3C and prospective 1U/2U/3U, risked by chance of development and discovery); SEC and PRMS reporting
    modes (SEC: reserves only, probable and possible optional, the five-year PUD rule, price and cost basis
    checks); the dashboard aggregate; intake of XLSX, XLSM, XLSB, XLS, ODS, Word (text and tables), CSV, TSV,
-   ZIP bundles, with PDFs and images routed to Claude and ARIES/PHDWin databases recognised. CI for both.
+   ZIP bundles, with PDFs and images routed to Claude and ARIES and other native databases recognised. CI for both.
 2. **The app.** React + Vite in the AIsopach brand: drop zone, mapping review, cases, forecast fitting,
    economics, reports, the SEC/PRMS switch and the dashboard, running the TypeScript twin in the browser.
 3. **Platform.** Fifth Meridian's `common`, `authorizer` and shared Authentication module; tables, API,
@@ -74,7 +74,7 @@ docs/forecast/                   this plan and the decision log
 9. **Reports** (PR 8). A Reports section: reserves summary with 1P/2P/3P totals, one line per well, cash flow by
    year and month (book, category or well), standardized measure, assumptions and printable forecast pages; a
    report builder (rows by well or any field, any columns, own formulas, period, filters, saved with the book);
-   print to PDF, Excel with live totals (dependency-free writer), CSV; ARIES and PHDWin exports; book backup and
+   print to PDF, Excel with live totals (dependency-free writer), CSV; ARIES and case table exports; book backup and
    restore; company name and logo on reports.
 10. **Full per-well editing** (PR 8). Oil, gas and water each fitted, set by hand, multi-segment or a ratio to
    oil (GOR, WOR) with trends; forced decline shape and fit window; NGL yield trend; interest changes at payout
@@ -120,7 +120,7 @@ docs/forecast/                   this plan and the decision log
    Henry Hub (RNGC1-4) settlements from the EIA open-data API (free key, kept in the browser), maps contracts
    to delivery months and escalates past month 4 (`strip.ts`). A full 5-10 year strip needs CME data under
    licence (DataMine or a vendor) through a backend Lambda: waiting on Messer's choice of feed and names.
-20. **Later.** Native ARIES and PHDWin database readers, an MCP server so customers can point their own
+20. **Later.** Native ARIES and other database readers, an MCP server so customers can point their own
    Claude at their forecasts, team seats, public API.
 
 ## Risks

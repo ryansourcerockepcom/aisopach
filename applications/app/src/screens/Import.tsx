@@ -17,7 +17,7 @@ import {
 } from "../workbench.ts";
 
 const SERVER_NOTE =
-  "Read on the server once you are signed in with a licence: Excel, Word and ZIP files by the intake service, PDFs and scans by AI extraction you confirm, ARIES and PHDWin databases by the native reader.";
+  "Read on the server once you are signed in with a licence: Excel, Word and ZIP files by the intake service, PDFs and scans by AI extraction you confirm, ARIES and other native databases by the native reader.";
 
 /** What the signed-in app can do beyond the browser: the server's intake and the AI proposals (live/api.ts). */
 export interface Server {
@@ -174,8 +174,8 @@ export function Import({
         <input type="file" multiple onChange={(e) => e.target.files && void take(e.target.files)} />
         <span className="big">Drop files here or click to choose</span>
         <span className="muted">
-          CSV and TSV production; ARIES economic lines with properties and production (AC_ECONOMIC, AC_PROPERTY, AC_PRODUCT); PHDWin
-          case tables; Enverus, S&amp;P Global (IHS), Texas RRC and North Dakota downloads; Excel, Word, PDF, PHZ, MDB and ACCDB, ZIP bundles
+          CSV and TSV production; ARIES economic lines with properties and production (AC_ECONOMIC, AC_PROPERTY, AC_PRODUCT); case
+          tables; Enverus, S&amp;P Global (IHS), Texas RRC and North Dakota downloads; Excel, Word, PDF, PHZ, MDB and ACCDB, ZIP bundles
         </span>
       </label>
       <div className="row importopts">

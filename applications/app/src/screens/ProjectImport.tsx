@@ -1,4 +1,4 @@
-// Release 7: an ARIES project (economic lines, properties, production) or a PHDWin-style case table, read in whole.
+// Release 7: an ARIES project (economic lines, properties, production) or a case table, read in whole.
 import { useMemo, useState } from "react";
 import { applyImport, type ImportedWell, planImport, readAries, readCaseTable, type Source } from "../ariesimport.ts";
 import type { Book } from "../workbench.ts";
@@ -7,7 +7,7 @@ const KIND_LABEL: Record<Source["kind"], string> = {
   aries_economic: "ARIES economic lines",
   aries_property: "ARIES properties",
   aries_product: "ARIES production",
-  case_table: "Case table (PHDWin or similar)",
+  case_table: "Case table (one row a well)",
 };
 
 export function ProjectImport({ book, setBook, sources, clear }: { book: Book; setBook: (b: Book) => void; sources: Source[]; clear: () => void }) {

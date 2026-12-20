@@ -147,7 +147,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
   {
     group: "Deliver",
     items: [
-      ["reports", "Reports", "Print, export to Excel, ARIES or PHDWin, or build your own"],
+      ["reports", "Reports", "Print, export to Excel, ARIES or a case table, or build your own"],
       ["export", "Export", "Pick the wells, years, totals, columns and layout, then get PDF, Excel, CSV or a ZIP"],
       ["deal", "Value a deal", "What to pay for wells, minerals or royalties"],
       ["bank", "Banks and bookings", "Borrowing base, bookings, what changed since last year, the lookback"],

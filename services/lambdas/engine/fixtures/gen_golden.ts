@@ -271,11 +271,11 @@ const pinp = (over: object = {}) => ({ id: "c", name: "Case", category: "PDP", p
 const exp = (input: any) => ({ propnum: "42329412340000", name: input.name, lease: "Lease A", api: "42329412340000", state: "TX", county: "Midland", basin: "Permian", category: input.category, interest: input.interestType, input, econ: E.runCase(input) });
 const segd = pinp({ name: '=Evil, "Name"', forecast: { ...(pinp() as any).forecast, oil: { segments: [{ kind: "flat", qi: 300, months: 6 }, { kind: "ramp", qi: 300, qEnd: 200, months: 3 }, { kind: "linear", slope: -1, months: 6 }, { kind: "arps", di: 0.5, b: 0.5, dmin: 0.06 }] } }, ownership: { steps: [{ trigger: "start", wi: 1, nri: 0.8 }, { trigger: "month", month: "2027-01", wi: 0.5, nri: 0.4 }, { trigger: "payout", wi: 0.25, nri: 0.2 }, { trigger: "lease_end", month: "2029-01", wi: 0, nri: 0 }] } });
 const ex = [exp(pinp()), exp(segd)];
-const phd = P.phdwinExport(ex);
+const phd = P.caseTableExport(ex);
 out.parse.exportInputs = [pinp(), segd].map(stripDeck);
 out.parse.exportDeckStart = "2025-06";
 out.parse.aries = P.ariesExport(ex, "2025-06-01", "NAV deck");
-out.parse.phdwin = phd;
+out.parse.case_table = phd;
 out.parse.reportCsv = P.reportCsv(ex);
 out.parse.thirdParty = P.readThirdPartyForecast(P.parseCsv(phd.table).slice(1));
 writeFileSync(new URL("golden.json", import.meta.url), JSON.stringify(out));

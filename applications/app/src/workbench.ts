@@ -867,7 +867,7 @@ const keyOf = (r: { api: string; well: string; lease: string }) =>
 let seq = 0;
 export const newId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}`;
 
-/** Text files (CSV, TSV, ARIES and PHDWin flat exports) are read here; everything else goes to the server. */
+/** Text files (CSV, TSV, ARIES exports and case tables) are read here; everything else goes to the server. */
 /** A column mapping the evaluator confirmed (from the AI's proposal), applied instead of the detected one. */
 export interface ConfirmedMapping {
   mapping: Mapping;

@@ -1,6 +1,6 @@
 // Reports: the ready-made ones an evaluator prints every year (reserves summary, one line per well, cash flow
 // by year and by month, the standardized measure, forecast pages), a report builder for everything else, and
-// exports (Excel with live totals, CSV, ARIES and PHDWin, a full backup of the book). Every figure is read from
+// exports (Excel with live totals, CSV, ARIES and case table, a full backup of the book). Every figure is read from
 // the engine's runs; nothing here computes economics, it only selects, sums and lays out.
 import { evaluateMetric, runReport } from "./engine/analysis.ts";
 import {
@@ -17,7 +17,7 @@ import {
   type ResourceCategory,
   resourceClass,
 } from "./engine/engine.ts";
-import { type ExportCase, ariesExport, phdwinExport, reportCsv } from "./engine/parse.ts";
+import { type ExportCase, ariesExport, caseTableExport, reportCsv } from "./engine/parse.ts";
 import {
   boeUnit,
   currencySymbol,
@@ -785,7 +785,7 @@ export function exportCases(book: Book, runs: Map<string, CaseRun>): ExportCase[
 export function ariesFiles(book: Book, runs: Map<string, CaseRun>) {
   return ariesExport(exportCases(book, runs), `${book.settings.asOf}-01`, book.settings.secPrices ? "SEC" : "AISOPACH");
 }
-export const phdwinFiles = (book: Book, runs: Map<string, CaseRun>) => phdwinExport(exportCases(book, runs));
+export const caseTableFiles = (book: Book, runs: Map<string, CaseRun>) => caseTableExport(exportCases(book, runs));
 export const engineCsv = (book: Book, runs: Map<string, CaseRun>) => reportCsv(exportCases(book, runs));
 
 /** A full copy of the book, to keep or to move to another browser. */

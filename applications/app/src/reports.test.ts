@@ -8,7 +8,7 @@ import {
   cellText,
   DEFAULT_SPEC,
   oneLinePerWell,
-  phdwinFiles,
+  caseTableFiles,
   readBackup,
   reservesSummary,
   standardizedMeasure,
@@ -126,11 +126,11 @@ test("the xlsx package is a valid zip with a SUM total row", () => {
   assert.equal(sheetName("Cash flow: HENSLEY [1H]", used), "Cash flow  HENSLEY  1H 2");
 });
 
-test("ARIES and PHDWin exports carry every reported well", () => {
+test("ARIES and case table exports carry every reported well", () => {
   const a = ariesFiles(book, runs);
   assert.match(a.property, /HENSLEY 1H/);
   assert.match(a.economic, /OIL/);
-  assert.match(phdwinFiles(book, runs).table, /HENSLEY 1H/);
+  assert.match(caseTableFiles(book, runs).table, /HENSLEY 1H/);
 });
 
 test("a backup reads back to the same book, and anything else is refused", () => {

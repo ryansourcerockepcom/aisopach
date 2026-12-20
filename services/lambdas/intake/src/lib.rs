@@ -8,7 +8,7 @@
 //! | `Document`   | PDF, Word text, images, plain text                           | Handed to the assist service (Claude)|
 //! |              |                                                              | to extract, with citations, for the  |
 //! |              |                                                              | user to confirm before anything runs |
-//! | `NativeDb`   | ARIES Access databases (.mdb/.accdb), PHDWin (.phz/.phd)     | Recognised and held; read by the     |
+//! | `NativeDb`   | ARIES Access databases (.mdb/.accdb), .phz/.phd projects     | Recognised and held; read by the     |
 //! |              |                                                              | native reader (a later phase)        |
 //! | `Archive`    | Any other ZIP                                                | Opened and each entry read in turn   |
 //! | `Refused`    | Anything else, or over a limit                               | Refused whole, with the reason       |
@@ -39,8 +39,8 @@ pub enum FileKind {
     Image,
     /// ARIES keeps its projects in Microsoft Access databases.
     AccessDb,
-    /// A PHDWin project: a ZIP holding the .phd (Access) database.
-    PhdwinPhz,
+    /// A .phz project: a ZIP holding the .phd (Access) database.
+    PhzProject,
     Zip,
     Unknown,
 }
@@ -133,7 +133,7 @@ fn zip_names(bytes: &[u8]) -> Option<Vec<String>> {
 }
 
 /// What a file is, from its bytes. The name only breaks a tie the bytes cannot (a Jet database is the same
-/// format whether ARIES or PHDWin wrote it).
+/// format whichever program wrote it).
 pub fn sniff(name: &str, bytes: &[u8]) -> FileKind {
     let e = ext(name);
     if bytes.starts_with(b"%PDF-") {
@@ -152,7 +152,7 @@ pub fn sniff(name: &str, bytes: &[u8]) -> FileKind {
         && (&bytes[4..19] == b"Standard Jet DB" || &bytes[4..19] == b"Standard ACE DB")
     {
         return if e == "phd" {
-            FileKind::PhdwinPhz
+            FileKind::PhzProject
         } else {
             FileKind::AccessDb
         };
@@ -180,7 +180,7 @@ pub fn sniff(name: &str, bytes: &[u8]) -> FileKind {
                 .iter()
                 .any(|n| n.to_ascii_lowercase().ends_with(".phd"))
         {
-            return FileKind::PhdwinPhz;
+            return FileKind::PhzProject;
         }
         return FileKind::Zip;
     }
@@ -412,10 +412,10 @@ fn read_depth(name: &str, bytes: &[u8], limits: Limits, depth: usize) -> IntakeF
             ..with(Route::Document)
         },
         FileKind::Pdf | FileKind::Image => with(Route::Document),
-        FileKind::AccessDb | FileKind::PhdwinPhz => IntakeFile {
+        FileKind::AccessDb | FileKind::PhzProject => IntakeFile {
             note: Some(
-                "Native ARIES and PHDWin databases are recognised and kept. Until the native reader ships, \
-                 export the project's tables from ARIES or PHDWin as CSV or Excel and drop those too."
+                "Native ARIES and .phz databases are recognised and kept. Until the native reader ships, \
+                 export the project's tables from the program that wrote them as CSV or Excel and drop those too."
                     .into(),
             ),
             ..with(Route::NativeDb)

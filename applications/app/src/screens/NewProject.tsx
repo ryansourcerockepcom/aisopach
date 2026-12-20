@@ -226,7 +226,7 @@ export function NewProjectScreen({
             )}
             <p className="muted">
               {then === "files"
-                ? "Next you drop in production, ARIES or PHDWin exports, Excel or PDF reports."
+                ? "Next you drop in production, ARIES exports, case tables, Excel or PDF reports."
                 : then === "hand"
                   ? "Each well starts as a PUD location you can open and edit."
                   : "The project opens on its fields and wells."}
