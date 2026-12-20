@@ -27,7 +27,8 @@ export type KeyAction =
   | "app.import"
   | "app.scenarios"
   | "app.reports"
-  | "app.versions";
+  | "app.versions"
+  | "graph.print";
 
 export const KEY_ACTIONS: { id: KeyAction; label: string; group: "Case list" | "Graph" | "Project"; def: string }[] = [
   { id: "list.next", label: "Next case", group: "Case list", def: "PageDown" },
@@ -52,6 +53,7 @@ export const KEY_ACTIONS: { id: KeyAction; label: string; group: "Case list" | "
   { id: "app.scenarios", label: "Scenarios", group: "Project", def: "Alt+S" },
   { id: "app.reports", label: "Reports", group: "Project", def: "Alt+R" },
   { id: "app.versions", label: "Versions (qualifiers)", group: "Project", def: "Alt+Q" },
+  { id: "graph.print", label: "Print the graph", group: "Graph", def: "Alt+P" },
 ];
 /** Keys that work as in PHDWin but are fixed (shown in the shortcut list for reference). */
 export const FIXED_KEYS: [string, string][] = [
