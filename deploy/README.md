@@ -13,7 +13,7 @@ Every name is in [`names.env`](names.env). Ryan confirmed them on 2026-12-18 (op
 | `02-storage.sh` | Upload bucket (private, encrypted, expiring, CORS for the app only) and the app's bucket |
 | `03-ssm.sh` | `/ais/config` (no plan on sale, AI off, until pricing is settled); checks the Stripe and Anthropic keys Ryan puts |
 | `04-iam.sh` | The API's role: its table, its upload prefix, its parameters, its logs |
-| `05-lambda.sh` | `ais-api` and `ais-assist` (Claude jobs, 5 min, at most 10 at once) from CodeBuild's zips (arm64) |
+| `05-lambda.sh` | `ais-api`, `ais-assist` (Claude jobs, 5 min, at most 10 at once) and `ais-eval` (PayZone runs: the assist code, 15 min, at most 5 at once) from CodeBuild's zips (arm64) |
 | `06-api.sh` | HTTP API, CORS for the app, the Stripe webhook route, then the JWT routes once the sign-in pool exists |
 | `07-auth-stack.sh` | The sign-in module's tables, pool and client, policy store, origin secret, alarm topic, runtime configuration |
 | `08-auth-lambdas.sh` | His three functions (repacked with their configuration), the pool's triggers, his API behind the origin check |
@@ -27,6 +27,11 @@ Run order for sign-in: 07, 08, 07 again (so the configuration names his API), 08
 
 `14-admin.sh` finds the sign-in account for `ADMIN_EMAIL` (names.env) and writes its Cognito sub into `/ais/config` as
 `admins`: that account alone sees the Admin panel (prices, promo codes, subscribers). Sign up with that email first.
+
+`15-payzone.sh` switches PayZone on: writes `payzone` into `/ais/config` ($49 a run, $2/$4 a well, AI cost x3, admins
+not charged) and, if `assist` is absent, Claude Opus 5.5 with its prices at x3 (which also turns on the import
+assistant). PayZone deploy order: 04, 00, 05, 06, 15, then 12. The MCP server people run in their own Claude is a
+download the app serves (`/downloads/payzone-mcp.mjs`, built by `npm run build`); nothing for it in AWS.
 
 ### Stripe, once
 
