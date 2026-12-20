@@ -20,6 +20,7 @@ import { WellMapScreen } from "./screens/WellMap.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
+import { ScenarioSetsScreen } from "./screens/ScenarioSets.tsx";
 import { MassEditScreen } from "./screens/MassEdit.tsx";
 import { TeamScreen } from "./screens/Team.tsx";
 import { CapitalScreen } from "./screens/Capital.tsx";
@@ -42,6 +43,7 @@ import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
+import { activeScenario, scenarioBook, scenarioSummary } from "./scenarios.ts";
 import { type Book, type CaseRun, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
 import { projectLook } from "./projecticons.ts";
@@ -84,6 +86,7 @@ type Tab =
   | "reports"
   | "export"
   | "versions"
+  | "scensets"
   | "review"
   | "capital"
   | "table"
@@ -123,6 +126,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["typecurves", "Type curves", "Build a type curve from your wells and apply it to new locations"],
       ["review", "Review forecasts", "Walk through the wells one at a time: mark each forecast right, refit it, or flag it"],
       ["versions", "Versions", "Keep more than one set of inputs on a well (qualifiers) and choose which the project runs"],
+      ["scensets", "Scenarios", "Named sets of dates, discounting, prices, versions and cases, as in PHDWin; run several side by side"],
     ],
   },
   {
@@ -460,7 +464,8 @@ function Workbench({
   useEffect(() => {
     writeBook(localStorage, projectId, book);
   }, [book, projectId]);
-  const ev = useMemo(() => evaluate(book), [book]);
+  // The scenario in use sets the dates, discounting, deck and versions the whole project runs on (scenarios.ts).
+  const ev = useMemo(() => evaluate(scenarioBook(book, activeScenario(book), false)), [book]);
   const issues = useMemo(() => checkBook(book, ev.runs), [book, ev]);
   const toFix = issues.filter((i) => i.severity !== "info").length;
   // Each field's proved PV10, for Home.
@@ -829,6 +834,7 @@ function Workbench({
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "versions" && <VersionsScreen book={book} setBook={setBook} />}
+        {tab === "scensets" && <ScenarioSetsScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "map" && <WellMapScreen book={book} title={projectName} onOpen={openCase} onTable={() => go("table")} />}
         {tab === "table" && <MassEditScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "capital" && <CapitalScreen book={book} setBook={setBook} onOpen={openCase} />}
@@ -899,6 +905,9 @@ function Workbench({
       </main>
       <footer className="foot">
         {tab === "cases" && open && caseFoot(book, open, ev.runs)}
+        <button type="button" className="cell link" title={scenarioSummary(book, activeScenario(book))} onClick={() => go("scensets")}>
+          Scenario: {activeScenario(book).name}
+        </button>
         <span className="cell">{book.cases.length} wells</span>
         <span className="cell">Effective {book.settings.asOf}</span>
         <span className="cell">{book.settings.ni51 ? "NI 51-101" : book.settings.mode === "sec" ? "SEC" : "SPE-PRMS"}</span>

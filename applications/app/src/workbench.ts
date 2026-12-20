@@ -2,6 +2,7 @@
 // classify under SEC or SPE-PRMS and build the dashboard. Every number comes from src/engine (the twin of the
 // Rust engine); this file only wires it together. Until sign-in and the API land (phase 3) the book lives in
 // the browser.
+import type { Scenario } from "./scenarios.ts";
 import type { ExportSpec, ReportFlags, ReportGroup, SavedRun } from "./exportsuite.ts";
 import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
 import { addsOf, type WellProject } from "./wellprojects.ts";
@@ -437,6 +438,9 @@ export interface Book {
   job?: string;
   /** The case list's saved sorts, filters and views, the ones in use, and bookmarks (caselist.ts). */
   caseList?: CaseListState;
+  /** PHDWin-style scenarios (scenarios.ts) and the one the project runs on (missing: Default). */
+  scenarios?: Scenario[];
+  scenarioId?: string | null;
 }
 
 export const DEFAULT_MARKET: Market = {

@@ -33,10 +33,11 @@ import {
 } from "../reports.ts";
 import { type Book, type CaseRun, declineSeries, newId, withDefaults } from "../workbench.ts";
 import { xlsx } from "../xlsx.ts";
+import { scenarioBook, scenariosOf } from "../scenarios.ts";
 import { buildMore, MORE_REPORTS, type MoreId, type MoreOpts, type ReportBatch } from "../morereports.ts";
 import { deckPoints } from "../decks.ts";
 import { addMonths } from "../engine/engine.ts";
-import { runOne } from "../workbench.ts";
+import { evaluate, runOne } from "../workbench.ts";
 
 type Props = {
   book: Book;
@@ -706,15 +707,19 @@ const READY_IDS: Record<string, string> = {
 };
 const itemLabel = (id: string) => READY_IDS[id] ?? MORE_REPORTS.find((m) => `more:${m.id}` === id)?.label ?? id;
 
-/** Runs per scenario for the Scenario report: the book as it runs, then each price deck. */
+/** Runs per scenario for the Scenario report: every named scenario (scenarios.ts), then each price deck. */
 function deckRuns(book: Book, runs: Map<string, CaseRun>) {
   const start = addMonths(book.settings.asOf, 1);
-  const sets = [{ name: "As run", runs }];
+  const named = scenariosOf(book);
+  const sets =
+    named.length > 1
+      ? named.map((sc) => ({ name: sc.name, runs: evaluate(scenarioBook(book, sc, true)).runs }))
+      : [{ name: "As run", runs }];
   for (const deck of book.settings.priceDecks ?? []) {
     const pts = deckPoints(deck, start);
     const m = new Map<string, CaseRun>();
     for (const c of book.cases) m.set(c.id, runOne(c, book.settings, { deck: pts }));
-    sets.push({ name: deck.name, runs: m });
+    sets.push({ name: `Deck: ${deck.name}`, runs: m });
   }
   return sets;
 }

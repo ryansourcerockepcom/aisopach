@@ -8,6 +8,7 @@ import { addMonths, RESOURCE_CATEGORIES, RESOURCE_CATEGORY_LABEL, type ResourceC
 import { lookback } from "./banks.ts";
 import { idCodesOf, reportNotes } from "./casedata.ts";
 import { attrOf, type GroupField } from "./operators.ts";
+import { inScenario, scenariosOf } from "./scenarios.ts";
 import { SECTIONS, SECTION_LABEL, useLabel, versionFor } from "./qualifiers.ts";
 import type { ReportTable, Row } from "./reports.ts";
 import { UNIT_LABEL } from "./units.ts";
@@ -549,6 +550,14 @@ export function membership(book: Book): ReportTable {
       .join("; ");
     return r;
   });
+  const scs = scenariosOf(book);
+  if (scs.length > 1) {
+    for (const sc of scs) cols.push({ key: `sc_${sc.id}`, label: sc.name, kind: "text" });
+    for (const r of rows) {
+      const c = book.cases.find((x) => x.id === r._id);
+      for (const sc of scs) r[`sc_${sc.id}`] = c && inScenario(book, sc, c) ? "Yes" : "";
+    }
+  }
   return { title: "Scenario membership", subtitle: `Versions in use: ${useLabel(q)}`, cols, rows };
 }
 
