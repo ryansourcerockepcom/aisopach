@@ -217,8 +217,18 @@ export function plotted(history: RatePoint[], forecast: RatePoint[], x: XAxis): 
 /** Ticks for an axis: decades on a log axis, about five round steps on a linear one. */
 export function axisTicks(lo: number, hi: number, log: boolean): number[] {
   if (log) {
+    // Round values only: whole decades, and 2 and 5 between them when a zoomed axis spans less than two decades
+    // (a zoomed axis starts and ends anywhere, so stepping from its bottom would label it 2, 22, 220).
+    if (!(lo > 0) || !(hi > lo)) return [];
+    const round = (v: number) => Number(v.toPrecision(12));
+    const inside = (v: number) => v >= lo * 0.9999 && v <= hi * 1.0001;
+    const k0 = Math.floor(Math.log10(lo));
+    const k1 = Math.ceil(Math.log10(hi));
+    const decades: number[] = [];
+    for (let k = k0; k <= k1; k++) if (inside(10 ** k)) decades.push(round(10 ** k));
+    if (decades.length >= 3) return decades;
     const out: number[] = [];
-    for (let d = lo; d <= hi * 1.0001; d *= 10) out.push(d);
+    for (let k = k0; k <= k1; k++) for (const m of [1, 2, 5]) if (inside(m * 10 ** k)) out.push(round(m * 10 ** k));
     return out;
   }
   const span = hi - lo || 1;

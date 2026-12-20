@@ -52,4 +52,4 @@ change "at most 5 PayZone evaluations at once" aws lambda put-function-concurren
   --function-name "$FUNCTION_EVAL" --reserved-concurrent-executions 5
 change "no retries of a failed evaluation (a retry would charge twice; the job records why)" aws lambda \
   put-function-event-invoke-config --region "$REGION" --function-name "$FUNCTION_EVAL" --maximum-retry-attempts 0
-ensure_function "$FUNCTION_API" "$ROLE_API" 1024 29 "$common,AIS_ASSIST_FUNCTION=$FUNCTION_ASSIST,AIS_EVAL_FUNCTION=$FUNCTION_EVAL"
+ensure_function "$FUNCTION_API" "$ROLE_API" 1024 29 "$common,AIS_ASSIST_FUNCTION=$FUNCTION_ASSIST,AIS_EVAL_FUNCTION=$FUNCTION_EVAL,AIS_AUTH_USERS_TABLE=$TABLE_AUTH"

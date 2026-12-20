@@ -11,6 +11,8 @@ policy=$(cat <<JSON
   "Resource":"arn:aws:logs:$REGION:$ACCOUNT_ID:log-group:/aws/lambda/$FUNCTION_API:*"},
  {"Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:PutItem","dynamodb:Query","dynamodb:DeleteItem"],
   "Resource":"arn:aws:dynamodb:$REGION:$ACCOUNT_ID:table/$TABLE_ACCOUNTS"},
+ {"Effect":"Allow","Action":["dynamodb:GetItem"],
+  "Resource":"arn:aws:dynamodb:$REGION:$ACCOUNT_ID:table/$TABLE_AUTH"},
  {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject"],
   "Resource":["arn:aws:s3:::$BUCKET_UPLOADS/tenants/*","arn:aws:s3:::$BUCKET_UPLOADS/projects/*"]},
  {"Effect":"Allow","Action":["s3:DeleteObject"],
@@ -45,7 +47,7 @@ if exists aws iam get-role --role-name "$ROLE_API"; then ok "exists"; else
   change "create $ROLE_API" aws iam create-role --role-name "$ROLE_API" \
     --assume-role-policy-document "$trust" --tags "Key=$TAG_KEY,Value=$TAG_VALUE"
 fi
-change "set its inline policy (logs, $TABLE_ACCOUNTS, $BUCKET_UPLOADS/tenants/* and projects/*, deleting old saves of people's own projects, $SSM_PREFIX config, start $FUNCTION_ASSIST and $FUNCTION_EVAL)" \
+change "set its inline policy (logs, $TABLE_ACCOUNTS, reading a sign-in email from $TABLE_AUTH, $BUCKET_UPLOADS/tenants/* and projects/*, deleting old saves of people's own projects, $SSM_PREFIX config, start $FUNCTION_ASSIST and $FUNCTION_EVAL)" \
   aws iam put-role-policy --role-name "$ROLE_API" --policy-name "$ROLE_API-Access" --policy-document "$policy"
 
 step "role $ROLE_ASSIST"

@@ -27,8 +27,12 @@ struct Mem {
     requests: Mutex<Vec<crate::feedback::Request>>,
     site_plans: Mutex<Option<Vec<Plan>>>,
     docs: Mutex<std::collections::BTreeMap<(String, String), (String, u64)>>,
+    emails: Mutex<HashMap<String, String>>,
 }
 impl Store for Mem {
+    async fn email_of(&self, user: &str) -> Result<Option<String>, String> {
+        Ok(self.emails.lock().unwrap().get(user).cloned())
+    }
     async fn doc(&self, pk: &str, sk: &str) -> Result<Option<(String, u64)>, String> {
         Ok(self
             .docs
@@ -1941,4 +1945,57 @@ async fn the_owner_runs_payzone_without_credit_or_charge() {
         "the raw cost is recorded"
     );
     assert_eq!(s.ledger("t9").await.unwrap().balance(), 0);
+}
+
+#[tokio::test]
+async fn teammates_are_named_by_their_sign_in_email_when_the_token_has_none() {
+    let (c, s, o, p) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    s.emails
+        .lock()
+        .unwrap()
+        .insert("ann".into(), "ann@example.com".into());
+    let go = |r: Req| {
+        let (c, s, o, p) = (&c, &s, &o, &p);
+        async move { route(c, s, o, p, s, &r).await }
+    };
+    // The app sends the access token, which carries no email claim.
+    let no_email = |method: &str, path: &str, body: &str, user: &str| {
+        let mut r = team_req(method, path, body, user);
+        if let Some(c) = r.caller.as_mut() {
+            c.email = None;
+        }
+        r
+    };
+    let r = go(no_email(
+        "POST",
+        "/v1/teams",
+        r#"{"name":"Permian team"}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 201);
+    let team = r.body["team"]["id"].as_str().unwrap().to_string();
+    let r = go(no_email("GET", "/v1/teams", "", "ann")).await;
+    let m = &r.body["teams"][0]["members"][0];
+    assert_eq!(m["email"], "ann@example.com", "written from the profile");
+    // A member saved before the lookup existed has no email: it is filled in when the team is read.
+    let pk = format!("TEAM#{team}");
+    let (json, ver) = s.doc(&pk, "MEMBER#ann").await.unwrap().unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    v["email"] = serde_json::Value::Null;
+    s.put_doc(&pk, "MEMBER#ann", &v.to_string(), ver, crate::Expect::Any)
+        .await
+        .unwrap();
+    let r = go(no_email("GET", "/v1/teams", "", "ann")).await;
+    assert_eq!(r.body["teams"][0]["members"][0]["email"], "ann@example.com");
+    // Someone with no profile stays unnamed rather than failing the request.
+    s.emails.lock().unwrap().clear();
+    let r = go(no_email("GET", "/v1/teams", "", "ann")).await;
+    assert_eq!(r.status, 200);
+    assert!(r.body["teams"][0]["members"][0]["email"].is_null());
 }

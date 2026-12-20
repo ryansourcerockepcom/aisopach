@@ -30,13 +30,18 @@ export function ScenarioSetsScreen({ book, setBook, onOpen }: { book: Book; setB
   const put = (s: Scenario) => setBook((b) => putScenario(b, s));
   const isDefault = sc.id === DEFAULT_SCENARIO_ID;
   const [caseQ, setCaseQ] = useState("");
+  // A scenario just added opens with its name selected, ready to type over.
+  const [fresh, setFresh] = useState<string | null>(null);
 
   const add = (from: Scenario | null) => {
-    const name = prompt(from ? `Name of the copy of ${from.name}` : "Name of the new scenario", from ? `${from.name} copy` : "Year-end");
-    if (!name?.trim()) return;
+    // Named in the Name box that opens with it (no browser pop-up).
+    const taken = new Set(all.map((x) => x.name));
+    let name = from ? `${from.name} copy` : "New scenario";
+    for (let k = 2; taken.has(name); k++) name = from ? `${from.name} copy ${k}` : `New scenario ${k}`;
     const s = newScenario(book, name, from);
     setBook((b) => putScenario(b, s));
     setEditId(s.id);
+    setFresh(s.id);
   };
 
   // ---------- multi-scenario run ----------
@@ -142,7 +147,13 @@ export function ScenarioSetsScreen({ book, setBook, onOpen }: { book: Book; setB
           <>
             <label className="field inline">
               <span>Name</span>
-              <input value={sc.name} onChange={(e) => put({ ...sc, name: e.target.value })} />
+              <input
+                key={sc.id}
+                value={sc.name}
+                autoFocus={fresh === sc.id}
+                onFocus={(e) => fresh === sc.id && e.currentTarget.select()}
+                onChange={(e) => put({ ...sc, name: e.target.value })}
+              />
             </label>
             <h3>Settings</h3>
             <div className="row">

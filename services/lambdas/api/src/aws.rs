@@ -81,6 +81,8 @@ pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String
 pub struct Dynamo {
     pub client: aws_sdk_dynamodb::Client,
     pub table: String,
+    /// The sign-in module's users table (`AIS_AUTH_USERS_TABLE`): read only, one `GetItem` of a `PROFILE` for its email.
+    pub users_table: Option<String>,
 }
 
 impl Dynamo {
@@ -88,6 +90,9 @@ impl Dynamo {
         Ok(Dynamo {
             client: aws_sdk_dynamodb::Client::new(sdk),
             table: env("AIS_TABLE")?,
+            users_table: std::env::var("AIS_AUTH_USERS_TABLE")
+                .ok()
+                .filter(|t| !t.is_empty()),
         })
     }
 }
@@ -97,6 +102,28 @@ fn s(v: &str) -> AttributeValue {
 }
 
 impl Store for Dynamo {
+    async fn email_of(&self, user: &str) -> Result<Option<String>, String> {
+        let Some(table) = &self.users_table else {
+            return Ok(None);
+        };
+        let out = self
+            .client
+            .get_item()
+            .table_name(table)
+            .key("pk", s(&format!("USER#{user}")))
+            .key("sk", s("PROFILE"))
+            .projection_expression("email")
+            .send()
+            .await
+            .map_err(|e| format!("get profile: {e}"))?;
+        Ok(out
+            .item
+            .as_ref()
+            .and_then(|i| i.get("email"))
+            .and_then(|e| e.as_s().ok())
+            .map(|e| e.trim().to_string())
+            .filter(|e| !e.is_empty()))
+    }
     async fn licence(&self, tenant: &str) -> Result<Option<Licence>, String> {
         let out = self
             .client

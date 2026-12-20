@@ -192,6 +192,29 @@ pub async fn route<S: Store + Sync, O: Objects + Sync>(
     }
 }
 
+/// The caller's email: the token's when it has one, otherwise their sign-in profile's. A lookup that fails names
+/// nobody; it never fails the request.
+async fn email_for<S: Store>(store: &S, caller: &Caller) -> Option<String> {
+    match &caller.email {
+        Some(e) => Some(e.clone()),
+        None => store.email_of(&caller.user_id).await.ok().flatten(),
+    }
+}
+
+/// A person's email from their sign-in profile, looked up once per request.
+async fn known_email<S: Store>(
+    store: &S,
+    seen: &mut std::collections::HashMap<String, Option<String>>,
+    user: &str,
+) -> Option<String> {
+    if let Some(e) = seen.get(user) {
+        return e.clone();
+    }
+    let e = store.email_of(user).await.ok().flatten();
+    seen.insert(user.to_string(), e.clone());
+    e
+}
+
 async fn run<S: Store + Sync, O: Objects + Sync>(
     store: &S,
     objects: &O,
@@ -212,13 +235,21 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
         ("GET", []) => {
             let mine: Vec<Team> = list(store, &user_pk(me), "TEAM#").await?;
             let mut out = Vec::new();
+            let mut emails = std::collections::HashMap::new();
             for t in mine {
                 let pk = team_pk(&t.id);
                 let Some(role) = role_of(store, &t.id, me).await? else {
                     continue;
                 };
-                let members: Vec<Member> = list(store, &pk, "MEMBER#").await?;
-                let projects: Vec<Shared> = list(store, &pk, "PROJ#").await?;
+                let mut members: Vec<Member> = list(store, &pk, "MEMBER#").await?;
+                let mut projects: Vec<Shared> = list(store, &pk, "PROJ#").await?;
+                // Records written before emails were looked up have none: fill them from the sign-in profile.
+                for m in members.iter_mut().filter(|m| m.email.is_none()) {
+                    m.email = known_email(store, &mut emails, &m.user_id).await;
+                }
+                for p in projects.iter_mut().filter(|p| p.saved_by_email.is_none()) {
+                    p.saved_by_email = known_email(store, &mut emails, &p.saved_by).await;
+                }
                 out.push(
                     json!({ "team": t, "role": role, "members": members, "projects": projects }),
                 );
@@ -250,7 +281,7 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
             put(store, &pk, "META", &t, 1, Expect::Absent).await?;
             let mem = Member {
                 user_id: me.to_string(),
-                email: caller.email.clone(),
+                email: email_for(store, caller).await,
                 role: Role::Owner,
                 joined_at: req.now_s,
             };
@@ -302,7 +333,7 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
             }
             let mem = Member {
                 user_id: me.to_string(),
-                email: caller.email.clone(),
+                email: email_for(store, caller).await,
                 role: inv.role.min(Role::Editor),
                 joined_at: req.now_s,
             };
@@ -481,7 +512,7 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
                         wells: c.wells,
                         saved_at: req.now_s,
                         saved_by: me.to_string(),
-                        saved_by_email: caller.email.clone(),
+                        saved_by_email: email_for(store, caller).await,
                     };
                     let expect = if c.base_version == 0 {
                         Expect::Absent
