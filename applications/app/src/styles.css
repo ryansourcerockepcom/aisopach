@@ -3930,3 +3930,126 @@ ul.checks { list-style: none; padding-left: 0; }
 :root:root:root[data-look="classic"] .subtabs > .grow ~ button {
   margin: 0 0 3px 4px;
 }
+
+/* ---- Project tree icons (treeicons.tsx): one shape and one colour per kind of row. Light looks first; the dark
+   look gets brighter versions of the same colours. ---- */
+:root {
+  --ti-project: #8aa1b8;
+  --ti-field: #e0b04a;
+  --ti-lease: #b7a27a;
+  --ti-well: #4fd08a;
+  --ti-shut: #e3893c;
+  --ti-drill: #6fb6ff;
+  --ti-formation: #e8c25a;
+  --ti-behind: #c49bff;
+  --ti-workover: #9fb0c2;
+  --ti-recomp: #ff8fd0;
+  --ti-refrac: #ffd24a;
+  --ti-newdrill: #6fb6ff;
+  --ti-conversion: #4fd6c8;
+  --ti-lift: #8fd46a;
+  --ti-facility: #c0a3ff;
+  --ti-job: #aab;
+}
+:root[data-look="classic"],
+:root[data-skin="workstation"] {
+  --ti-project: #4a6178;
+  --ti-field: #8a5a00;
+  --ti-lease: #6b5530;
+  --ti-well: #137a3c;
+  --ti-shut: #b45309;
+  --ti-drill: #1d5fa8;
+  --ti-formation: #8a6d00;
+  --ti-behind: #6d3fc0;
+  --ti-workover: #4b5563;
+  --ti-recomp: #b0237a;
+  --ti-refrac: #a15c00;
+  --ti-newdrill: #1d4ed8;
+  --ti-conversion: #0f766e;
+  --ti-lift: #3f7d12;
+  --ti-facility: #5b3aa8;
+  --ti-job: #555;
+}
+.ticon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+}
+.ticon svg {
+  display: block;
+}
+.ticon:has(.tnum) {
+  margin-right: 9px;
+}
+.ticon .tnum {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  min-width: 9px;
+  height: 9px;
+  padding: 0 1px;
+  border-radius: 5px;
+  background: var(--ti-behind);
+  color: #fff;
+  font: 700 7px/9px system-ui, sans-serif;
+  text-align: center;
+}
+.tn .projbadge {
+  margin-right: 5px;
+  border-radius: 4px !important;
+}
+.ticon.k-project { color: var(--ti-project); }
+.ticon.k-field { color: var(--ti-field); }
+.ticon.k-nofield { color: var(--amber); }
+.ticon.k-lease { color: var(--ti-lease); }
+.ticon.k-well { color: var(--ti-well); }
+.ticon.k-well-shut { color: var(--ti-shut); }
+.ticon.k-well-drill { color: var(--ti-drill); }
+.ticon.k-formation { color: var(--ti-formation); }
+.ticon.k-behindpipe { color: var(--ti-behind); }
+.ticon.k-workover { color: var(--ti-workover); }
+.ticon.k-recompletion { color: var(--ti-recomp); }
+.ticon.k-refrac { color: var(--ti-refrac); }
+.ticon.k-new_drill { color: var(--ti-newdrill); }
+.ticon.k-conversion { color: var(--ti-conversion); }
+.ticon.k-artificial_lift { color: var(--ti-lift); }
+.ticon.k-facility { color: var(--ti-facility); }
+.ticon.k-job { color: var(--ti-job); }
+.tn.sel .ticon {
+  color: #fff;
+}
+.tn.job .tlabel {
+  font-size: 12px;
+}
+.tn.job.dropped .tlabel {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+[data-skin="workstation"] .tn.job {
+  background: #fdf7f6;
+  border-bottom: 1px solid #f3d3d0;
+}
+.tkey {
+  margin: 0 10px 10px;
+  font-size: 12px;
+}
+.tkey summary {
+  cursor: pointer;
+  color: var(--dim);
+}
+.tkey ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 4px 10px;
+}
+.tkey li {
+  display: flex;
+  align-items: center;
+}
