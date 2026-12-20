@@ -16,6 +16,9 @@
 import type { ArpsParams, Segment, SegmentedStream, SeveranceRates, Trend } from "./engine/engine.ts";
 import { RESOURCE_CATEGORIES } from "./engine/engine.ts";
 import { PROJECT_KINDS } from "./engine/analysis.ts";
+import { PRODUCT_TYPES } from "./canada.ts";
+import { WELL_STATUSES } from "./casedata.ts";
+import { LINK_KINDS, type RiskNode } from "./prospects.ts";
 import { ECON_SECTION, SECTION_FIELDS, type Section, viewWell } from "./qualifiers.ts";
 import { csvLine } from "./projcsv.ts";
 import { type XCell, type XSheet, xlsx, zip } from "./xlsx.ts";
@@ -173,6 +176,39 @@ export const PROJECT_KEYS: Term[] = [
   { term: "use_ownership", key: "qualifiers.use.ownership", kind: "names", help: "Versions the interests run on, tried in order." },
   { term: "use_costs", key: "qualifiers.use.costs", kind: "names", help: "Versions the costs run on, tried in order." },
   { term: "use_prices", key: "qualifiers.use.prices", kind: "names", help: "Versions the prices and market terms run on, tried in order." },
+  { term: "active_scenario", key: "@scenarioId", kind: "text", help: "The scenario the project runs on (scenario_id or name from Scenarios; blank: Default)." },
+  { term: "min_irr_pct", key: "hurdles.minIrr", kind: "pct", help: "Case selection hurdle: minimum return." },
+  { term: "min_pv_ratio", key: "hurdles.minPvRatio", kind: "num", help: "Case selection hurdle: minimum PV10 / capital." },
+  { term: "max_payout_years", key: "hurdles.maxPayoutYears", kind: "num", help: "Case selection hurdle: longest payout, years." },
+  { term: "min_pv10", key: "hurdles.minPv10", kind: "num", help: "Case selection hurdle: minimum PV10, $." },
+  { term: "id_codes", key: "idCodes", kind: "names", help: "The ID codes wells carry (semicolon separated; blank: the standard list)." },
+  { term: "reservoirs", key: "reservoirs", kind: "names", help: "The project's reservoirs (formations) list." },
+  { term: "subcategories", key: "subcategories", kind: "names", help: "The subcategories offered." },
+  { term: "schedule_name", key: "@schedule.name", kind: "text", help: "Drilling schedule: its name (the wells, in order, are on Drilling order)." },
+  { term: "schedule_rigs", key: "@schedule.rigs", kind: "int", help: "Drilling schedule: rigs." },
+  { term: "schedule_first_spud", key: "@schedule.firstSpud", kind: "date", help: "Drilling schedule: the first spud, YYYY-MM-DD." },
+  { term: "schedule_days_per_well", key: "@schedule.daysPerWell", kind: "num", help: "Drilling schedule: rig days a well, spud to rig release." },
+  { term: "schedule_spud_to_first_prod_days", key: "@schedule.spudToFirstProdDays", kind: "num", help: "Drilling schedule: days from spud to first production." },
+  { term: "ni51", key: "ni51", kind: "bool", help: "Report under NI 51-101 (Canada)." },
+  { term: "canada_cad_per_usd", key: "canada.cadPerUsd", kind: "num", help: "Canada: Canadian dollars per US dollar, for Crown royalties." },
+  { term: "canada_price_escalation_pct", key: "canada.priceEscPct", kind: "pct", help: "Canada: NI 51-101 forecast case price escalation a year." },
+  { term: "canada_cost_escalation_pct", key: "canada.costEscPct", kind: "pct", help: "Canada: forecast case cost escalation a year." },
+  { term: "canada_federal_tax_pct", key: "canada.federalTaxPct", kind: "pct", help: "Canada: federal corporate income tax rate." },
+  { term: "canada_provincial_tax_pct_ab", key: "canada.provincialTaxPct.AB", kind: "pct", help: "Canada: Alberta corporate income tax rate." },
+  { term: "canada_provincial_tax_pct_bc", key: "canada.provincialTaxPct.BC", kind: "pct", help: "Canada: British Columbia corporate income tax rate." },
+  { term: "canada_provincial_tax_pct_sk", key: "canada.provincialTaxPct.SK", kind: "pct", help: "Canada: Saskatchewan corporate income tax rate." },
+  { term: "canada_provincial_tax_pct_other", key: "canada.provincialTaxPct.other", kind: "pct", help: "Canada: other provinces' corporate income tax rate." },
+  { term: "canada_cde_share_pct", key: "canada.cdeShare", kind: "pct", help: "Canada: share of capital that is Canadian development expense." },
+  { term: "canada_pool_cee", key: "canada.openingPools.cee", kind: "num", help: "Canada: opening CEE pool, C$." },
+  { term: "canada_pool_cde", key: "canada.openingPools.cde", kind: "num", help: "Canada: opening CDE pool, C$." },
+  { term: "canada_pool_cogpe", key: "canada.openingPools.cogpe", kind: "num", help: "Canada: opening COGPE pool, C$." },
+  { term: "canada_pool_ucc41", key: "canada.openingPools.ucc41", kind: "num", help: "Canada: opening Class 41 UCC, C$." },
+  { term: "canada_sk_incentive_rate_pct", key: "canada.sk.incentiveRate", kind: "pct", help: "Saskatchewan: incentive royalty rate." },
+  { term: "canada_sk_incentive_m3", key: "canada.sk.incentiveM3", kind: "num", help: "Saskatchewan: incentive volume, m3." },
+  { term: "canada_sk_min_rate_pct", key: "canada.sk.minRate", kind: "pct", help: "Saskatchewan: lowest royalty rate." },
+  { term: "canada_sk_max_rate_pct", key: "canada.sk.maxRate", kind: "pct", help: "Saskatchewan: highest royalty rate." },
+  { term: "canada_sk_low_price_cad_m3", key: "canada.sk.lowPriceCadM3", kind: "num", help: "Saskatchewan: price at the lowest rate, C$/m3." },
+  { term: "canada_sk_high_price_cad_m3", key: "canada.sk.highPriceCadM3", kind: "num", help: "Saskatchewan: price at the highest rate, C$/m3." },
 ];
 
 // ---------- the Wells sheet: columns by path into the well ----------
@@ -250,6 +286,54 @@ export const WELL_COLS: WellCol[] = [
   w("severance_state", "econ.severance.state", "text", "Severance from this state's table (TX, NM, OK…) instead of the project's rates."),
   w("severance_incentive", "econ.severance.incentive", "text", "A state incentive's id (for example a high-cost gas exemption)."),
   w("severance_incentive_until", "econ.severance.until", "month", "The incentive runs to this month."),
+  // reports
+  w("report_skip", "report.skip", "bool", "Leave this well out of every report."),
+  w("report_no_volumes", "report.noVolumes", "bool", "Show no volumes for this well on reports."),
+  w("report_no_cash", "report.noCash", "bool", "Show no money for this well on reports."),
+  w("report_gross_out_of_totals", "report.grossOutOfTotals", "bool", "Keep its gross volumes out of report totals."),
+  // location as given
+  w("location_system", "location.system", "text", "The coordinate system location_x and location_y are in: an EPSG code (EPSG:4267 NAD27 lat/long, EPSG:32039 Texas Central…) or custom."),
+  w("location_custom", "location.custom", "text", "A proj4 or WKT definition when location_system is custom."),
+  w("location_x", "location.x", "num", "Surface x (easting or longitude) in location_system."),
+  w("location_y", "location.y", "num", "Surface y (northing or latitude) in location_system."),
+  w("location_bh_x", "location.bhX", "num", "Bottom-hole x in location_system."),
+  w("location_bh_y", "location.bhY", "num", "Bottom-hole y in location_system."),
+  w("legal_system", "location.legalSystem", "enum", "The legal description's system.", { opts: ["PLSS", "DLS", "NTS", "Texas", "Offshore", "Other"] }),
+  w("legal_description", "location.legal", "text", "Legal description (section, township, range; abstract and survey…)."),
+  w("ground_elevation_ft", "location.elevationFt", "num", "Ground elevation, ft."),
+  // wellbore
+  w("well_number", "wellbore.wellNumber", "text", "Well number."),
+  w("well_status", "wellbore.status", "text", `Well status (${WELL_STATUSES.join(", ")}, or your own).`),
+  w("spud_date", "wellbore.spudDate", "date", "Spud date."),
+  w("completion_date", "wellbore.completionDate", "date", "Completion date."),
+  w("first_prod_date", "wellbore.firstProdDate", "date", "First production date."),
+  w("total_depth_ft", "wellbore.totalDepthFt", "num", "Total (measured) depth, ft."),
+  w("tvd_ft", "wellbore.tvdFt", "num", "True vertical depth, ft."),
+  w("kb_elevation_ft", "wellbore.elevationFt", "num", "Wellbore elevation, ft."),
+  w("perf_top_ft", "wellbore.perfTopFt", "num", "Top perforation, ft."),
+  w("perf_bottom_ft", "wellbore.perfBottomFt", "num", "Bottom perforation, ft."),
+  w("stages", "wellbore.stages", "num", "Frac stages."),
+  w("proppant_lbs", "wellbore.proppantLbs", "num", "Proppant, lb."),
+  w("frac_fluid_bbl", "wellbore.fluidBbl", "num", "Frac fluid, bbl."),
+  // behind-pipe zone
+  w("zone_above", "zone.parentId", "text", "Behind-pipe zone: the well of the zone above (well_id, api or name); this zone starts when that one stops."),
+  w("zone_start", "zone.start", "enum", "Behind-pipe zone: start after the zone above stops (after, the default) or on a date.", { opts: ["after", "date"] }),
+  w("zone_start_month", "zone.month", "month", "Behind-pipe zone: the start month for a date start."),
+  w("zone_delay_months", "zone.delayMonths", "num", "Behind-pipe zone: months from the zone above stopping to first production here."),
+  w("zone_recompletion_cost", "zone.recompleteUsd", "num", "Behind-pipe zone: recompletion cost, $ 8/8."),
+  // Canada
+  w("canada_province", "canada.province", "enum", "Canadian Crown royalty: the province (AB, BC, SK or other).", { opts: ["AB", "BC", "SK", "other"] }),
+  w("crown_share", "canada.crownShare", "dec", "Canadian Crown royalty: share of the interest on Crown land, 0 to 1."),
+  w("product_type", "canada.productType", "enum", "NI 51-101 product type.", { opts: PRODUCT_TYPES }),
+  w("tvd_m", "canada.tvdM", "num", "Canadian Crown royalty (C*): true vertical depth, m."),
+  w("tll_m", "canada.tllM", "num", "Canadian Crown royalty (C*): total lateral length, m."),
+  w("proppant_t", "canada.proppantT", "num", "Canadian Crown royalty (C*): proppant placed, tonnes."),
+  w("prior_revenue_cad", "canada.priorRevenueCad", "num", "Canadian Crown royalty (C*): revenue already earned before the effective date, C$."),
+  // prospects and child cases
+  w("dev_project", "prospect.projectId", "text", "Prospect: the development project it starts from (project_id or name from Development projects)."),
+  w("dev_offset_days", "prospect.offsetDays", "num", "Prospect: days after the project start that this case starts."),
+  w("parent_well", "parent.id", "text", "Child (incremental) case: its parent well (well_id, api or name)."),
+  w("parent_linked", "parent.linked", "names", `Child case: the data kept linked to the parent, semicolon separated (${LINK_KINDS.map((k) => k[0]).join(", ")}).`),
 ];
 
 const SECTION_OF_FIELD = new Map<string, Section>();
@@ -604,6 +688,189 @@ export const SHEETS: SheetSpec[] = [
       c("notes", "text", "Notes."),
     ],
   },
+  {
+    name: "Groups",
+    what: "Group cases: the group is a row on Wells (its name, category, interests), and here its type and settings. Members are on Group members.",
+    perWell: true,
+    cols: [
+      c("group_type", "enum", "gel (one economic limit), allocGel (shared costs), projection (sum history, forecast the group), aggregate (sum history and forecasts), nonGel (sum to each member's limit), waterflood, sumPlot (graph only) or incomeTax (income tax on the combined cash flow).", { opts: ["gel", "allocGel", "projection", "aggregate", "nonGel", "waterflood", "sumPlot", "incomeTax"], req: true }),
+      c("replace_members", "bool", "Projection, aggregate, non-GEL and waterflood: report the group instead of its members (blank: yes)."),
+      c("shared_cost_per_month", "num", "GEL: group costs on no member, $ a month."),
+      c("plugging_cost", "num", "GEL: plugging the group's own facilities, $."),
+      c("months_in_a_row", "int", "GEL: months in a row of combined loss before the members stop."),
+      c("allocation", "enum", "Allocation GEL: how shared costs are split.", { opts: ["boe", "equal", "nri"] }),
+      c("compiled_at", "text", "When the group's volumes were last compiled (kept so a group read back is not shown as out of date)."),
+      c("compiled_sig", "text", "The compile check value written out with the group."),
+      c("waterflood_fluid_qi", "num", "Waterflood: total fluid per producing well, bbl a day, from the first forecast month."),
+      c("waterflood_fluid_di", "num", "Waterflood: its decline, nominal percent a year."),
+      c("waterflood_fluid_b", "num", "Waterflood: its b."),
+      c("waterflood_fluid_dmin", "num", "Waterflood: its terminal decline, nominal percent a year."),
+      c("waterflood_gor_scf", "num", "Waterflood: gas-oil ratio, scf/bbl."),
+      ...INCOME_TAX_TERMS.map((t) => c(t.term, t.kind, `Income tax group: ${t.help.charAt(0).toLowerCase()}${t.help.slice(1)}`, t.opts ? { opts: t.opts } : {})),
+    ],
+  },
+  {
+    name: "Group members",
+    what: "The wells in each group: the group in the key columns, a member (well_id, api or name) per row, in order.",
+    perWell: true,
+    cols: [c("member", "text", "A member well: its well_id, api or name.", { req: true })],
+  },
+  {
+    name: "Waterflood wells",
+    what: "A waterflood group's producing well count from a month on (the last holds).",
+    perWell: true,
+    cols: [c("month", "month", "From this month.", { req: true }), c("count", "num", "Producing wells.", { req: true })],
+  },
+  {
+    name: "Waterflood WOR",
+    what: "A waterflood group's water-oil ratio over time, bbl/bbl, in steps.",
+    perWell: true,
+    cols: [
+      c("step", "int", "Order (blank: the order of the rows)."),
+      c("value", "num", "WOR at the start of the step.", { req: true }),
+      c("end_value", "num", "WOR at the end (blank: flat)."),
+      c("months", "num", "Length, months (blank on the last: to the end)."),
+    ],
+  },
+  {
+    name: "Scenarios",
+    what: "Named scenarios: their own effective date, life, discounting, price deck, versions, hurdles and wells. The wells of a listed scenario are on Scenario wells.",
+    cols: [
+      c("scenario_id", "text", "The scenario's id (any text, unique).", { req: true, ex: "low" }),
+      c("scenario_name", "text", "Its name.", { ex: "Low case" }),
+      c("effective_month", "month", "Its effective date (blank: the project's)."),
+      c("max_life_months", "int", "Longest life, months (blank: the project's)."),
+      c("discounting", "enum", "Discounting (blank: the project's).", { opts: ["midMonth", "endMonth", "continuous"] }),
+      c("discount_date", "date", "Discount date (blank: the project's)."),
+      c("price_deck", "text", "A deck (deck_id or name), flat for the flat prices, blank for the project's."),
+      c("version_names", "names", "Version names this scenario knows, semicolon separated."),
+      c("use_forecast", "names", "Versions the forecast runs on, in order."),
+      c("use_ownership", "names", "Versions the interests run on, in order."),
+      c("use_costs", "names", "Versions the costs run on, in order."),
+      c("use_prices", "names", "Versions prices run on, in order."),
+      c("min_irr_pct", "pct", "Hurdle: minimum return."),
+      c("min_pv_ratio", "num", "Hurdle: minimum PV10 / capital."),
+      c("max_payout_years", "num", "Hurdle: longest payout, years."),
+      c("min_pv10", "num", "Hurdle: minimum PV10, $."),
+      c("wells", "enum", "all (every well, the default) or listed (the wells on Scenario wells).", { opts: ["all", "listed"] }),
+      c("link_settings", "text", "Share another scenario's settings (its scenario_id)."),
+      c("link_cases", "text", "Share another scenario's wells (its scenario_id)."),
+      c("notes", "text", "Notes."),
+    ],
+  },
+  {
+    name: "Scenario wells",
+    what: "The wells in each listed scenario, one row per scenario and well.",
+    perWell: true,
+    cols: [c("scenario_id", "text", "The scenario (scenario_id or name).", { req: true })],
+  },
+  {
+    name: "Development projects",
+    what: "Development projects that prospects start from (Wells dev_project and dev_offset_days).",
+    cols: [
+      c("project_id", "text", "The project's id (any text, unique).", { req: true }),
+      c("project_name", "text", "Its name."),
+      c("start_date", "date", "Project start, YYYY-MM-DD.", { req: true }),
+    ],
+  },
+  {
+    name: "Risk trees",
+    what: "A well's chance of success as a tree of chance factors: one row per node; the node with no parent is the root.",
+    perWell: true,
+    cols: [
+      c("node_id", "text", "The node's id (unique in the well's tree).", { req: true }),
+      c("parent_node", "text", "Its parent's node_id (blank for the root)."),
+      c("node_name", "text", "Its name (source rock, trap, seal…)."),
+      c("chance", "dec", "A leaf's chance, 0 to 1."),
+      c("combine", "enum", "How a branch's children combine: all must succeed, or any one.", { opts: ["all", "any"] }),
+    ],
+  },
+  {
+    name: "Daily production",
+    what: "Daily production, gross, when it is kept (plotted with the monthly history).",
+    perWell: true,
+    cols: [
+      c("date", "date", "The day.", { req: true }),
+      c("oil_bbl", "num", "Oil, bbl."),
+      c("gas_mcf", "num", "Gas, mcf."),
+      c("water_bbl", "num", "Water, bbl."),
+      c("hours", "num", "Hours on."),
+    ],
+  },
+  {
+    name: "Well tests",
+    what: "Production tests: rates over a test period.",
+    perWell: true,
+    cols: [
+      c("test_id", "text", "The test's id (blank: one is made)."),
+      c("date", "date", "Test date.", { req: true }),
+      c("oil_bbl_per_day", "num", "Oil rate, bbl a day."),
+      c("gas_mcf_per_day", "num", "Gas rate, mcf a day."),
+      c("water_bbl_per_day", "num", "Water rate, bbl a day."),
+      c("hours", "num", "Test length, hours."),
+      c("choke", "text", "Choke."),
+      c("tubing_psi", "num", "Tubing pressure, psi."),
+      c("casing_psi", "num", "Casing pressure, psi."),
+      c("note", "text", "A note."),
+    ],
+  },
+  {
+    name: "Memos",
+    what: "Dated notes on a well; those marked print on reports.",
+    perWell: true,
+    cols: [
+      c("memo_id", "text", "The memo's id (blank: one is made)."),
+      c("date", "date", "Date.", { req: true }),
+      c("text", "text", "The note.", { req: true }),
+      c("on_reports", "bool", "Print it on reports."),
+      c("by", "text", "Who wrote it."),
+    ],
+  },
+  {
+    name: "Graph notes",
+    what: "A well graph's title lines, notes at a point, and reference lines.",
+    perWell: true,
+    cols: [
+      c("kind", "enum", "title_top, title_bottom, note (text at a month and rate) or line (a reference rate).", { opts: ["title_top", "title_bottom", "note", "line"], req: true }),
+      c("month", "month", "Note: the month."),
+      c("rate", "num", "Note or line: the rate, a day."),
+      c("text", "text", "The title, note or line label."),
+      c("stream", "enum", "The stream it belongs to.", { opts: ["oil", "gas", "water"] }),
+    ],
+  },
+  {
+    name: "Type curves",
+    what: "The project's library of type curves; their P10, P50 and P90 rates are on Type curve rates.",
+    cols: [
+      c("tc_id", "text", "The type curve's id (any text, unique).", { req: true }),
+      c("tc_name", "text", "Its name."),
+      c("created", "text", "When it was made."),
+      c("lateral_ft", "num", "The lateral length its rates are normalised to, ft."),
+      c("source", "enum", "Built from analog wells, or typed in.", { opts: ["analogs", "manual"] }),
+      c("analog_wells", "names", "The analog wells' well_id, semicolon separated."),
+      c("notes", "text", "Notes."),
+    ],
+  },
+  {
+    name: "Type curve rates",
+    what: "Each type curve's decline by percentile and stream.",
+    cols: [
+      c("tc_id", "text", "The type curve.", { req: true }),
+      c("percentile", "enum", "p10, p50 or p90.", { opts: ["p10", "p50", "p90"], req: true }),
+      c("stream", "enum", "oil or gas.", { opts: ["oil", "gas"], req: true }),
+      c("qi", "num", "Initial rate, a day.", { req: true }),
+      c("di", "num", "Initial decline, nominal percent a year.", { req: true }),
+      c("b", "num", "b.", { req: true }),
+      c("dmin", "num", "Terminal decline, nominal percent a year.", { req: true }),
+      c("form", "enum", "Force the Arps shape.", { opts: ["exponential", "hyperbolic", "harmonic"] }),
+    ],
+  },
+  {
+    name: "Drilling order",
+    what: "The drilling schedule's wells, in the order they are drilled (the schedule's rigs and pace are Project keys schedule_…).",
+    perWell: true,
+    cols: [],
+  },
 ];
 
 export const SHEET = (name: string): SheetSpec => SHEETS.find((s) => s.name === name)!;
@@ -775,17 +1042,16 @@ export function notCarried(book: Book): string[] {
     const n = book.cases.filter(pred).length;
     if (n) out.push(`${n} ${what}`);
   };
-  count((x) => x.unit, "group cases (GEL, aggregates, units)");
-  count((x) => x.zone, "behind-pipe zones");
-  count((x) => x.canada, "wells with Canadian Crown royalty inputs");
-  count((x) => x.prospect || x.parent || x.riskTree, "prospect, child or risk-tree links");
-  count((x) => x.location && x.location.system !== "EPSG:4326", "locations in a coordinate system other than WGS84 lat/long (lat/long is carried)");
-  count((x) => x.daily?.length || x.tests?.length || x.memos?.length || x.wellbore || x.graph, "wells with daily data, tests, memos, wellbore or graph notes");
-  if (book.scenarios?.length) out.push(`${book.scenarios.length} scenarios`);
-  if (book.devProjects?.length) out.push(`${book.devProjects.length} development projects`);
-  if (book.typeCurves?.length) out.push(`${book.typeCurves.length} saved type curves (the type curve on each well is carried)`);
-  if (book.settings.ni51 || book.settings.canada) out.push("Canadian (NI 51-101) settings");
-  if (book.schedule) out.push("the drilling schedule");
+  count((x) => x.review, "forecast review marks (looked at or flagged)");
+  const s = book.settings;
+  if (s.hurdlesBySub && Object.keys(s.hurdlesBySub).length) out.push("hurdles by subcategory");
+  if (s.fxTable?.length) out.push("the exchange rate table");
+  if (book.bookings?.length) out.push(`${book.bookings.length} saved bookings (rollforwards and lookbacks)`);
+  if (book.bank) out.push("the bank (borrowing base) terms");
+  if (book.reports?.length || book.exportFormats?.length || book.reportBatches?.length || book.exportRuns?.length) out.push("saved reports, export formats and report runs");
+  if (book.lookups?.length) out.push(`${book.lookups.length} lookup tables`);
+  if (book.importLayouts?.length) out.push(`${book.importLayouts.length} saved import layouts`);
+  if (s.graphSetups?.length) out.push("graph setups");
   return out;
 }
 
@@ -804,7 +1070,7 @@ export function projectTables(book: Book, name: string): Table[] {
   kv("format_version", FORMAT_VERSION);
   kv("project_name", name);
   for (const t of PROJECT_KEYS.slice(3)) {
-    const v = getPath(s, t.key);
+    const v = t.key.startsWith("@") ? getPath(book, t.key.slice(1)) : getPath(s, t.key);
     kv(t.term, v === undefined || v === null ? v : textOf(t.kind, v));
   }
   for (const t of MARKET_TERMS) kv(t.term, textOf(t.kind, (s.market as unknown as Record<string, unknown>)[t.key]));
@@ -856,7 +1122,95 @@ export function projectTables(book: Book, name: string): Table[] {
         note: p.note,
       });
     for (const [code, value] of Object.entries(cs.idCodes ?? {})) if (value) push("ID codes", { __well: cs, code, value });
+    const u = cs.unit;
+    if (u) {
+      const wf = u.waterflood;
+      push("Groups", {
+        __well: cs,
+        group_type: u.type,
+        replace_members: u.replaceMembers,
+        shared_cost_per_month: u.sharedFixedPerMonth,
+        plugging_cost: u.aroUsd,
+        months_in_a_row: u.consecutiveMonths,
+        allocation: u.allocation,
+        compiled_at: u.compiled?.at,
+        compiled_sig: u.compiled?.sig,
+        waterflood_fluid_qi: wf?.fluidPerWell.qi,
+        waterflood_fluid_di: wf ? toPct(wf.fluidPerWell.di) : undefined,
+        waterflood_fluid_b: wf?.fluidPerWell.b,
+        waterflood_fluid_dmin: wf ? toPct(wf.fluidPerWell.dmin) : undefined,
+        waterflood_gor_scf: wf?.gorScf,
+        ...Object.fromEntries(INCOME_TAX_TERMS.map((t) => [t.term, (u.tax as Record<string, unknown> | null | undefined)?.[t.key]])),
+      });
+      for (const m of u.members) push("Group members", { __well: cs, member: m });
+      for (const x of wf?.wells ?? []) push("Waterflood wells", { __well: cs, month: x.month, count: x.count });
+      (wf?.wor ?? []).forEach((x, i) => push("Waterflood WOR", { __well: cs, step: i + 1, value: x.value, end_value: x.endValue, months: x.months }));
+    }
+    const walk = (n: RiskNode, parent: string | null) => {
+      push("Risk trees", { __well: cs, node_id: n.id, parent_node: parent, node_name: n.name, chance: n.p, combine: n.combine });
+      for (const k of n.children ?? []) walk(k, n.id);
+    };
+    if (cs.riskTree) walk(cs.riskTree, null);
+    for (const d of cs.daily ?? []) push("Daily production", { __well: cs, date: d.date, oil_bbl: d.oil, gas_mcf: d.gas, water_bbl: d.water, hours: d.hours });
+    for (const t of cs.tests ?? [])
+      push("Well tests", {
+        __well: cs,
+        test_id: t.id,
+        date: t.date,
+        oil_bbl_per_day: t.oil,
+        gas_mcf_per_day: t.gas,
+        water_bbl_per_day: t.water,
+        hours: t.hours,
+        choke: t.choke,
+        tubing_psi: t.tubingPsi,
+        casing_psi: t.casingPsi,
+        note: t.note,
+      });
+    for (const m of cs.memos ?? []) push("Memos", { __well: cs, memo_id: m.id, date: m.date, text: m.text, on_reports: m.onReports, by: m.by });
+    const g = cs.graph;
+    for (const t of g?.titles?.top ?? []) push("Graph notes", { __well: cs, kind: "title_top", text: t });
+    for (const t of g?.titles?.bottom ?? []) push("Graph notes", { __well: cs, kind: "title_bottom", text: t });
+    for (const n of g?.notes ?? []) push("Graph notes", { __well: cs, kind: "note", month: n.month, rate: n.rate, text: n.text, stream: n.stream });
+    for (const r of g?.refs ?? []) push("Graph notes", { __well: cs, kind: "line", rate: r.rate, text: r.label, stream: r.stream });
   }
+  const caseById = new Map(book.cases.map((x) => [x.id, x]));
+  for (const sc of book.scenarios ?? []) {
+    const q = sc.qualifiers;
+    const h = sc.hurdles;
+    push("Scenarios", {
+      scenario_id: sc.id,
+      scenario_name: sc.name,
+      effective_month: sc.asOf,
+      max_life_months: sc.maxLifeMonths,
+      discounting: sc.discount,
+      discount_date: sc.discountDate,
+      price_deck: sc.deckId === "" ? "flat" : sc.deckId,
+      version_names: q?.names,
+      use_forecast: q?.use.forecast,
+      use_ownership: q?.use.ownership,
+      use_costs: q?.use.costs,
+      use_prices: q?.use.prices,
+      min_irr_pct: h?.minIrr,
+      min_pv_ratio: h?.minPvRatio,
+      max_payout_years: h?.maxPayoutYears,
+      min_pv10: h?.minPv10,
+      wells: sc.caseIds ? "listed" : undefined,
+      link_settings: sc.linkSettings,
+      link_cases: sc.linkCases,
+      notes: sc.notes,
+    });
+    for (const id of sc.caseIds ?? []) if (caseById.has(id)) push("Scenario wells", { __well: caseById.get(id), scenario_id: sc.id });
+  }
+  for (const d of book.devProjects ?? []) push("Development projects", { project_id: d.id, project_name: d.name, start_date: d.start });
+  for (const t of book.typeCurves ?? []) {
+    push("Type curves", { tc_id: t.id, tc_name: t.name, created: t.created, lateral_ft: t.lateralFt, source: t.source, analog_wells: t.wells, notes: t.notes });
+    for (const pc of ["p10", "p50", "p90"] as const)
+      for (const st of ["oil", "gas"] as const) {
+        const a = t[pc][st];
+        push("Type curve rates", { tc_id: t.id, percentile: pc, stream: st, qi: a.qi, di: toPct(a.di), b: a.b, dmin: toPct(a.dmin), form: a.form });
+      }
+  }
+  for (const id of book.schedule?.order ?? []) if (caseById.has(id)) push("Drilling order", { __well: caseById.get(id) });
 
   // Project-wide lists
   for (const d of s.priceDecks ?? []) {
@@ -1060,9 +1414,10 @@ export function guideMarkdown(): string {
   out.push(
     "## Not carried",
     "",
-    "Group cases, behind-pipe zones, Canadian Crown royalty inputs, prospect and risk-tree links, scenarios, development",
-    "projects, the type curve library, the drilling schedule, and daily data, tests, memos and graph notes are not in this",
-    "workbook yet. Writing a project out lists what it holds of these on the Read me sheet.",
+    "Everything that drives a forecast or the economics is in the workbook. What is not: forecast review marks, hurdles by",
+    "subcategory, the exchange rate table, saved bookings, the bank terms, saved reports and export formats, lookup tables,",
+    "saved import layouts, graph setups, the History log and display preferences. Writing a project out lists what it",
+    "holds of these on the Read me sheet.",
     "",
   );
   return out.join("\n");

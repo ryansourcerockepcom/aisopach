@@ -15,6 +15,7 @@ import {
   FORMAT_NAME,
   FORMAT_VERSION,
   fromPct,
+  INCOME_TAX_TERMS,
   type Kind,
   LIMIT_TERMS,
   MARKET_TERMS,
@@ -31,8 +32,15 @@ import {
 } from "./exchange.ts";
 import type { PriceDeck } from "./decks.ts";
 import type { WellProject } from "./wellprojects.ts";
+import type { CanadaWell } from "./canada.ts";
+import type { DailyProd, GraphNotes, Memo, ProdTest } from "./casedata.ts";
+import { type DevProject, LINK_KINDS, type LinkKind, type ParentLink, type ProspectLink, type RiskNode } from "./prospects.ts";
+import type { Scenario } from "./scenarios.ts";
+import type { DrillSchedule } from "./schedule.ts";
+import type { UnitSpec, UnitType } from "./units.ts";
+import type { Zone } from "./zones.ts";
 import { isZip, readXlsx, readZip } from "./xlsxread.ts";
-import { type Book, defaultSettings, type Field, type Investment, type Lease, type MarketArea, type Reversion, type Settings, type TaxModel, type WellCase, type WellEcon, withDefaults } from "./workbench.ts";
+import { type Book, defaultSettings, type Field, type Investment, type Lease, type MarketArea, type Reversion, type SavedTypeCurve, type Settings, type TaxModel, type WellCase, type WellEcon, withDefaults } from "./workbench.ts";
 import type { InvestCat } from "./prefs.ts";
 
 export interface Problem {
@@ -140,15 +148,16 @@ export const normHeader = (s: string) =>
 const HEADER_ALIAS: Record<string, string> = { uwi: "api", api_number: "api", api_no: "api", api14: "api", well: "well_name", name: "well_name", wellname: "well_name", id: "well_id" };
 const SKIP_SHEETS = new Set(["readme", "disclaimer", "columns", "notes"]);
 
-/** The sheet spec a table is for: the longest sheet name its own name contains ("2026 wells" → Wells). */
+/** The sheet spec a table is for: its exact name, else the longest sheet name it ends with ("2026 - wells.csv" → Wells),
+ * else the longest it contains. */
 export function specFor(name: string): SheetSpec | null {
   const n = normName(name);
-  let best: SheetSpec | null = null;
-  for (const s of SHEETS) {
-    const k = normName(s.name);
-    if (n.includes(k) && (!best || k.length > normName(best.name).length)) best = s;
-  }
-  return best;
+  const longest = (ok: (k: string) => boolean) => {
+    let best: SheetSpec | null = null;
+    for (const s of SHEETS) if (ok(normName(s.name)) && (!best || normName(s.name).length > normName(best.name).length)) best = s;
+    return best;
+  };
+  return longest((k) => k === n) ?? longest((k) => n.endsWith(k)) ?? longest((k) => n.includes(k));
 }
 
 type Val = string | number | boolean | string[] | number[];
@@ -360,9 +369,12 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
   const asOf = str(kv.get("effective_month")?.v);
   if (!asOf) fail("Project", null, "effective_month is required (the month the evaluation is as of, YYYY-MM).", "effective_month");
   const settings: Settings = defaultSettings(asOf ?? "2000-01");
+  const bookExtra: Record<string, unknown> = {};
   for (const t of PROJECT_KEYS.slice(3)) {
     const e = kv.get(t.term);
-    if (e && t.key) setPath(settings as unknown as Record<string, unknown>, t.key, e.v);
+    if (!e || !t.key) continue;
+    if (t.key.startsWith("@")) setPath(bookExtra, t.key.slice(1), e.v);
+    else setPath(settings as unknown as Record<string, unknown>, t.key, e.v);
   }
   const defaulted: string[] = [];
   for (const t of MARKET_TERMS) {
@@ -524,8 +536,9 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
 
   // ----- Wells (base rows first; version rows wait for the Versions sheet) -----
   const wells: WellCase[] = [];
+  const wellRow = new Map<WellCase, Row>();
   const byId = new Map<string, WellCase>();
-  const byApi = new Map<string, WellCase>();
+  const byApi = new Map<string, WellCase[]>();
   const byName = new Map<string, WellCase[]>();
   const usedIds = new Set<string>();
   let defaultedCategory = 0;
@@ -543,8 +556,10 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
       fail(r.sheet, r.line, `well_id ${id} is on Wells twice.`, "well_id");
       continue;
     }
-    if (api && digits(api) && byApi.has(digits(api))) {
-      fail(r.sheet, r.line, `API ${api} is on Wells twice.`, "api");
+    // A behind-pipe zone or a child case shares its wellbore's API, so a repeated API is fine
+    // as long as every row that carries it has its own well_id to tell them apart.
+    if (api && digits(api) && byApi.has(digits(api)) && (!id || byApi.get(digits(api))!.some((w) => !str(wellRow.get(w)?.v.well_id)))) {
+      fail(r.sheet, r.line, `API ${api} is on Wells twice: give each row with this API its own well_id.`, "api");
       continue;
     }
     let wid = id ?? "";
@@ -576,8 +591,9 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
     if (r.v.wi === undefined && !costFree && !r.bad.has("wi")) fail(r.sheet, r.line, "wi is required for a working interest (a decimal; set interest to royalty or orri for a cost-free interest).", "wi");
     if (cs.nri > cs.wi && !costFree && r.v.wi !== undefined) warn(r.sheet, r.line, `nri ${cs.nri} is above wi ${cs.wi}: check that both are decimals of the whole (8/8) well.`, "nri");
     wells.push(cs);
+    wellRow.set(cs, r);
     byId.set(cs.id, cs);
-    if (digits(cs.api)) byApi.set(digits(cs.api), cs);
+    if (digits(cs.api)) byApi.set(digits(cs.api), [...(byApi.get(digits(cs.api)) ?? []), cs]);
     if (cs.name) byName.set(cs.name.toLowerCase(), [...(byName.get(cs.name.toLowerCase()) ?? []), cs]);
   }
   if (defaultedCategory) notes.push(`${defaultedCategory} well(s) had no category and are PDP.`);
@@ -596,8 +612,12 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
       return null;
     }
     if (api && digits(api)) {
-      const x = byApi.get(digits(api));
-      if (x) return x;
+      const xs = byApi.get(digits(api)) ?? [];
+      if (xs.length === 1) return xs[0]!;
+      if (xs.length > 1) {
+        fail(r.sheet, r.line, `${xs.length} wells share API ${api}: name the well by well_id.`, "api");
+        return null;
+      }
       if (!wname) {
         fail(r.sheet, r.line, `No well on Wells has API ${api}.`, "api");
         return null;
@@ -612,6 +632,73 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
     fail(r.sheet, r.line, "The row names no well: fill well_id, api or well_name.");
     return null;
   };
+
+  /** A well named in a cell (well_id, api or name), for links between wells. */
+  const wellByRef = (ref: string): WellCase | null => {
+    const t = ref.trim();
+    const list = byName.get(t.toLowerCase()) ?? [];
+    const apis = digits(t).length >= 8 ? byApi.get(digits(t)) ?? [] : [];
+    return byId.get(t) ?? (apis.length === 1 ? apis[0]! : undefined) ?? (list.length === 1 ? list[0]! : null);
+  };
+
+  // ----- development projects (before wells point at them) -----
+  const devProjects: DevProject[] = [];
+  for (const r of rowsOf("Development projects")) {
+    const id = str(r.v.project_id)!;
+    if (devProjects.some((d) => d.id === id)) fail(r.sheet, r.line, `The development project ${id} is listed twice.`, "project_id");
+    else devProjects.push({ id, name: str(r.v.project_name) ?? id, start: str(r.v.start_date)! });
+  }
+
+  // ----- the links and blocks on each Wells row: zones, Canada, prospects, child cases, location -----
+  for (const cs of wells) {
+    const r = wellRow.get(cs)!;
+    const at = (msg: string, col?: string) => fail(r.sheet, r.line, msg, col);
+    if (cs.zone) {
+      const z = cs.zone as Partial<Zone>;
+      const above = z.parentId ? wellByRef(z.parentId) : null;
+      if (!z.parentId) at("A behind-pipe zone needs zone_above (the well of the zone above).", "zone_above");
+      else if (!above) at(`zone_above "${z.parentId}" is not a well on Wells (or names more than one).`, "zone_above");
+      else if (above === cs) at("A zone cannot be below itself.", "zone_above");
+      if (z.start === "date" && !z.month) at("A zone that starts on a date needs zone_start_month.", "zone_start_month");
+      cs.zone = { parentId: above?.id ?? "", start: z.start ?? "after", ...(z.month ? { month: z.month } : {}), delayMonths: z.delayMonths ?? 0, recompleteUsd: z.recompleteUsd ?? 0 };
+    }
+    if (cs.canada) {
+      const k = cs.canada as Partial<CanadaWell>;
+      const miss = (["province", "crownShare", "productType"] as const).filter((x) => k[x] == null);
+      if (miss.length) at(`Canadian Crown royalty inputs need canada_province, crown_share and product_type (missing ${miss.join(", ")}).`, "canada_province");
+      cs.canada = { ...k, tvdM: k.tvdM ?? null, tllM: k.tllM ?? null, proppantT: k.proppantT ?? null } as CanadaWell;
+    }
+    if (cs.prospect) {
+      const pr = cs.prospect as Partial<ProspectLink>;
+      const d = pr.projectId ? (devProjects.find((x) => x.id === pr.projectId) ?? devProjects.find((x) => x.name.toLowerCase() === pr.projectId!.toLowerCase())) : null;
+      if (!d) at(pr.projectId ? `dev_project "${pr.projectId}" is not on Development projects.` : "dev_offset_days needs dev_project.", "dev_project");
+      cs.prospect = { projectId: d?.id ?? "", offsetDays: pr.offsetDays ?? 0 };
+    }
+    if (cs.parent) {
+      const pl = cs.parent as Partial<ParentLink>;
+      const parent = pl.id ? wellByRef(pl.id) : null;
+      if (!parent) at(pl.id ? `parent_well "${pl.id}" is not a well on Wells (or names more than one).` : "parent_linked needs parent_well.", "parent_well");
+      const kinds = LINK_KINDS.map((x) => x[0] as string);
+      const bad = (pl.linked ?? []).filter((x) => !kinds.includes(x.toLowerCase()));
+      if (bad.length) at(`${bad.join(", ")} cannot be linked (${kinds.join(", ")}).`, "parent_linked");
+      cs.parent = { id: parent?.id ?? "", linked: (pl.linked ?? []).map((x) => x.toLowerCase()) as LinkKind[] };
+    }
+    if (cs.location && !cs.location.system) at("A location needs location_system (the coordinate system of x and y).", "location_system");
+  }
+  // A zone chain must not loop.
+  for (const cs of wells) {
+    const seen = new Set<WellCase>([cs]);
+    let at: WellCase | null = cs;
+    while (at?.zone?.parentId) {
+      at = byId.get(at.zone.parentId) ?? null;
+      if (!at) break;
+      if (seen.has(at)) {
+        fail("Wells", wellRow.get(cs)!.line, `${cs.name}'s behind-pipe zones loop back on themselves.`, "zone_above");
+        break;
+      }
+      seen.add(at);
+    }
+  }
 
   // ----- Production -----
   const seen = new Map<WellCase, Set<string>>();
@@ -770,6 +857,267 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
     else if (str(r.v.value)) (cs.idCodes ??= {})[code] = str(r.v.value)!;
   }
 
+  // ----- group cases -----
+  for (const r of rowsOf("Groups")) {
+    const cs = wellOf(r);
+    if (!cs) continue;
+    if (cs.unit) {
+      fail(r.sheet, r.line, `${cs.name} has two Groups rows.`);
+      continue;
+    }
+    const type = str(r.v.group_type) as UnitType;
+    const u: UnitSpec = { type, members: [] };
+    const put = (k: keyof UnitSpec, h: string) => {
+      if (r.v[h] !== undefined) (u as unknown as Record<string, unknown>)[k] = r.v[h];
+    };
+    put("replaceMembers", "replace_members");
+    put("sharedFixedPerMonth", "shared_cost_per_month");
+    put("aroUsd", "plugging_cost");
+    put("consecutiveMonths", "months_in_a_row");
+    put("allocation", "allocation");
+    if (str(r.v.compiled_at)) u.compiled = { at: str(r.v.compiled_at)!, sig: str(r.v.compiled_sig) ?? "" };
+    const tax: Record<string, unknown> = {};
+    for (const t of INCOME_TAX_TERMS) if (r.v[t.term] !== undefined) tax[t.key] = r.v[t.term];
+    if (Object.keys(tax).length) u.tax = tax;
+    if (type === "waterflood") {
+      const need = ["waterflood_fluid_qi", "waterflood_fluid_di", "waterflood_fluid_b", "waterflood_fluid_dmin"].filter((k) => num(r.v[k]) == null);
+      if (need.length) fail(r.sheet, r.line, `A waterflood group needs ${need.join(", ")}.`, need[0]);
+      u.waterflood = {
+        fluidPerWell: { qi: num(r.v.waterflood_fluid_qi) ?? 0, di: fromPct(num(r.v.waterflood_fluid_di) ?? 0), b: num(r.v.waterflood_fluid_b) ?? 0, dmin: fromPct(num(r.v.waterflood_fluid_dmin) ?? 0) },
+        wells: [],
+        wor: [],
+        ...(num(r.v.waterflood_gor_scf) != null ? { gorScf: num(r.v.waterflood_gor_scf) } : {}),
+      };
+    }
+    cs.unit = u;
+  }
+  const groupOf = (r: Row) => {
+    const g = wellOf(r);
+    if (g && !g.unit) {
+      fail(r.sheet, r.line, `${g.name} is not a group (it has no Groups row).`);
+      return null;
+    }
+    return g;
+  };
+  for (const r of rowsOf("Group members")) {
+    const g = groupOf(r);
+    if (!g) continue;
+    const m = wellByRef(str(r.v.member)!);
+    if (!m) fail(r.sheet, r.line, `member "${r.v.member}" is not a well on Wells (or names more than one).`, "member");
+    else if (m === g) fail(r.sheet, r.line, "A group cannot be its own member.", "member");
+    else if (g.unit!.members.includes(m.id)) fail(r.sheet, r.line, `${m.name} is in ${g.name} twice.`, "member");
+    else g.unit!.members.push(m.id);
+  }
+  for (const r of rowsOf("Waterflood wells")) {
+    const g = groupOf(r);
+    if (!g) continue;
+    if (!g.unit!.waterflood) fail(r.sheet, r.line, `${g.name} is not a waterflood group.`);
+    else g.unit!.waterflood.wells.push({ month: str(r.v.month)!, count: num(r.v.count)! });
+  }
+  const worRows = new Map<WellCase, Row[]>();
+  for (const r of rowsOf("Waterflood WOR")) {
+    const g = groupOf(r);
+    if (!g) continue;
+    if (!g.unit!.waterflood) fail(r.sheet, r.line, `${g.name} is not a waterflood group.`);
+    else worRows.set(g, [...(worRows.get(g) ?? []), r]);
+  }
+  for (const [g, rs] of worRows)
+    g.unit!.waterflood!.wor = ordered(rs).map((r) => ({ value: num(r.v.value)!, ...(num(r.v.end_value) != null ? { endValue: num(r.v.end_value)! } : {}), ...(num(r.v.months) != null ? { months: num(r.v.months)! } : {}) }));
+  for (const g of wells) if (g.unit && !g.unit.members.length && g.unit.type !== "waterflood") warn("Groups", wellRow.get(g)?.line ?? null, `The group ${g.name} has no members on Group members.`);
+  counts.groups = wells.filter((x) => x.unit).length;
+
+  // ----- risk trees -----
+  const treeRows = new Map<WellCase, Row[]>();
+  for (const r of rowsOf("Risk trees")) {
+    const cs = wellOf(r);
+    if (cs) treeRows.set(cs, [...(treeRows.get(cs) ?? []), r]);
+  }
+  for (const [cs, rs] of treeRows) {
+    const nodes = new Map<string, RiskNode>();
+    for (const r of rs) {
+      const id = str(r.v.node_id)!;
+      if (nodes.has(id)) {
+        fail(r.sheet, r.line, `${cs.name}'s risk tree has the node ${id} twice.`, "node_id");
+        continue;
+      }
+      const n: RiskNode = { id, name: str(r.v.node_name) ?? id };
+      if (num(r.v.chance) != null) n.p = num(r.v.chance);
+      if (str(r.v.combine)) n.combine = str(r.v.combine) as RiskNode["combine"];
+      nodes.set(id, n);
+    }
+    const roots: RiskNode[] = [];
+    for (const r of rs) {
+      const n = nodes.get(str(r.v.node_id)!)!;
+      const pid = str(r.v.parent_node);
+      if (!pid) roots.push(n);
+      else if (!nodes.has(pid)) fail(r.sheet, r.line, `parent_node ${pid} is not a node of ${cs.name}'s tree.`, "parent_node");
+      else (nodes.get(pid)!.children ??= []).push(n);
+    }
+    if (roots.length !== 1) fail(rs[0]!.sheet, rs[0]!.line, `${cs.name}'s risk tree needs exactly one root (a node with no parent_node); it has ${roots.length}.`);
+    else cs.riskTree = roots[0];
+  }
+
+  // ----- daily production, tests, memos, graph notes -----
+  let tagSeq = 0;
+  for (const r of rowsOf("Daily production")) {
+    const cs = wellOf(r);
+    if (!cs) continue;
+    const d: DailyProd = { date: str(r.v.date)!, oil: num(r.v.oil_bbl) ?? 0, gas: num(r.v.gas_mcf) ?? 0, water: num(r.v.water_bbl) ?? 0 };
+    if (num(r.v.hours) != null) d.hours = num(r.v.hours);
+    if ((cs.daily ?? []).some((x) => x.date === d.date)) fail(r.sheet, r.line, `${cs.name} has ${d.date} twice.`, "date");
+    else (cs.daily ??= []).push(d);
+  }
+  for (const r of rowsOf("Well tests")) {
+    const cs = wellOf(r);
+    if (!cs) continue;
+    const t: ProdTest = { id: str(r.v.test_id) ?? `t-wb${++tagSeq}`, date: str(r.v.date)!, oil: num(r.v.oil_bbl_per_day) ?? 0, gas: num(r.v.gas_mcf_per_day) ?? 0, water: num(r.v.water_bbl_per_day) ?? 0 };
+    if (num(r.v.hours) != null) t.hours = num(r.v.hours);
+    if (str(r.v.choke)) t.choke = str(r.v.choke);
+    if (num(r.v.tubing_psi) != null) t.tubingPsi = num(r.v.tubing_psi);
+    if (num(r.v.casing_psi) != null) t.casingPsi = num(r.v.casing_psi);
+    if (str(r.v.note)) t.note = str(r.v.note);
+    (cs.tests ??= []).push(t);
+  }
+  for (const r of rowsOf("Memos")) {
+    const cs = wellOf(r);
+    if (!cs) continue;
+    const m: Memo = { id: str(r.v.memo_id) ?? `m-wb${++tagSeq}`, date: str(r.v.date)!, text: str(r.v.text)! };
+    if (r.v.on_reports !== undefined) m.onReports = r.v.on_reports as boolean;
+    if (str(r.v.by)) m.by = str(r.v.by);
+    (cs.memos ??= []).push(m);
+  }
+  for (const r of rowsOf("Graph notes")) {
+    const cs = wellOf(r);
+    if (!cs) continue;
+    const g: GraphNotes = (cs.graph ??= {});
+    const kind = str(r.v.kind)!;
+    const stream = str(r.v.stream) as "oil" | "gas" | "water" | undefined;
+    if (kind === "title_top" || kind === "title_bottom") {
+      g.titles ??= { top: [], bottom: [] };
+      g.titles[kind === "title_top" ? "top" : "bottom"].push(str(r.v.text) ?? "");
+    } else if (kind === "note") {
+      if (!str(r.v.month) || num(r.v.rate) == null) fail(r.sheet, r.line, "A note needs month and rate.", "month");
+      else (g.notes ??= []).push({ month: str(r.v.month)!, rate: num(r.v.rate)!, text: str(r.v.text) ?? "", ...(stream ? { stream } : {}) });
+    } else {
+      if (num(r.v.rate) == null) fail(r.sheet, r.line, "A line needs rate.", "rate");
+      else (g.refs ??= []).push({ rate: num(r.v.rate)!, label: str(r.v.text) ?? "", ...(stream ? { stream } : {}) });
+    }
+  }
+
+  // ----- scenarios -----
+  const scenarios: Scenario[] = [];
+  for (const r of rowsOf("Scenarios")) {
+    const id = str(r.v.scenario_id)!;
+    if (scenarios.some((x) => x.id === id)) {
+      fail(r.sheet, r.line, `The scenario ${id} is listed twice.`, "scenario_id");
+      continue;
+    }
+    const sc: Scenario = { id, name: str(r.v.scenario_name) ?? id };
+    const put = (k: keyof Scenario, h: string) => {
+      if (r.v[h] !== undefined) (sc as unknown as Record<string, unknown>)[k] = r.v[h];
+    };
+    put("asOf", "effective_month");
+    put("maxLifeMonths", "max_life_months");
+    put("discount", "discounting");
+    put("discountDate", "discount_date");
+    put("linkSettings", "link_settings");
+    put("linkCases", "link_cases");
+    put("notes", "notes");
+    const deck = str(r.v.price_deck);
+    if (deck != null) {
+      if (deck.toLowerCase() === "flat") sc.deckId = "";
+      else {
+        const d = findBy(decks, deck);
+        if (!d) fail(r.sheet, r.line, `price_deck "${deck}" is not on Price decks.`, "price_deck");
+        else sc.deckId = d.id;
+      }
+    }
+    const use: Partial<Record<Section, string[]>> = {};
+    for (const sec of SECTIONS) if (r.v[`use_${sec}`] !== undefined) use[sec] = r.v[`use_${sec}`] as string[];
+    if (r.v.version_names !== undefined || Object.keys(use).length) sc.qualifiers = { names: (r.v.version_names as string[] | undefined) ?? [], use };
+    const h: Record<string, unknown> = {};
+    for (const [k, col] of [["minIrr", "min_irr_pct"], ["minPvRatio", "min_pv_ratio"], ["maxPayoutYears", "max_payout_years"], ["minPv10", "min_pv10"]] as const) if (r.v[col] !== undefined) h[k] = r.v[col];
+    if (Object.keys(h).length) sc.hurdles = h;
+    if (str(r.v.wells) === "listed") sc.caseIds = [];
+    scenarios.push(sc);
+  }
+  const scByRef = (ref: string) => scenarios.find((x) => x.id === ref) ?? scenarios.find((x) => x.name.toLowerCase() === ref.toLowerCase());
+  for (const sc of scenarios)
+    for (const [k, what] of [["linkSettings", "link_settings"], ["linkCases", "link_cases"]] as const) {
+      const v = sc[k];
+      if (v == null) continue;
+      const hit = scByRef(v);
+      if (!hit || hit === sc) fail("Scenarios", null, `${sc.name}: ${what} "${v}" is not another scenario.`, what);
+      else sc[k] = hit.id;
+    }
+  for (const r of rowsOf("Scenario wells")) {
+    const cs = wellOf(r);
+    const sc = scByRef(str(r.v.scenario_id) ?? "");
+    if (!sc) {
+      fail(r.sheet, r.line, `The scenario ${r.v.scenario_id} is not on Scenarios.`, "scenario_id");
+      continue;
+    }
+    if (!cs) continue;
+    sc.caseIds ??= [];
+    if (sc.caseIds.includes(cs.id)) fail(r.sheet, r.line, `${cs.name} is in ${sc.name} twice.`);
+    else sc.caseIds.push(cs.id);
+  }
+  if (bookExtra.scenarioId != null) {
+    const sc = scByRef(String(bookExtra.scenarioId));
+    if (!sc && String(bookExtra.scenarioId).toLowerCase() !== "default") fail("Project", kv.get("active_scenario")?.line ?? null, `active_scenario "${bookExtra.scenarioId}" is not on Scenarios.`, "active_scenario");
+    bookExtra.scenarioId = sc?.id ?? null;
+  }
+  counts.scenarios = scenarios.length;
+
+  // ----- type curve library -----
+  const typeCurves: SavedTypeCurve[] = [];
+  for (const r of rowsOf("Type curves")) {
+    const id = str(r.v.tc_id)!;
+    if (typeCurves.some((x) => x.id === id)) {
+      fail(r.sheet, r.line, `The type curve ${id} is listed twice.`, "tc_id");
+      continue;
+    }
+    const z = { qi: 0, di: 0, b: 0, dmin: 0 };
+    const t: SavedTypeCurve = { id, name: str(r.v.tc_name) ?? id, created: str(r.v.created) ?? new Date().toISOString(), wells: (r.v.analog_wells as string[] | undefined) ?? [], p10: { oil: { ...z }, gas: { ...z } }, p50: { oil: { ...z }, gas: { ...z } }, p90: { oil: { ...z }, gas: { ...z } } };
+    if (num(r.v.lateral_ft) != null) t.lateralFt = num(r.v.lateral_ft);
+    if (str(r.v.source)) t.source = str(r.v.source) as SavedTypeCurve["source"];
+    if (str(r.v.notes)) t.notes = str(r.v.notes);
+    typeCurves.push(t);
+  }
+  const tcSeen = new Set<string>();
+  for (const r of rowsOf("Type curve rates")) {
+    const t = findBy(typeCurves, str(r.v.tc_id) ?? "");
+    if (!t) {
+      fail(r.sheet, r.line, `The type curve ${r.v.tc_id} is not on Type curves.`, "tc_id");
+      continue;
+    }
+    const pc = str(r.v.percentile) as "p10" | "p50" | "p90";
+    const st = str(r.v.stream) as "oil" | "gas";
+    const k = `${t.id}|${pc}|${st}`;
+    if (tcSeen.has(k)) {
+      fail(r.sheet, r.line, `${t.name} has ${pc} ${st} twice.`);
+      continue;
+    }
+    tcSeen.add(k);
+    t[pc][st] = { qi: num(r.v.qi)!, di: fromPct(num(r.v.di)!), b: num(r.v.b)!, dmin: fromPct(num(r.v.dmin)!), ...(str(r.v.form) ? { form: str(r.v.form) as ArpsParams["form"] } : {}) };
+  }
+  for (const t of typeCurves) for (const pc of ["p10", "p50", "p90"]) for (const st of ["oil", "gas"]) if (!tcSeen.has(`${t.id}|${pc}|${st}`)) fail("Type curve rates", null, `${t.name} has no ${pc} ${st} row.`);
+
+  // ----- drilling schedule -----
+  const order: string[] = [];
+  for (const r of rowsOf("Drilling order")) {
+    const cs = wellOf(r);
+    if (!cs) continue;
+    if (order.includes(cs.id)) fail(r.sheet, r.line, `${cs.name} is on Drilling order twice.`);
+    else order.push(cs.id);
+  }
+  const sch = bookExtra.schedule as Partial<DrillSchedule> | undefined;
+  if (sch || order.length) {
+    const miss = (["rigs", "firstSpud", "daysPerWell", "spudToFirstProdDays"] as const).filter((k) => sch?.[k] == null);
+    if (miss.length) fail("Project", null, `The drilling schedule needs schedule_rigs, schedule_first_spud, schedule_days_per_well and schedule_spud_to_first_prod_days.`);
+    else bookExtra.schedule = { ...sch, order };
+  }
+
   // ----- checks across the well -----
   for (const cs of wells) {
     const f = cs.forecast ?? {};
@@ -786,7 +1134,17 @@ export function readProjectWorkbook(tables: RawTable[], fileName = "project work
   }
 
   if (errors.length) return { book: null, name, errors, warnings, notes, counts };
-  const book = withDefaults({ cases: wells, settings, fields, leases });
+  const book = withDefaults({
+    cases: wells,
+    settings,
+    fields,
+    leases,
+    ...(scenarios.length ? { scenarios } : {}),
+    ...(bookExtra.scenarioId ? { scenarioId: bookExtra.scenarioId as string } : {}),
+    ...(devProjects.length ? { devProjects } : {}),
+    ...(typeCurves.length ? { typeCurves } : {}),
+    ...(bookExtra.schedule ? { schedule: bookExtra.schedule as DrillSchedule } : {}),
+  });
   return { book, name, errors, warnings, notes, counts };
 }
 
