@@ -191,6 +191,9 @@ pub trait Store {
     ) -> impl Future<Output = Result<bool, String>> + Send;
     /// Deletes a document; false when it was not there.
     fn delete_doc(&self, pk: &str, sk: &str) -> impl Future<Output = Result<bool, String>> + Send;
+    /// A person's sign-in email by their `sub`, from the sign-in module's `PROFILE` (teams name people by it,
+    /// because the access token the app sends carries no email). None when it is not known.
+    fn email_of(&self, user: &str) -> impl Future<Output = Result<Option<String>, String>> + Send;
 }
 
 /// What a conditional write expects to find.
