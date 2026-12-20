@@ -208,6 +208,11 @@ export interface SegmentedStream {
   segments: Segment[];
   /** Segments are authored from the forecast start; the engine measures t from first production. */
   shift?: number;
+  /**
+   * A minor product's own end, months from the forecast start (PHDWin's padlock off). Missing: it runs until the case
+   * ends, with the major product.
+   */
+  endMonths?: number | null;
 }
 export const isSegmented = (s: unknown): s is SegmentedStream =>
   !!s &&
@@ -303,6 +308,7 @@ export function rateInSegment(seg: Segment, qi: number, tLocal: number): number 
 }
 export function segmentRate(s: SegmentedStream, tMonths: number): number {
   let t = Math.max(0, tMonths);
+  if (s.endMonths != null && s.endMonths >= 0 && t >= s.endMonths) return 0;
   let carry = 0;
   for (let i = 0; i < s.segments.length; i++) {
     const seg = at(s.segments, i);
@@ -1363,21 +1369,21 @@ export function buildForecast(i: ForecastInput): ForecastParams {
     if (mode !== "type_curve") mode = "manual";
   }
   if (i.segments?.oil?.segments?.length) {
-    oil = { segments: i.segments.oil.segments, shift: tStart };
+    oil = { segments: i.segments.oil.segments, shift: tStart, endMonths: i.segments.oil.endMonths ?? null };
     mode = "segments";
     notes.push(
       `Oil: ${i.segments.oil.segments.length} segment(s) from the forecast start.`,
     );
   }
   if (i.segments?.gas?.segments?.length) {
-    gas = { segments: i.segments.gas.segments, shift: tStart };
+    gas = { segments: i.segments.gas.segments, shift: tStart, endMonths: i.segments.gas.endMonths ?? null };
     mode = "segments";
     notes.push(
       `Gas: ${i.segments.gas.segments.length} segment(s) from the forecast start.`,
     );
   }
   if (i.segments?.water?.segments?.length)
-    water = { segments: i.segments.water.segments, shift: tStart };
+    water = { segments: i.segments.water.segments, shift: tStart, endMonths: i.segments.water.endMonths ?? null };
   const ratios = i.ratios ?? undefined;
   if (ratios?.gor?.length) notes.push("Gas forecast from oil × GOR trend.");
   if (ratios?.wor?.length || ratios?.waterCut?.length)
@@ -1403,6 +1409,12 @@ export interface OwnershipStep {
   month?: string | null;
   payoutMultiple?: number | null;
   payoutUsd?: number | null;
+  /** Payout on the gross (8/8) cash flow instead of the net; with investments or not; with interest on the unpaid
+   * balance and a discount rate on the flows (PHDWin's payout options). */
+  payoutBasis?: "net" | "gross" | null;
+  payoutInvest?: boolean | null;
+  payoutInterest?: number | null;
+  payoutDisc?: number | null;
   /** For `irr`: the step starts once the cash flow so far earns this annual rate (its PV at the rate reaches 0). */
   irrHurdle?: number | null;
   /** For `volume`: the step starts once this much gross BOE has been produced from the first forecast month. */
@@ -1434,6 +1446,17 @@ export const nriOf = (
       );
 /** The triggers that move the interest on a result of the run (not on a date). */
 export const isHurdle = (t: OwnershipStep["trigger"]) => t === "payout" || t === "irr" || t === "volume";
+/** Which interest a stream is figured on: the revenue interest, the working interest, or 8/8 (gross). */
+export type StreamBasis = "nri" | "wi" | "gross";
+export interface Streams {
+  /** Severance and production taxes (and a tax model's dollar rates and local tax). */
+  tax?: StreamBasis | null;
+  adVal?: StreamBasis | null;
+  /** Operating costs: lease operating, water, overhead. */
+  opex?: StreamBasis | null;
+  capex?: StreamBasis | null;
+}
+
 export const simpleOwnership = (wi: number, nri: number): Ownership => ({
   steps: [{ trigger: "start", wi, nri }],
 });
@@ -1445,6 +1468,46 @@ export interface SeveranceRates {
   gas: number;
   ngl?: number;
   note?: string;
+  /** A dollar rate on top of the percentage (PHDWin's StateTaxOilDollarRate): $ a barrel of oil and NGL, $ an mcf of gas. */
+  oilPerBbl?: number | null;
+  gasPerMcf?: number | null;
+  /** Local (county, school, ad valorem) tax, a fraction of revenue, on top. */
+  local?: number | null;
+  /** Sliding scales and tranches: the oil or gas rate set by price or by daily rate (see scaledRate). */
+  scales?: TaxScale[] | null;
+  /** A balance pool: dollars of tax credit used up month by month before any of these taxes is paid. */
+  creditPool?: number | null;
+}
+/** A sliding scale (the whole volume at the tier's rate) or tranches (each slice of the daily rate at its own rate). */
+export interface TaxScale {
+  stream: "oil" | "gas";
+  by: "price" | "rate";
+  kind: "sliding" | "tranche";
+  /** In order; the last may have upTo null (no top). Price in $/bbl or $/mcf; rate in bbl/d or mcf/d, gross. */
+  tiers: { upTo: number | null; rate: number }[];
+}
+/** The rate a scale gives at this price and gross daily rate. */
+export function scaledRate(sc: TaxScale, price: number, perDay: number): number {
+  const v = sc.by === "price" ? price : perDay;
+  const tiers = sc.tiers.length ? sc.tiers : [{ upTo: null, rate: 0 }];
+  if (sc.kind === "sliding" || sc.by === "price") {
+    const t = tiers.find((x) => x.upTo == null || v <= x.upTo) ?? tiers[tiers.length - 1]!;
+    return t.rate;
+  }
+  // Tranches on the daily rate: the first upTo at the first rate, the next slice at the next, and so on.
+  if (!(v > 0)) return tiers[0]!.rate;
+  let left = v;
+  let from = 0;
+  let tax = 0;
+  for (const t of tiers) {
+    const top = t.upTo ?? Infinity;
+    const slice = Math.max(0, Math.min(left, top - from));
+    tax += slice * t.rate;
+    left -= slice;
+    from = top;
+    if (left <= 0) break;
+  }
+  return tax / v;
 }
 export interface StateSeverance {
   state: string;
@@ -1455,7 +1518,10 @@ export interface StateSeverance {
   incentives: Record<string, SeveranceRates & { label: string }>;
 }
 export interface SeveranceChoice {
-  source: "market" | "state" | "case";
+  /** `model`: a tax model of the project's (settings.taxModels), resolved into `model` before the run. */
+  source: "market" | "state" | "case" | "model";
+  modelId?: string | null;
+  model?: (SeveranceRates & { name?: string }) | null;
   state?: string | null;
   incentive?: string | null;
   incentiveUntil?: string | null;
@@ -1468,6 +1534,8 @@ export interface SeveranceResult {
   gas: number;
   ngl: number;
   basis: string;
+  /** The rest of the model, when it has them. */
+  extra?: Pick<SeveranceRates, "oilPerBbl" | "gasPerMcf" | "local" | "scales" | "creditPool"> | null;
   /** Ruling 60, defect 23: said when NGL falls back to the oil rate. */
   nglNote: string | null;
 }
@@ -1488,13 +1556,17 @@ export function severanceFor(
     gas: number,
     ngl: number | null | undefined,
     basis: string,
+    extra?: SeveranceRates | null,
   ): SeveranceResult => ({
     oil,
     gas,
     ngl: ngl ?? oil,
     basis,
     nglNote: ngl == null ? NGL_FALLBACK : null,
+    extra: extra && (extra.oilPerBbl || extra.gasPerMcf || extra.local || extra.scales?.length || extra.creditPool) ? extra : null,
   });
+  if (choice.source === "model" && choice.model)
+    return out(choice.model.oil, choice.model.gas, choice.model.ngl, choice.model.name ?? "tax model", choice.model);
   if (choice.source === "case" && choice.oil != null && choice.gas != null)
     return out(choice.oil, choice.gas, choice.ngl, "case");
   if (choice.source === "state" && choice.state) {
@@ -1505,12 +1577,13 @@ export function severanceFor(
         inc &&
         (!choice.incentiveUntil || month <= choice.incentiveUntil.slice(0, 7));
       if (active && inc)
-        return out(inc.oil, inc.gas, inc.ngl, `${st.state} · ${inc.label}`);
+        return out(inc.oil, inc.gas, inc.ngl, `${st.state} · ${inc.label}`, { ...st.base, ...inc });
       return out(
         st.base.oil,
         st.base.gas,
         st.base.ngl,
         `${st.state} statutory`,
+        st.base,
       );
     }
   }
@@ -1580,6 +1653,8 @@ export function incomeTaxRows(
     overhead: number;
     capex: number;
     capexSplit?: { capex: number; idc: number };
+  /** Capital this month that goes into service later: its tangible part starts depreciating `months` on. */
+  capexLater?: { usd: number; months: number }[];
     aro: number;
     netOil: number;
     netGas: number;
@@ -1605,13 +1680,23 @@ export function incomeTaxRows(
     const deferredIdc = idc * (1 - p.idcExpensePct);
     for (let k = 0; k < 60 && i + k < rows.length; k++)
       idcDeferred[i + k] = at(idcDeferred, i + k) + deferredIdc / 60;
+    // Capital that goes into service later depreciates from then (its tangible share, pro rata).
+    const tangShare = capex > 0 ? tangible / capex : 0;
+    const parts: { amt: number; from: number }[] = [];
+    let later = 0;
+    for (const l of row.capexLater ?? []) {
+      parts.push({ amt: l.usd * tangShare, from: i + l.months });
+      later += l.usd * tangShare;
+    }
+    parts.push({ amt: tangible - later, from: i });
     if (p.tangibleMethod === "macrs7") {
-      for (let y = 0; y < MACRS_7.length; y++)
-        for (let m = 0; m < 12; m++) {
-          const idx = i + y * 12 + m;
-          if (idx < rows.length)
-            dep[idx] = at(dep, idx) + (tangible * at(MACRS_7, y)) / 12;
-        }
+      for (const part of parts)
+        for (let y = 0; y < MACRS_7.length; y++)
+          for (let m = 0; m < 12; m++) {
+            const idx = part.from + y * 12 + m;
+            if (idx < rows.length)
+              dep[idx] = at(dep, idx) + (part.amt * at(MACRS_7, y)) / 12;
+          }
     } else basisLeft += tangible;
   });
   return rows.map((r, i) => {
@@ -1908,7 +1993,11 @@ export interface CaseEconInput {
   loeVarBoe: number;
   overheadPerMonth: number;
   /** `intangiblePct`: the intangible (IDC) share of this investment for income tax; missing uses the tax's IDC share. */
-  capex: { month: string; usd: number; note?: string; escalate?: boolean; intangiblePct?: number | null }[];
+  /**
+   * `wi`: this investment's own working interest (PHDWin's custom interest) instead of the case's. `inServiceMonths`:
+   * months after it is spent before it goes into service, when its tangible part starts to depreciate.
+   */
+  capex: { month: string; usd: number; note?: string; escalate?: boolean; intangiblePct?: number | null; wi?: number | null; inServiceMonths?: number | null }[];
   aroUsd: number;
   salvageUsd?: number;
   waterDisposalPerBbl?: number | null;
@@ -1921,6 +2010,8 @@ export interface CaseEconInput {
   adValPct?: number | null;
   severance?: SeveranceChoice | null;
   severanceTable?: Record<string, StateSeverance>;
+  /** PHDWin's Streams settings: which interest each stream is figured on. Missing: taxes on NRI, costs on WI. */
+  streams?: Streams | null;
   tax?: IncomeTaxParams | null;
   adjust?: Adjust | null;
   startMonth?: string | null;
@@ -2096,6 +2187,8 @@ export interface EconRow {
   npi?: number;
   /** Capital this month that carries its own intangible share, and that intangible amount (income tax). */
   capexSplit?: { capex: number; idc: number };
+  /** Capital this month that goes into service later: its tangible part starts depreciating `months` on. */
+  capexLater?: { usd: number; months: number }[];
 }
 export interface CaseEcon {
   id: string;
@@ -2346,15 +2439,15 @@ export function runCase(input: CaseEconInput): CaseEcon {
   const price = deckReader(c.deck, c.deckExtend);
   const warnings: string[] = [];
 
-  const capexBy = new Map<string, { usd: number; escalate: boolean; idc: number | null }[]>();
-  const pushCap = (month: string, usd: number, escalate = true, idc: number | null = null) => {
+  const capexBy = new Map<string, { usd: number; escalate: boolean; idc: number | null; wi: number | null; svc: number }[]>();
+  const pushCap = (month: string, usd: number, escalate = true, idc: number | null = null, wi: number | null = null, svc = 0) => {
     const k = addMonths(month.slice(0, 7), delay);
     const arr = capexBy.get(k) ?? [];
-    arr.push({ usd: usd * capMult, escalate, idc });
+    arr.push({ usd: usd * capMult, escalate, idc, wi, svc });
     capexBy.set(k, arr);
   };
   for (const k of c.capex ?? [])
-    if (k.month) pushCap(k.month, k.usd, k.escalate !== false, k.intangiblePct ?? null);
+    if (k.month) pushCap(k.month, k.usd, k.escalate !== false, k.intangiblePct ?? null, k.wi ?? null, Math.max(0, Math.round(k.inServiceMonths ?? 0)));
   const conv = c.conventions ?? null;
   const calendar = conv?.volumes === "calendar";
   // scaleCase folded the case multiplier into these.
@@ -2408,6 +2501,8 @@ export function runCase(input: CaseEconInput): CaseEcon {
   let stepIdx = 0;
   let payoutCum = 0;
   let payoutCapex = 0;
+  let payoutBal = 0;
+  let payoutK = 0;
   let reversionMonth: string | null = null;
   const stepAt = (m: string) => {
     for (let s = stepIdx + 1; s < own.steps.length; s++) {
@@ -2427,6 +2522,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
   let hit = false;
   let limitReason: string | null = null;
   let nglNote: string | null = null;
+  let poolLeft = Number.NaN;
   const crownSt: CrownState = { cumRevCad: c.crown?.priorRevenueCad ?? Number.NaN, cumOilM3: (c.cumOil ?? 0) * M3_PER_BBL };
   for (let i = 0; i < n; i++) {
     const m = addMonths(start, i);
@@ -2461,15 +2557,18 @@ export function runCase(input: CaseEconInput): CaseEcon {
     const eOf = (k: keyof CostsAt["since"]) =>
       cs.since[k] === escFrom ? e : escSince(cs.since[k], m);
     // Ruling 58, defect 22: a cost-free interest never bears capital.
-    const capex =
-      (capexBy.get(m) ?? []).reduce(
-        (a, k) => a + k.usd * (k.escalate ? eCap : 1),
-        0,
-      ) * (isWI ? capWi : 0);
+    const st = c.streams;
+    const capShare = (k: { wi: number | null }) => (st?.capex === "nri" ? nri : st?.capex === "gross" ? 1 : (k.wi ?? capWi));
+    const capex = isWI
+      ? (capexBy.get(m) ?? []).reduce((a, k) => a + k.usd * (k.escalate ? eCap : 1) * capShare(k), 0)
+      : 0;
     let capexSplit: { capex: number; idc: number } | undefined;
+    let capexLater: { usd: number; months: number }[] | undefined;
     for (const k of capexBy.get(m) ?? []) {
-      if (k.idc == null || !isWI) continue;
-      const amt = k.usd * (k.escalate ? eCap : 1) * capWi;
+      if (!isWI) continue;
+      const amt = k.usd * (k.escalate ? eCap : 1) * capShare(k);
+      if (k.svc > 0) (capexLater ??= []).push({ usd: amt, months: k.svc });
+      if (k.idc == null) continue;
       capexSplit = { capex: (capexSplit?.capex ?? 0) + amt, idc: (capexSplit?.idc ?? 0) + amt * k.idc };
     }
 
@@ -2595,16 +2694,40 @@ export function runCase(input: CaseEconInput): CaseEcon {
     if (sev.nglNote && ngl > 0) nglNote = sev.nglNote;
     const adv = c.adValPct ?? mk.ad_val_pct;
     // Ruling 60, defect 23: NGL at its own severance rate.
+    // Streams settings: taxes on another interest than the revenue interest.
+    const onBasis = (b: StreamBasis | null | undefined, n: number) => (b === "wi" ? wi : b === "gross" ? 1 : n);
+    const taxB = st?.tax ?? "nri";
+    const advB = st?.adVal ?? "nri";
     let taxes =
-      (oneNri
-        ? (oil * oilPrice * sev.oil +
-            gas * gasPrice * sev.gas +
-            ngl * nglPrice * sev.ngl) *
-          nri
-        : oil * oilPrice * sev.oil * nriO +
-          gas * gasPrice * sev.gas * nriG +
-          ngl * nglPrice * sev.ngl * nriN) +
-      grossRev * adv;
+      (taxB === "nri"
+        ? oneNri
+          ? (oil * oilPrice * sev.oil + gas * gasPrice * sev.gas + ngl * nglPrice * sev.ngl) * nri
+          : oil * oilPrice * sev.oil * nriO + gas * gasPrice * sev.gas * nriG + ngl * nglPrice * sev.ngl * nriN
+        : (oil * oilPrice * sev.oil + gas * gasPrice * sev.gas + ngl * nglPrice * sev.ngl) * onBasis(taxB, nri)) +
+      (advB === "nri" ? grossRev * adv : (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * onBasis(advB, nri) * adv);
+    // A tax model's dollar rates, local tax, sliding scales and tranches, and its balance (credit) pool.
+    if (sev.extra) {
+      const x = sev.extra;
+      const nO = onBasis(taxB, oneNri ? nri : nriO);
+      const nG = onBasis(taxB, oneNri ? nri : nriG);
+      const nN = onBasis(taxB, oneNri ? nri : nriN);
+      const localBase = taxB === "nri" ? grossRev : (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * onBasis(taxB, nri);
+      taxes += (oil * nO + ngl * nN) * (x.oilPerBbl ?? 0) + gas * nG * (x.gasPerMcf ?? 0) + localBase * (x.local ?? 0);
+      for (const sc of x.scales ?? []) {
+        const vol = sc.stream === "oil" ? oil : gas;
+        const price = sc.stream === "oil" ? oilPrice : gasPrice;
+        const nn = sc.stream === "oil" ? nO : nG;
+        const base = sc.stream === "oil" ? sev.oil : sev.gas;
+        // The scale replaces the stream's flat rate.
+        taxes += vol * price * nn * (scaledRate(sc, price, vol / days) - base);
+      }
+      if (x.creditPool && x.creditPool > 0) {
+        if (Number.isNaN(poolLeft)) poolLeft = x.creditPool;
+        const use = Math.min(poolLeft, Math.max(0, taxes));
+        taxes -= use;
+        poolLeft -= use;
+      }
+    }
     // Canada: the Crown takes its royalty on the working interest's Crown share, at this month's rates.
     let crown = 0;
     let crownOil = 0;
@@ -2627,6 +2750,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
     }
     const boe8 = oil + gas / knobs.boeGas + ngl;
     const producing = !dead && t >= 0;
+    const opW = st?.opex === "nri" ? nri : st?.opex === "gross" ? 1 : wi;
     const unitLoe = cs.loeOilBbl * oil + cs.loeGasMcf * gas;
     let loe =
       producing && isWI
@@ -2637,13 +2761,13 @@ export function runCase(input: CaseEconInput): CaseEcon {
               cs.loeGasMcf * gas * eOf("loeGasMcf") +
               addLoe * e) *
             loeMult *
-            wi
-          : (cs.loeFixed + cs.loeVarBoe * boe8 + unitLoe + addLoe) * loeMult * e * wi
+            opW
+          : (cs.loeFixed + cs.loeVarBoe * boe8 + unitLoe + addLoe) * loeMult * e * opW
         : 0;
     let wCost =
-      producing && isWI ? water * cs.waterPerBbl * loeMult * eOf("waterPerBbl") * wi : 0;
+      producing && isWI ? water * cs.waterPerBbl * loeMult * eOf("waterPerBbl") * opW : 0;
     let overhead =
-      producing && isWI ? cs.overheadPerMonth * ohMult * eOf("overheadPerMonth") * wi : 0;
+      producing && isWI ? cs.overheadPerMonth * ohMult * eOf("overheadPerMonth") * opW : 0;
     let aro = 0;
     let salvage = 0;
     let opCf = grossRev - taxes - loe - wCost - overhead;
@@ -2727,7 +2851,17 @@ export function runCase(input: CaseEconInput): CaseEcon {
       hurdleFlows.push(opCf - capex);
       const nxt = at(own.steps, nextIdx);
       let reached: boolean;
-      if (nxt.trigger === "volume") reached = hurdleBoe >= (nxt.cumBoe ?? Number.POSITIVE_INFINITY);
+      const opts = nxt.trigger === "payout" && (nxt.payoutBasis === "gross" || nxt.payoutInvest === false || nxt.payoutInterest || nxt.payoutDisc);
+      if (opts) {
+        // PHDWin's payout options: the balance still to pay out grows at the interest rate; flows count discounted.
+        const g = nxt.payoutBasis === "gross" && wi > 0 ? 1 / wi : 1;
+        const df = nxt.payoutDisc ? 1 / (1 + nxt.payoutDisc) ** ((payoutK + 0.5) / 12) : 1;
+        const ri = nxt.payoutInterest ? (1 + nxt.payoutInterest) ** (1 / 12) - 1 : 0;
+        const inv = nxt.payoutInvest === false ? 0 : capex * (nxt.payoutMultiple ?? 1);
+        payoutBal = payoutBal * (1 + ri) + (inv - opCf) * g * df;
+        payoutK++;
+        reached = nxt.payoutInvest === false ? opCf > 0 : payoutCapex > 0 && payoutBal <= 0;
+      } else if (nxt.trigger === "volume") reached = hurdleBoe >= (nxt.cumBoe ?? Number.POSITIVE_INFINITY);
       else if (nxt.trigger === "irr") {
         // Earned the hurdle rate: the flows so far, discounted at it, are worth at least nothing.
         const rm = (1 + (nxt.irrHurdle ?? 0)) ** (1 / 12) - 1;
@@ -2782,6 +2916,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
       ...(crown > 0 ? { crown } : {}),
       ...(npiPaid > 0 ? { npi: npiPaid } : {}),
       ...(capexSplit && capex > 0 ? { capexSplit } : {}),
+      ...(capexLater && capex > 0 ? { capexLater } : {}),
     });
     if (dead && [...capexBy.keys()].every((k) => k <= m)) break;
   }

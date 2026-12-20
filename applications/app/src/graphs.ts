@@ -24,6 +24,10 @@ export interface GraphSetup {
   scale: Scale;
   x: XAxis;
   curves: Record<CurveKey, CurveStyle>;
+  /** Years of forecast drawn past the last history (missing: 20). */
+  years?: number;
+  /** Kept with the project rather than in this browser. */
+  project?: boolean;
 }
 
 export const CURVES: { key: CurveKey; stream: Stream; label: string }[] = [
@@ -58,12 +62,25 @@ export const DEFAULT_CURVES: Record<CurveKey, CurveStyle> = {
   waterFc: { ...fc(WATER), dash: "dash" },
 };
 
+function only(stream: Stream): Record<CurveKey, CurveStyle> {
+  const out = { ...DEFAULT_CURVES };
+  for (const c of CURVES) if (c.stream !== stream) out[c.key] = { ...out[c.key], show: false };
+  return out;
+}
 export const BUILT_IN: GraphSetup[] = [
   { id: "rate-time-semilog", name: "Rate vs time, semi-log", builtIn: true, scale: "semilog", x: "date", curves: DEFAULT_CURVES },
   { id: "rate-time-cartesian", name: "Rate vs time, Cartesian", builtIn: true, scale: "cartesian", x: "date", curves: DEFAULT_CURVES },
   { id: "rate-cumoil-semilog", name: "Rate vs cumulative oil, semi-log", builtIn: true, scale: "semilog", x: "cumOil", curves: DEFAULT_CURVES },
   { id: "rate-cumgas-semilog", name: "Rate vs cumulative gas, semi-log", builtIn: true, scale: "semilog", x: "cumGas", curves: DEFAULT_CURVES },
   { id: "rate-months-loglog", name: "Log-log rate vs months on production", builtIn: true, scale: "loglog", x: "months", curves: DEFAULT_CURVES },
+  // PHDWin's standard graphs: 30- and 70-year rate-time, and single-product plots.
+  { id: "rate-time-30y", name: "Rate vs time, 30 years", builtIn: true, scale: "semilog", x: "date", curves: DEFAULT_CURVES, years: 30 },
+  { id: "rate-time-70y", name: "Rate vs time, 70 years", builtIn: true, scale: "semilog", x: "date", curves: DEFAULT_CURVES, years: 70 },
+  { id: "oil-time-semilog", name: "Oil only, semi-log", builtIn: true, scale: "semilog", x: "date", curves: only("oil") },
+  { id: "gas-time-semilog", name: "Gas only, semi-log", builtIn: true, scale: "semilog", x: "date", curves: only("gas") },
+  { id: "water-time-semilog", name: "Water only, semi-log", builtIn: true, scale: "semilog", x: "date", curves: only("water") },
+  { id: "rate-months-semilog", name: "Rate vs months on production, semi-log", builtIn: true, scale: "semilog", x: "months", curves: DEFAULT_CURVES },
+  { id: "rate-cumoil-cartesian", name: "Rate vs cumulative oil, Cartesian", builtIn: true, scale: "cartesian", x: "cumOil", curves: DEFAULT_CURVES },
 ];
 
 const KEY_TEMPLATES = "aisopach-forecast/graph-templates";
@@ -95,6 +112,7 @@ export function normalise(s: Partial<GraphSetup> & { id: string; name: string })
     scale: s.scale && s.scale in SCALE_LABEL ? s.scale : "semilog",
     x: s.x && s.x in X_LABEL ? s.x : "date",
     curves,
+    ...(typeof s.years === "number" && s.years > 0 ? { years: s.years } : {}),
   };
 }
 
@@ -109,9 +127,25 @@ export function subscribe(f: () => void) {
 }
 export const currentSetup = () => current;
 export const savedTemplates = () => saved;
+// Setups kept with the open project (Settings.graphSetups): everyone on the project sees them.
+let projectSaved: GraphSetup[] = [];
+let projectWrite: ((list: GraphSetup[]) => void) | null = null;
+const rebuild = () => {
+  all = [...BUILT_IN, ...projectSaved, ...saved.filter((x) => !projectSaved.some((p) => p.id === x.id))];
+};
 let all: GraphSetup[] = [...BUILT_IN, ...saved];
-/** Built-in templates, then the evaluator's own. The same array until one is saved or deleted. */
+/** Built-in templates, then the project's, then the evaluator's own. The same array until one is saved or deleted. */
 export const templates = () => all;
+export const projectTemplates = () => projectSaved;
+/** The open project's setups and how to write them back (App calls this when the project changes). */
+export function bindProjectSetups(list: GraphSetup[] | null | undefined, write: ((list: GraphSetup[]) => void) | null) {
+  const next = (list ?? []).map((x) => ({ ...normalise(x), project: true }));
+  projectWrite = write;
+  if (JSON.stringify(next) === JSON.stringify(projectSaved)) return;
+  projectSaved = next;
+  rebuild();
+  emit();
+}
 
 /** Change the setup in use (every production graph follows it). */
 export function applySetup(next: GraphSetup) {
@@ -120,18 +154,27 @@ export function applySetup(next: GraphSetup) {
   emit();
 }
 /** Save the setup in use as a named template; a template of the same name is replaced. */
-export function saveTemplate(name: string): GraphSetup {
+export function saveTemplate(name: string, toProject = false): GraphSetup {
   const clean = name.trim() || "My graph";
   const t: GraphSetup = { ...current, id: `t-${clean.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name: clean, builtIn: undefined };
-  saved = [...saved.filter((x) => x.id !== t.id), t];
-  all = [...BUILT_IN, ...saved];
-  write(KEY_TEMPLATES, saved);
+  if (toProject && projectWrite) {
+    projectSaved = [...projectSaved.filter((x) => x.id !== t.id), { ...t, project: true }];
+    projectWrite(projectSaved.map(({ project: _p, ...x }) => x));
+  } else {
+    saved = [...saved.filter((x) => x.id !== t.id), t];
+    write(KEY_TEMPLATES, saved);
+  }
+  rebuild();
   applySetup(t);
   return t;
 }
 export function deleteTemplate(id: string) {
+  if (projectSaved.some((x) => x.id === id) && projectWrite) {
+    projectSaved = projectSaved.filter((x) => x.id !== id);
+    projectWrite(projectSaved.map(({ project: _p, ...x }) => x));
+  }
   saved = saved.filter((x) => x.id !== id);
-  all = [...BUILT_IN, ...saved];
+  rebuild();
   write(KEY_TEMPLATES, saved);
   if (current.id === id) applySetup(BUILT_IN[0] as GraphSetup);
   else emit();
@@ -206,7 +249,7 @@ export function axisRange(values: number[], log: boolean): [number, number] {
 // cumulative volume, rate against time on semi-log, log-log rate against months, and rate against time on a
 // Cartesian scale. Each pane keeps its own template; the choice and the layout are kept in this browser.
 
-export type Layout = "four" | "one";
+export type Layout = "four" | "one" | "none";
 const KEY_PANES = "aisopach-forecast/graph-panes";
 const KEY_LAYOUT = "aisopach-forecast/graph-layout";
 /** "cum" in the first pane means cumulative of the well's main stream (gas for a gas well, oil otherwise). */
@@ -216,7 +259,10 @@ let panes: string[] = (() => {
   const v = read<unknown>(KEY_PANES, null);
   return Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === "string") ? (v as string[]) : DEFAULT_PANES;
 })();
-let layout: Layout = read<Layout>(KEY_LAYOUT, "four") === "one" ? "one" : "four";
+let layout: Layout = (() => {
+  const v = read<Layout>(KEY_LAYOUT, "four");
+  return v === "one" || v === "none" ? v : "four";
+})();
 
 export const paneIds = () => panes;
 export const currentLayout = () => layout;

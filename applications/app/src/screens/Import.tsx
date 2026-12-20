@@ -3,7 +3,7 @@ import { readSource, type Source } from "../ariesimport.ts";
 import { ProjectImport } from "./ProjectImport.tsx";
 import { MergePanel } from "./MergePanel.tsx";
 import { FIELD_LABEL, type Field, type Layout, parseCsv } from "../engine/parse.ts";
-import { HAND_FIELDS, type ImportLayout, layoutFrom, matchLayout, type Overwrite, OVERWRITE_LABEL } from "../importplus.ts";
+import { decodeText, ENCODING_LABEL, folderFiles, HAND_FIELDS, type ImportLayout, layoutFrom, matchLayout, type Overwrite, OVERWRITE_LABEL, type TextEncoding } from "../importplus.ts";
 import { newId } from "../workbench.ts";
 import type { ExtractProposal, MapProposal } from "../live/api.ts";
 import {
@@ -57,6 +57,7 @@ export function Import({
   const [staged, setStaged] = useState<Source[]>([]);
   const [over, setOver] = useState(false);
   const [overwrite, setOverwrite] = useState<Overwrite>("months");
+  const [encoding, setEncoding] = useState<TextEncoding>("auto");
   const patch = (id: number, p: Partial<Row>) => setResults((rs) => rs.map((r) => (r.id === id ? { ...r, ...p } : r)));
 
   async function take(files: FileList | File[]) {
@@ -67,7 +68,7 @@ export function Import({
       const route = routeFile(f.name, head);
       const base = { file: f.name, added: 0, merged: 0, wells: 0, months: 0, vendor: null };
       if (route === "text") {
-        const text = await f.text();
+        const text = decodeText(new Uint8Array(await f.arrayBuffer()), encoding);
         const src = readSource(f.name, text);
         if (src) {
           setStaged((xs) => [...xs.filter((x) => x.file !== f.name), src]);
@@ -178,6 +179,30 @@ export function Import({
         </span>
       </label>
       <div className="row importopts">
+        <label className="button">
+          Import a whole folder
+          <input
+            type="file"
+            className="sr"
+            multiple
+            {...{ webkitdirectory: "", directory: "" }}
+            onChange={(e) => {
+              const fs = folderFiles(Array.from(e.target.files ?? []));
+              e.target.value = "";
+              if (fs.length) void take(fs);
+            }}
+          />
+        </label>
+        <label className="field inline">
+          <span>Text encoding</span>
+          <select value={encoding} onChange={(e) => setEncoding(e.target.value as TextEncoding)}>
+            {(Object.keys(ENCODING_LABEL) as TextEncoding[]).map((k) => (
+              <option key={k} value={k}>
+                {ENCODING_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="field inline">
           <span>Months a well already has</span>
           <select value={overwrite} onChange={(e) => setOverwrite(e.target.value as Overwrite)}>

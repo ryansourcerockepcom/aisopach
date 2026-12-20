@@ -4,14 +4,15 @@
 // Report batches run any set of them (and the ready-made ones) together into one workbook.
 // Pure: book and runs in, ReportTable out.
 
-import { addMonths, RESOURCE_CATEGORIES, RESOURCE_CATEGORY_LABEL, type ResourceCategory } from "./engine/engine.ts";
+import { addMonths, type SeveranceChoice, severanceFor, RESOURCE_CATEGORIES, RESOURCE_CATEGORY_LABEL, type ResourceCategory } from "./engine/engine.ts";
 import { lookback } from "./banks.ts";
 import { idCodesOf, reportNotes } from "./casedata.ts";
 import { attrOf, type GroupField } from "./operators.ts";
+import { inScenario, scenariosOf } from "./scenarios.ts";
 import { SECTIONS, SECTION_LABEL, useLabel, versionFor } from "./qualifiers.ts";
 import type { ReportTable, Row } from "./reports.ts";
 import { UNIT_LABEL } from "./units.ts";
-import { type Book, type CaseRun, outOfTotals, type WellCase } from "./workbench.ts";
+import { type Book, type CaseRun, marketFor, outOfTotals, stateTaxTable, type WellCase } from "./workbench.ts";
 
 export type MoreId =
   | "waterfall"
@@ -27,7 +28,8 @@ export type MoreId =
   | "memos"
   | "scenarios"
   | "migration"
-  | "membership";
+  | "membership"
+  | "statics";
 
 export interface MoreOpts {
   /** Shares: what to split by. */
@@ -61,6 +63,7 @@ export const MORE_REPORTS: { id: MoreId; label: string; what: string }[] = [
   { id: "scenarios", label: "Scenario", what: "Net reserves and PV10 of every well under each scenario side by side" },
   { id: "migration", label: "Reserve migration", what: "Wells that changed category since a booking, and the reserves that moved" },
   { id: "membership", label: "Scenario membership", what: "Which version of each section every well runs on" },
+  { id: "statics", label: "Static variables", what: "The tax rates each well runs on: where they come from, severance by product, dollar rates, local and ad valorem" },
 ];
 
 const live = (book: Book, runs: Map<string, CaseRun>) => {
@@ -101,6 +104,8 @@ export function buildMore(id: MoreId, book: Book, runs: Map<string, CaseRun>, o:
       return migration(book, runs, o.bookingId);
     case "membership":
       return membership(book);
+    case "statics":
+      return staticVariables(book);
   }
 }
 
@@ -552,6 +557,14 @@ export function membership(book: Book): ReportTable {
       .join("; ");
     return r;
   });
+  const scs = scenariosOf(book);
+  if (scs.length > 1) {
+    for (const sc of scs) cols.push({ key: `sc_${sc.id}`, label: sc.name, kind: "text" });
+    for (const r of rows) {
+      const c = book.cases.find((x) => x.id === r._id);
+      for (const sc of scs) r[`sc_${sc.id}`] = c && inScenario(book, sc, c) ? "Yes" : "";
+    }
+  }
   return { title: "Scenario membership", subtitle: `Versions in use: ${useLabel(q)}`, cols, rows };
 }
 
@@ -562,4 +575,52 @@ export interface ReportBatch {
   id: string;
   name: string;
   items: string[];
+}
+
+// ---------- static variables ----------
+
+/** PHDWin's Static Variables report: the tax rates each case runs on, and where they come from. */
+export function staticVariables(book: Book): ReportTable {
+  const st = book.settings;
+  const table = stateTaxTable(st);
+  const cols: ReportTable["cols"] = [
+    { key: "well", label: "Well", kind: "text" },
+    { key: "state", label: "State", kind: "text" },
+    { key: "source", label: "Tax rates from", kind: "text" },
+    { key: "oil", label: "Oil severance", kind: "pct" },
+    { key: "gas", label: "Gas severance", kind: "pct" },
+    { key: "ngl", label: "NGL severance", kind: "pct" },
+    { key: "perBbl", label: "$ a bbl", kind: "num" },
+    { key: "perMcf", label: "$ an mcf", kind: "num" },
+    { key: "local", label: "Local", kind: "pct" },
+    { key: "adval", label: "Ad valorem", kind: "pct" },
+  ];
+  const rows = [...book.cases].sort(byCat).map((c) => {
+    const mk = marketFor(c, st);
+    const e = c.econ ?? {};
+    const model = e.taxModelId ? (st.taxModels ?? []).find((m) => m.id === e.taxModelId) : null;
+    const choice: SeveranceChoice = model
+      ? { source: "model", model }
+      : e.severance?.state
+        ? { source: "state", state: e.severance.state, incentive: e.severance.incentive ?? null, incentiveUntil: e.severance.until ?? null }
+        : { source: "market" };
+    const r = severanceFor(choice, { ...mk, ...(e.market ?? {}) }, st.asOf, table);
+    const x = r.extra ?? null;
+    const row: Row = {
+      _id: c.id,
+      well: c.name,
+      state: c.state ?? "",
+      source: model ? `Model: ${model.name}` : r.basis === "market" ? "Project or area rates" : r.basis,
+      oil: r.oil,
+      gas: r.gas,
+      ngl: r.ngl,
+      perBbl: x?.oilPerBbl ?? null,
+      perMcf: x?.gasPerMcf ?? null,
+      local: x?.local ?? null,
+      adval: (e.market?.ad_val_pct ?? mk.ad_val_pct) || null,
+    };
+    if (x?.scales?.length) row.source += " (with sliding scales)";
+    return row;
+  });
+  return { title: "Static variables", subtitle: "Tax rates by well", cols, rows };
 }

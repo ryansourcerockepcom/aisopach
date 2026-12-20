@@ -4054,6 +4054,53 @@ ul.checks { list-style: none; padding-left: 0; }
   align-items: center;
 }
 
+/* Segments edited on their own graph (SegmentGraph.tsx). */
+.seggraph svg { width: 100%; height: auto; outline: none; }
+.seggraph svg:focus-visible { box-shadow: 0 0 0 2px var(--accent, #2f6fde); }
+.seggraph .hist.oil { fill: #2e8b57; } .seggraph .hist.gas { fill: #c0392b; } .seggraph .hist.water { fill: #2f6fde; }
+.seggraph .fc.oil { stroke: #2e8b57; } .seggraph .fc.gas { stroke: #c0392b; } .seggraph .fc.water { stroke: #2f6fde; }
+.seggraph .fc { cursor: pointer; }
+.seggraph .handle { stroke: currentColor; cursor: move; }
+.seggraph .refline { stroke: var(--ink-3, #999); }
+.seggraph .walkline { stroke: #16a085; stroke-width: 1.5; }
+
+/* Combo graph report: the list and the clicked well's graph side by side. */
+.combograph { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.combograph .combopane { position: sticky; top: 8px; }
+@media (max-width: 1100px) { .combograph { grid-template-columns: 1fr; } }
+
+/* ---- Ocean look (a fourth theme, after PHDWin's four): the classic layout in cool blues with a pale blue ribbon. ---- */
+:root[data-look="classic"][data-skin="ocean"] {
+  --ink-0: #d9e4ef;
+  --ink-1: #ffffff;
+  --ink-2: #edf3f9;
+  --phos: #0b4f8a;
+  --phos-g: #cfe1f3;
+  --white: #0f1b2a;
+  --fog: #3c4f63;
+  --dim: #5f7387;
+  --rule: #a9bdd2;
+  --btn-face: linear-gradient(#ffffff, #dde8f3);
+  --btn-face-hover: linear-gradient(#f4f9ff, #cfe2f6);
+  --btn-edge: #9fb6cd;
+  --btn-edge-hover: #2f6fa8;
+  --btn-pri: linear-gradient(#2c6fb0, #0b4f8a);
+  --btn-pri-hover: linear-gradient(#3a7fc2, #0f5c9e);
+  --btn-pri-edge: #083d6b;
+}
+[data-skin="ocean"] .top {
+  background: linear-gradient(#e6f0fa, #cddff1);
+}
+
+/* Risk tree rows: name, how they combine or the chance, the result, then the buttons, on one line. */
+.risknode > .row {
+  align-items: center;
+  margin: 2px 0;
+}
+.risknode .field.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
 /* Saved to the server: a small status button in the top bar (screens/CloudChip.tsx). */
 .cloudchip {
   display: inline-flex;

@@ -13,7 +13,13 @@ export const STATE_SEVERANCE: Record<string, StateSeverance> = {
   TX: st(
     "TX",
     "Texas",
-    { oil: 0.046, gas: 0.075, note: "4.6% oil, 7.5% gas, on market value." },
+    {
+      oil: 0.046,
+      gas: 0.075,
+      oilPerBbl: 0.0014375,
+      gasPerMcf: 0.000667,
+      note: "4.6% oil, 7.5% gas, on market value, plus the regulatory fees PHDWin ships ($0.0014375/bbl, $0.000667/mcf).",
+    },
     {
       low_producing_oil: {
         label: "Low-producing oil lease (≤15 bopd; price-triggered credit)",
@@ -241,4 +247,24 @@ export const STATE_SEVERANCE: Record<string, StateSeverance> = {
     gas: 0.35,
     note: "Production tax on net value; do not rely on this default.",
   }),
+  // The rest of the 33 states PHDWin ships, from NCSL's table of taxes on oil and gas production (unverified).
+  AZ: st("AZ", "Arizona", { oil: 0.03125, gas: 0.03125, note: "Transaction privilege tax, 3.125% of production." }),
+  FL: st("FL", "Florida", { oil: 0.08, gas: 0, gasPerMcf: 0.219, note: "8% on oil; gas by the cents-per-mcf rate set each year." }, {
+    small_well: { label: "Small well oil (under 100 bopd)", oil: 0.05, gas: 0 },
+    escaped: { label: "Escaped oil", oil: 0.125, gas: 0 },
+  }),
+  ID: st("ID", "Idaho", { oil: 0.025, gas: 0.025, note: "2.5% of gross income." }),
+  IL: st("IL", "Illinois", { oil: 0.03, gas: 0.06, local: 0.001, note: "3% first 24 months, up to 6%; plus a 0.1% production assessment." }),
+  IN: st("IN", "Indiana", { oil: 0.01, gas: 0.01, note: "Greater of 1% of value, $0.24/bbl or $0.03/mcf; 1% used." }),
+  KY: st("KY", "Kentucky", { oil: 0.045, gas: 0.045 }),
+  MO: st("MO", "Missouri", { oil: 0, gas: 0, note: "No state severance tax." }),
+  NE: st("NE", "Nebraska", { oil: 0.03, gas: 0.03, local: 0.003, note: "3%, plus a 0.3% conservation tax." }, {
+    stripper: { label: "Stripper oil", oil: 0.02, gas: 0.03 },
+  }),
+  NV: st("NV", "Nevada", { oil: 0, gas: 0, oilPerBbl: 0.2, gasPerMcf: 0.004, note: "Conservation fee only: up to $0.20 a barrel or 50 mcf." }),
+  NY: st("NY", "New York", { oil: 0, gas: 0, note: "Annual flat fees by volume, not a rate; enter them as costs." }),
+  OR: st("OR", "Oregon", { oil: 0.06, gas: 0.06 }),
+  SD: st("SD", "South Dakota", { oil: 0.045, gas: 0.045, local: 0.0024, note: "4.5%, plus a 2.4-mill conservation tax." }),
+  TN: st("TN", "Tennessee", { oil: 0.03, gas: 0.03 }),
+  VA: st("VA", "Virginia", { oil: 0, gas: 0.01, local: 0.01, note: "Local gas severance 1% plus 1% for roads; localities may add 1% more." }),
 };

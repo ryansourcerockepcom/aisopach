@@ -193,3 +193,13 @@ export function deleteProject(kv: KV, id: string): ProjectIndex {
   saveIndex(kv, next);
   return next;
 }
+
+/** A copy of a project kept as its own project (for a backup before a merge); the open project stays open. */
+export function backupProject(kv: KV, id: string, book: Book, label: string): ProjectIndex {
+  const ix = loadIndex(kv);
+  const name = ix.list.find((p) => p.id === id)?.name ?? "Project";
+  const next = createProject(kv, `${name} (${label})`, book);
+  const kept = { ...next, active: ix.active };
+  saveIndex(kv, kept);
+  return kept;
+}

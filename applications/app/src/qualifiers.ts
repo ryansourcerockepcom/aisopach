@@ -27,6 +27,8 @@ export const ECON_SECTION: Record<keyof WellEcon, Section> = {
   deckId: "prices",
   market: "prices",
   severance: "prices",
+  taxModelId: "prices",
+  streams: "costs",
   marketSteps: "prices",
   priceSteps: "prices",
   overheadPerMonth: "costs",

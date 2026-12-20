@@ -14,6 +14,7 @@ import { type Display, priceFromDisplay, priceToDisplay, type PriceKind } from "
 import { BULK_FIELDS, type BulkField } from "./wells.ts";
 import type { Book, WellCase } from "./workbench.ts";
 import { DEFAULT_SYSTEM, locate, placeLatLon, type WellLocation } from "./coords.ts";
+import { type QualifierUse, resolveWell, SECTIONS } from "./qualifiers.ts";
 
 export type Value = string | number | null;
 
@@ -371,4 +372,210 @@ export function lookupFromPaste(name: string, text: string, d: Display, id: stri
     return r;
   });
   return { lookup: { id, name, keys, targets, rows: body }, unknown };
+}
+
+// ---------- Global Editor extras: copy from a case or a version, find and replace, text case, formula columns ----------
+
+/** Each well takes another case's values for the columns given (PHDWin's Copy From Case). */
+export function copyFromCase(wells: WellCase[], source: WellCase, keys: string[]): Edits {
+  const out: Edits = {};
+  for (const c of wells) {
+    if (c.id === source.id) continue;
+    for (const k of keys) {
+      const f = fieldOf(k);
+      if (f?.get) (out[c.id] ??= {})[k] = f.get(source) ?? null;
+    }
+  }
+  return out;
+}
+
+/** Each well takes its own version's values for the columns given (copy a qualifier into the base, F3 to F5 in PHDWin). */
+export function copyFromVersion(wells: WellCase[], version: string, keys: string[]): Edits {
+  const use: QualifierUse = { names: [version], use: Object.fromEntries(SECTIONS.map((s) => [s, [version]])) };
+  const out: Edits = {};
+  for (const c of wells) {
+    if (!c.versions?.[version]) continue;
+    const v = resolveWell(c, use);
+    for (const k of keys) {
+      const f = fieldOf(k);
+      if (f?.get) (out[c.id] ??= {})[k] = f.get(v) ?? null;
+    }
+  }
+  return out;
+}
+
+export interface FindOpts {
+  matchCase?: boolean;
+  /** The whole cell must match, not part of it. */
+  whole?: boolean;
+}
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Find and replace in the text columns given (numbers are matched as the whole cell). */
+export function findReplaceEdits(wells: WellCase[], keys: string[], find: string, replace: string, o: FindOpts = {}, pending: Edits = {}): Edits {
+  if (!find) return {};
+  const out: Edits = {};
+  const re = new RegExp(o.whole ? `^${escapeRe(find)}$` : escapeRe(find), o.matchCase ? "g" : "gi");
+  for (const c of wells) {
+    for (const k of keys) {
+      const f = fieldOf(k);
+      if (!f?.get) continue;
+      const now = Object.hasOwn(pending[c.id] ?? {}, k) ? pending[c.id]![k] : (f.get(c) ?? null);
+      if (now == null || now === "") continue;
+      if (isNumeric(f)) {
+        if (typeof now === "number" && String(now) === find.trim() && replace.trim() !== "" && Number.isFinite(Number(replace))) (out[c.id] ??= {})[k] = Number(replace);
+        continue;
+      }
+      const s = String(now);
+      re.lastIndex = 0;
+      if (!re.test(s)) continue;
+      re.lastIndex = 0;
+      (out[c.id] ??= {})[k] = s.replace(re, replace);
+    }
+  }
+  return out;
+}
+
+export type TextCase = "upper" | "lower" | "title";
+const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s\-/#(])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
+
+/** Change the case of a text column (PHDWin's Text Case: upper, lower, title). */
+export function textCaseEdits(wells: WellCase[], key: string, mode: TextCase, pending: Edits = {}): Edits {
+  const f = fieldOf(key);
+  if (!f?.get || isNumeric(f)) return {};
+  const out: Edits = {};
+  for (const c of wells) {
+    const now = Object.hasOwn(pending[c.id] ?? {}, key) ? pending[c.id]![key] : (f.get(c) ?? null);
+    if (typeof now !== "string" || !now) continue;
+    const v = mode === "upper" ? now.toUpperCase() : mode === "lower" ? now.toLowerCase() : titleCase(now);
+    if (v !== now) (out[c.id] ??= {})[key] = v;
+  }
+  return out;
+}
+
+/**
+ * A formula column: `[wi] * 0.75`, `nri / wi`, `max(loeFixed, 1500)`. Names are column keys; + - * / ^, brackets,
+ * min, max, abs and round work. Wells where a name used is blank are left alone. Numbers are in stored units.
+ */
+export function formulaEdits(wells: WellCase[], key: string, expr: string, pending: Edits = {}): { edits: Edits; error: string | null } {
+  const f = fieldOf(key);
+  if (!f || !isNumeric(f)) return { edits: {}, error: "Pick a number column for the result." };
+  let ast: Node;
+  try {
+    ast = parseFormula(expr);
+  } catch (e) {
+    return { edits: {}, error: e instanceof Error ? e.message : String(e) };
+  }
+  for (const n of namesIn(ast)) if (!fieldOf(n)) return { edits: {}, error: `No column called ${n}.` };
+  const out: Edits = {};
+  for (const c of wells) {
+    const val = (k: string) => {
+      const g = fieldOf(k)!;
+      const v = Object.hasOwn(pending[c.id] ?? {}, k) ? pending[c.id]![k] : (g.get?.(c) ?? null);
+      return typeof v === "number" ? v : null;
+    };
+    const r = evalNode(ast, val);
+    if (r != null && Number.isFinite(r)) (out[c.id] ??= {})[key] = r;
+  }
+  return { edits: out, error: null };
+}
+
+type Node = { n: number } | { id: string } | { op: string; a: Node; b: Node } | { neg: Node } | { fn: string; args: Node[] };
+const FNS: Record<string, (xs: number[]) => number> = {
+  min: (xs) => Math.min(...xs),
+  max: (xs) => Math.max(...xs),
+  abs: (xs) => Math.abs(xs[0]!),
+  round: (xs) => {
+    const p = 10 ** (xs[1] ?? 0);
+    return Math.round(xs[0]! * p) / p;
+  },
+};
+function parseFormula(src: string): Node {
+  const toks = src.match(/\s*(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+|\[[^\]]+\]|[A-Za-z_][\w]*|[-+*/^(),])/gy);
+  if (!toks || toks.join("").replace(/\s/g, "") !== src.replace(/\s/g, "")) throw new Error("The formula has a character it can't read.");
+  const t = toks.map((x) => x.trim());
+  let i = 0;
+  const peek = () => t[i];
+  const take = (want?: string) => {
+    const x = t[i++];
+    if (want && x !== want) throw new Error(`Expected ${want} in the formula.`);
+    if (x === undefined) throw new Error("The formula ends too soon.");
+    return x;
+  };
+  const atom = (): Node => {
+    const x = take();
+    if (x === "(") {
+      const e = sum();
+      take(")");
+      return e;
+    }
+    if (x === "-") return { neg: atom() };
+    if (/^[\d.]/.test(x)) return { n: Number(x) };
+    if (x.startsWith("[")) return { id: x.slice(1, -1).trim() };
+    if (/^[A-Za-z_]/.test(x)) {
+      if (peek() === "(" && FNS[x.toLowerCase()]) {
+        take("(");
+        const args = [sum()];
+        while (peek() === ",") {
+          take(",");
+          args.push(sum());
+        }
+        take(")");
+        return { fn: x.toLowerCase(), args };
+      }
+      return { id: x };
+    }
+    throw new Error(`Unexpected ${x} in the formula.`);
+  };
+  const power = (): Node => {
+    const a = atom();
+    return peek() === "^" ? (take(), { op: "^", a, b: power() }) : a;
+  };
+  const prod = (): Node => {
+    let a = power();
+    while (peek() === "*" || peek() === "/") a = { op: take(), a, b: power() };
+    return a;
+  };
+  const sum = (): Node => {
+    let a = prod();
+    while (peek() === "+" || peek() === "-") a = { op: take(), a, b: prod() };
+    return a;
+  };
+  const e = sum();
+  if (i < t.length) throw new Error(`Unexpected ${t[i]} in the formula.`);
+  return e;
+}
+function namesIn(n: Node): string[] {
+  if ("id" in n) return [n.id];
+  if ("op" in n) return [...namesIn(n.a), ...namesIn(n.b)];
+  if ("neg" in n) return namesIn(n.neg);
+  if ("fn" in n) return n.args.flatMap(namesIn);
+  return [];
+}
+function evalNode(n: Node, val: (k: string) => number | null): number | null {
+  if ("n" in n) return n.n;
+  if ("id" in n) return val(n.id);
+  if ("neg" in n) {
+    const v = evalNode(n.neg, val);
+    return v == null ? null : -v;
+  }
+  if ("fn" in n) {
+    const xs = n.args.map((a) => evalNode(a, val));
+    return xs.some((x) => x == null) ? null : FNS[n.fn]!(xs as number[]);
+  }
+  const a = evalNode(n.a, val);
+  const b = evalNode(n.b, val);
+  if (a == null || b == null) return null;
+  switch (n.op) {
+    case "+":
+      return a + b;
+    case "-":
+      return a - b;
+    case "*":
+      return a * b;
+    case "/":
+      return b === 0 ? null : a / b;
+    default:
+      return a ** b;
+  }
 }

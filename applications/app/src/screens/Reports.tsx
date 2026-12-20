@@ -33,10 +33,11 @@ import {
 } from "../reports.ts";
 import { type Book, type CaseRun, declineSeries, newId, withDefaults } from "../workbench.ts";
 import { xlsx } from "../xlsx.ts";
+import { scenarioBook, scenariosOf } from "../scenarios.ts";
 import { buildMore, MORE_REPORTS, type MoreId, type MoreOpts, type ReportBatch } from "../morereports.ts";
 import { deckPoints } from "../decks.ts";
 import { addMonths } from "../engine/engine.ts";
-import { runOne } from "../workbench.ts";
+import { evaluate, runOne } from "../workbench.ts";
 
 type Props = {
   book: Book;
@@ -61,7 +62,7 @@ const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 const FIELD_IDS = COLUMNS.filter((c) => c.kind !== "text").map((c) => c.id);
 const slug = (s: string) => s.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "report";
 
-type Ready = "summary" | "oneline" | "annual" | "monthly" | "stdmeasure" | "assumptions" | "pages";
+type Ready = "summary" | "oneline" | "combograph" | "annual" | "monthly" | "stdmeasure" | "assumptions" | "pages";
 const READY: [Ready, string, string][] = [
   ["summary", "Reserves summary", "Volumes, cash flow and PV10 by category, with 1P, 2P and 3P totals"],
   ["oneline", "One line per well", "Every well on one line: interest, volumes, value, return, payout"],
@@ -69,7 +70,8 @@ const READY: [Ready, string, string][] = [
   ["monthly", "Cash flow by month", "Month by month for one well or the whole book"],
   ["stdmeasure", "Standardized measure", "The ASC 932 table for proved reserves"],
   ["assumptions", "Assumptions", "Prices, differentials, taxes and costs behind the numbers"],
-  ["pages", "Forecast pages", "One printable page per well: the curve, its parameters and value"],
+  ["combograph", "Combo graph", "One line per well; click a well's name to see its graph beside the list"],
+  ["pages", "Forecast pages (graphs only)", "One printable page per well: the curve, its parameters and value"],
 ];
 
 export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
@@ -77,6 +79,7 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
   const [ready, setReady] = useState<Ready>("summary");
   const [scope, setScope] = useState<string>("all"); // "all", a category, or a well id
   const [msg, setMsg] = useState<string | null>(null);
+  const [graphId, setGraphId] = useState<string | null>(null);
   const cats = reportedCategories(book);
   const wells = book.cases.filter((c) => runs.get(c.id)?.econ && cats.includes(c.category));
 
@@ -88,6 +91,7 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
       case "summary":
         return reservesSummary(book, runs);
       case "oneline":
+      case "combograph":
         return oneLinePerWell(book, runs, scopeCats);
       case "annual":
         return annualCashFlow(book, runs, { cats: scopeCats, caseId, by: "year" });
@@ -175,7 +179,12 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
         )}
       </section>
 
-      {ready === "pages" ? (
+      {ready === "combograph" && readyTable ? (
+        <div className="combograph">
+          <ReportView book={book} table={readyTable} onOpen={setGraphId} />
+          <ComboGraphPane book={book} runs={runs} id={graphId ?? wells[0]?.id ?? null} onOpen={onOpen} />
+        </div>
+      ) : ready === "pages" ? (
         <ForecastPages book={book} runs={runs} ids={wells.filter((c) => scope === "all" || c.id === scope || c.category === scope).map((c) => c.id)} />
       ) : (
         readyTable && <ReportView book={book} table={readyTable} onOpen={onOpen} />
@@ -706,15 +715,19 @@ const READY_IDS: Record<string, string> = {
 };
 const itemLabel = (id: string) => READY_IDS[id] ?? MORE_REPORTS.find((m) => `more:${m.id}` === id)?.label ?? id;
 
-/** Runs per scenario for the Scenario report: the book as it runs, then each price deck. */
+/** Runs per scenario for the Scenario report: every named scenario (scenarios.ts), then each price deck. */
 function deckRuns(book: Book, runs: Map<string, CaseRun>) {
   const start = addMonths(book.settings.asOf, 1);
-  const sets = [{ name: "As run", runs }];
+  const named = scenariosOf(book);
+  const sets =
+    named.length > 1
+      ? named.map((sc) => ({ name: sc.name, runs: evaluate(scenarioBook(book, sc, true)).runs }))
+      : [{ name: "As run", runs }];
   for (const deck of book.settings.priceDecks ?? []) {
     const pts = deckPoints(deck, start);
     const m = new Map<string, CaseRun>();
     for (const c of book.cases) m.set(c.id, runOne(c, book.settings, { deck: pts }));
-    sets.push({ name: deck.name, runs: m });
+    sets.push({ name: `Deck: ${deck.name}`, runs: m });
   }
   return sets;
 }
@@ -955,5 +968,28 @@ function MoreReports({ book, setBook, runs, onOpen }: Props) {
         </section>
       )}
     </>
+  );
+}
+
+/** The graph beside the Combo graph report: the well clicked in the list. */
+function ComboGraphPane({ book, runs, id, onOpen }: { book: Book; runs: Map<string, CaseRun>; id: string | null; onOpen: (id: string) => void }) {
+  const c = id ? book.cases.find((x) => x.id === id) : null;
+  if (!c) return <section className="panel muted">Click a well's name in the list to see its graph.</section>;
+  const run = runs.get(c.id);
+  const { history, forecast } = declineSeries(c, run);
+  return (
+    <section className="panel combopane">
+      <h2>
+        <button type="button" className="link" onClick={() => onOpen(c.id)} title="Open the well">
+          {c.name}
+        </button>
+      </h2>
+      <DeclineChart history={history} forecast={forecast} />
+      {run?.econ && (
+        <p className="small">
+          Net {boe(run.econ.net.boe)} · PV10 {usd(run.econ.pv["10"] ?? 0)} · life {Math.round(run.econ.lifeMonths / 12)} years
+        </p>
+      )}
+    </section>
   );
 }

@@ -1,9 +1,10 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { dropSection, patchForVersion, SECTION_LABEL, SECTIONS, versionFor, viewWell } from "../qualifiers.ts";
+import { SegmentGraph } from "./SegmentGraph.tsx";
 import { fitDuong, fitSedm, logLogSlope, type ModelFit, parseRates, ratePoints, segmentFromFit } from "../forecasttools.ts";
 import { fieldFromLease } from "../org.ts";
 import { type Zone, wellOf, zoneReady, zonesBelow } from "../zones.ts";
-import type { CurveEdit } from "../charts.tsx";
+import { type CurveEdit, MoneyChart, type Overlay } from "../charts.tsx";
 import { LayoutSwitch, WellGraphs } from "./WellGraphs.tsx";
 import { fromStart } from "../curveedit.ts";
 import {
@@ -31,6 +32,9 @@ import {
   FORECAST_HORIZON_MONTHS,
 } from "../engine/engine.ts";
 import { STATE_SEVERANCE } from "../engine/severance.ts";
+import { StreamsEditor } from "./TaxModels.tsx";
+import { ChildPanel, RiskTreePanel } from "./ProspectTools.tsx";
+import type { LinkKind } from "../prospects.ts";
 import {
   boe,
   boeUnit,
@@ -73,7 +77,8 @@ import { LocationPanel } from "./WellLocation.tsx";
 import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 import { fillTitle } from "../casedata.ts";
-import { intangibleFor, investCatsOf } from "../prefs.ts";
+import { nriWarning } from "../casedata.ts";
+import { graphPrefs, intangibleFor, investCatsOf, subcategoriesOf, subscribeGraphPrefs } from "../prefs.ts";
 import { gelRuns, membersOf, runsAsMembers, unitStatus } from "../units.ts";
 import { withStart } from "../wells.ts";
 import type { GraphAnnot } from "../charts.tsx";
@@ -153,6 +158,7 @@ export function WellDetail({
   position,
   openWell,
   addZoneHere,
+  addChild,
 }: {
   book: Book;
   c: WellCase;
@@ -163,6 +169,8 @@ export function WellDetail({
   backLabel?: string;
   openWell?: (id: string) => void;
   addZoneHere?: () => void;
+  /** Make an incremental child case of this one, with the kinds of data kept linked. */
+  addChild?: (linked: LinkKind[]) => void;
   save: (c: WellCase) => void;
   remove: () => void;
   copy: () => void;
@@ -170,6 +178,20 @@ export function WellDetail({
   const [tab, setTab] = useState<Tab>("forecast");
   // Which version of the inputs is being edited ("" = the base inputs); see qualifiers.ts.
   const [editing, setEditing] = useState("");
+  // Other cases and other versions of this one drawn on the same graphs (PHDWin's related cases and qualifiers).
+  const [compare, setCompare] = useState<string[]>([]);
+  const gp = useSyncExternalStore(subscribeGraphPrefs, graphPrefs);
+  const overlays = useMemo(() => {
+    const out = overlaysFor(book, c, compare);
+    // With "cut at the economic limit" off, the forecast carries on past the limit as a dotted line.
+    if (!gp.cutAtLimit && !c.unit) {
+      const lim = runOne(c, { ...book.settings, econLimit: { ...(book.settings.econLimit ?? {}), mode: "none" } });
+      const last = run?.econ?.lastMonth;
+      const past = declineSeries(c, lim, FORECAST_HORIZON_MONTHS).forecast.filter((p) => !last || p.month >= last);
+      if (past.length > 1) out.push({ label: "Past the economic limit", history: [], forecast: past });
+    }
+    return out;
+  }, [book, c, compare, gp.cutAtLimit, run]);
   const well = c;
   const versionRun = useMemo(
     () => (editing ? runOne(viewWell(well, editing), { ...book.settings, qualifiers: null }) : null),
@@ -300,7 +322,8 @@ export function WellDetail({
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
-        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} annot={annot} />
+        <CompareBar book={book} c={c} value={compare} onChange={setCompare} />
+        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} annot={annot} overlays={overlays} />
         {run?.forecast?.notes.length ? (
           <ul className="notes">
             {run.forecast.notes.map((n) => (
@@ -312,6 +335,13 @@ export function WellDetail({
           </ul>
         ) : null}
       </section>
+
+      {econ && econ.rows.length > 0 && (
+        <details className="panel">
+          <summary>Revenue and expense by year</summary>
+          <MoneyChart rows={econ.rows} />
+        </details>
+      )}
 
       <GraphNotesPanel c={c} set={set} />
 
@@ -347,7 +377,13 @@ export function WellDetail({
       )}
       {tabShown === "forecast" && <ForecastTab c={c} run={run} set={set} />}
       {tabShown === "facts" && <FactsTab book={book} c={c} set={set} />}
-      {tabShown === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
+      {tabShown === "interest" && (
+        <>
+          <InterestTab c={c} set={set} mode={book.settings.mode} subs={subcategoriesOf(book)} />
+          <ChildPanel book={book} c={c} set={set} addChild={addChild} openWell={openWell} />
+          <RiskTreePanel c={c} set={set} />
+        </>
+      )}
       {tabShown === "costs" && <CostsTab book={book} c={c} set={set} />}
       {tabShown === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
       {tabShown === "projects" && <ProjectsTab book={book} c={c} set={set} />}
@@ -716,6 +752,18 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
       {method === "segments" && (
         <ModelFitBar c={c} run={run} stream={stream} k={k} unit={unit} onFit={(seg) => setF({ segments: { ...(f.segments ?? {}), [stream]: { segments: [seg] } } })} />
       )}
+      {method === "segments" && (f.segments?.[stream]?.segments.length ?? 0) > 0 && (
+        <SegmentGraph
+          value={f.segments![stream]!}
+          onChange={(sg) => setF({ segments: { ...(f.segments ?? {}), [stream]: sg } })}
+          history={c.history}
+          stream={stream}
+          startMonth={run?.forecast ? addMonths(run.forecast.firstProdMonth, run.forecast.tStart) : c.startMonth ?? addMonths(c.history.at(-1)?.month ?? "2026-01", 1)}
+          k={k}
+          unit={unit}
+          minor={stream !== (c.majorPhase ?? "oil")}
+        />
+      )}
       {method === "segments" && (
         <SegmentEditor
           unit={unit}
@@ -1019,7 +1067,7 @@ function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
 
 // ---------- interest ----------
 
-function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>) => void; mode: string }) {
+function InterestTab({ c, set, mode, subs = [] }: { c: WellCase; set: (p: Partial<WellCase>) => void; mode: string; subs?: string[] }) {
   const rc = resourceClass(c.category);
   const r = c.reversion;
   return (
@@ -1035,6 +1083,15 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
               </option>
             ))}
           </select>
+        </label>
+        <label className="field">
+          <span>Subcategory</span>
+          <input list="subcats" value={c.subcategory ?? ""} placeholder="e.g. Horizontal, Infill, Waterflood" onChange={(e) => set({ subcategory: e.target.value || null })} />
+          <datalist id="subcats">
+            {subs.map((x) => (
+              <option key={x} value={x} />
+            ))}
+          </datalist>
         </label>
         {c.category === "PUD" && (
           <label className="field">
@@ -1124,7 +1181,16 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
             <div className="row">
               <NumberField label="Working interest, %" value={toPct(c.wi)} onChange={(v) => set({ wi: fromPct(v) ?? 0 })} />
               <NumberField label="Net revenue interest, %" value={toPct(c.nri)} onChange={(v) => set({ nri: fromPct(v) ?? 0 })} />
+              <NumberField label="Lease NRI, % (optional)" value={toPct(c.leaseNri)} onChange={(v) => set({ leaseNri: fromPct(v) })} />
             </div>
+            {nriWarning(c) && (
+              <p className="warn small">
+                {nriWarning(c)}{" "}
+                <button type="button" className="link" onClick={() => set({ nri: Math.round(c.wi * (c.leaseNri ?? 0) * 1e8) / 1e8 })}>
+                  Set NRI to WI × lease NRI
+                </button>
+              </p>
+            )}
             <details className="more" open={c.nriGas != null || c.nriNgl != null}>
               <summary>Different interests in gas and NGL</summary>
               <div className="row">
@@ -1163,7 +1229,22 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
             {r && (
               <div className="row">
                 {r.trigger === "payout" ? (
-                  <NumberField label="Payout at (times capital)" value={r.payoutMultiple ?? 1} onChange={(v) => set({ reversion: { ...r, payoutMultiple: v } })} />
+                  <>
+                    <NumberField label="Payout at (times capital)" value={r.payoutMultiple ?? 1} onChange={(v) => set({ reversion: { ...r, payoutMultiple: v } })} />
+                    <label className="field inline">
+                      <span>Payout on</span>
+                      <select value={r.payoutBasis ?? "net"} onChange={(ev) => set({ reversion: { ...r, payoutBasis: ev.target.value === "gross" ? "gross" : null } })}>
+                        <option value="net">Net cash flow (this interest)</option>
+                        <option value="gross">Gross cash flow (8/8)</option>
+                      </select>
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" checked={r.payoutInvest !== false} onChange={(ev) => set({ reversion: { ...r, payoutInvest: ev.target.checked ? null : false } })} />
+                      Include investments
+                    </label>
+                    <NumberField label="Interest on the unpaid balance, % a year" value={toPct(r.payoutInterest)} onChange={(v) => set({ reversion: { ...r, payoutInterest: fromPct(v) } })} />
+                    <NumberField label="Discount rate, % a year" value={toPct(r.payoutDisc)} onChange={(v) => set({ reversion: { ...r, payoutDisc: fromPct(v) } })} />
+                  </>
                 ) : r.trigger === "irr" ? (
                   <NumberField
                     label="Return to earn first, % a year"
@@ -1377,10 +1458,14 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
             );
           })}
         </div>
+        <details>
+          <summary>Streams: which interest taxes and costs are figured on{e.streams ? " (set for this well)" : ""}</summary>
+          <StreamsEditor v={e.streams} set={(next) => setE({ streams: next })} inherit={book.settings.streams ?? null} />
+        </details>
         <div className="row">
           <label className="field inline">
             <span>Severance from a state's table</span>
-            <select value={sev?.state ?? ""} onChange={(ev) => setE({ severance: ev.target.value ? { state: ev.target.value, incentive: null } : null })}>
+            <select value={sev?.state ?? ""} disabled={!!e.taxModelId} onChange={(ev) => setE({ severance: ev.target.value ? { state: ev.target.value, incentive: null } : null })}>
               <option value="">No: use the rates above</option>
               {Object.values(STATE_SEVERANCE).map((s) => (
                 <option key={s.state} value={s.state}>
@@ -1389,6 +1474,19 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
               ))}
             </select>
           </label>
+          {(book.settings.taxModels ?? []).length > 0 && (
+            <label className="field inline">
+              <span>Or a tax model (Project settings)</span>
+              <select value={e.taxModelId ?? ""} onChange={(ev) => setE({ taxModelId: ev.target.value || null })}>
+                <option value="">None</option>
+                {(book.settings.taxModels ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {stateRow && sev && (
             <>
               <label className="field inline">
@@ -1912,6 +2010,8 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
                 <th className="num">Tangible, {sym}</th>
                 <th className="num">Intangible, {sym}</th>
                 <th className="num">×</th>
+                <th className="num" title="Days after it is spent that it goes into service; its tangible part depreciates from then">In service, days</th>
+                <th className="num" title="This investment's own working interest; blank uses the case's">Interest, %</th>
                 <th className="num">Total, {sym}</th>
                 <th />
               </tr>
@@ -1950,6 +2050,25 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
                         onChange={(ev) => patch(i, { mult: ev.target.value === "" || Number(ev.target.value) === 1 ? null : Number(ev.target.value) })}
                       />
                     </td>
+                    <td className="num">
+                      <input
+                        type="number"
+                        min={0}
+                        aria-label="In-service days"
+                        value={x.inServiceDays ?? ""}
+                        onChange={(ev) => patch(i, { inServiceDays: ev.target.value === "" ? null : Math.max(0, Number(ev.target.value)) })}
+                      />
+                    </td>
+                    <td className="num">
+                      <input
+                        type="number"
+                        step="any"
+                        aria-label="Custom interest"
+                        placeholder="case"
+                        value={x.wi != null ? +(x.wi * 100).toFixed(6) : ""}
+                        onChange={(ev) => patch(i, { wi: ev.target.value === "" ? null : Math.max(0, Number(ev.target.value)) / 100 })}
+                      />
+                    </td>
                     <td className="num">{money(x.usd * (x.mult ?? 1)).toLocaleString()}</td>
                     <td>
                       <button type="button" className="link" onClick={() => set({ capex: c.capex.filter((_, j) => j !== i) })}>
@@ -1962,7 +2081,7 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={6}>Total (8/8)</td>
+                <td colSpan={8}>Total (8/8)</td>
                 <td className="num">{money(total).toLocaleString()}</td>
                 <td />
               </tr>
@@ -1976,3 +2095,75 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
     </>
   );
 }
+
+/** The graph overlays picked: "w:<id>" another case, "v:<name>" a version of this one ("v:" the base inputs). */
+function overlaysFor(book: Book, c: WellCase, picks: string[]): Overlay[] {
+  const out: Overlay[] = [];
+  for (const p of picks) {
+    if (p.startsWith("w:")) {
+      const o = book.cases.find((x) => x.id === p.slice(2));
+      if (!o) continue;
+      out.push({ label: o.name, ...declineSeries(o, runOne(o, book.settings)) });
+    } else if (p.startsWith("v:")) {
+      const q = p.slice(2);
+      const v = viewWell(c, q);
+      out.push({ label: q ? `Version: ${q}` : "Base inputs", ...declineSeries(v, runOne(v, { ...book.settings, qualifiers: null })) });
+    }
+  }
+  return out;
+}
+
+function CompareBar({ book, c, value, onChange }: { book: Book; c: WellCase; value: string[]; onChange: (v: string[]) => void }) {
+  const versions = [...new Set([...(book.settings.qualifiers?.names ?? []), ...Object.keys(c.versions ?? {})])];
+  const near = book.cases.filter((x) => x.id !== c.id && !x.zone && (x.field === c.field || x.lease === c.lease || x.formation === c.formation));
+  const rest = book.cases.filter((x) => x.id !== c.id && !x.zone && !near.includes(x));
+  const name = (p: string) => (p.startsWith("w:") ? (book.cases.find((x) => x.id === p.slice(2))?.name ?? "?") : p === "v:" ? "Base inputs" : `Version: ${p.slice(2)}`);
+  return (
+    <div className="row comparebar noprint">
+      <label className="field inline">
+        <span>Compare with</span>
+        <select
+          value=""
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v && !value.includes(v)) onChange([...value, v].slice(-5));
+          }}
+        >
+          <option value="">Add a case or version to the graphs…</option>
+          {versions.length > 0 && (
+            <optgroup label="Versions of this case">
+              <option value="v:">Base inputs</option>
+              {versions.map((q) => (
+                <option key={q} value={`v:${q}`}>
+                  {q}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {near.length > 0 && (
+            <optgroup label="Same field, lease or formation">
+              {near.map((x) => (
+                <option key={x.id} value={`w:${x.id}`}>
+                  {x.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          <optgroup label="Other cases">
+            {rest.map((x) => (
+              <option key={x.id} value={`w:${x.id}`}>
+                {x.name}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+      {value.map((p) => (
+        <button key={p} type="button" className="mini" onClick={() => onChange(value.filter((x) => x !== p))} title="Take it off the graphs">
+          {name(p)} ✕
+        </button>
+      ))}
+    </div>
+  );
+}
+

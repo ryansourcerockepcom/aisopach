@@ -3,6 +3,7 @@
 // copied onto the clone; the saved file then looks the same anywhere it is opened.
 import { type ReactNode, useRef, useState } from "react";
 import { download } from "./screens/Reports.tsx";
+import { keyOf, pressed } from "./prefs.ts";
 
 const PROPS = [
   "fill",
@@ -64,6 +65,24 @@ export function svgToPng(svgText: string, width: number, height: number, scale =
   });
 }
 
+/** Print one graph on its own page, with its name as the title (PHDWin's Print Graph). */
+export function printSvg(svgText: string, title: string) {
+  const f = document.createElement("iframe");
+  f.style.position = "fixed";
+  f.style.width = "0";
+  f.style.height = "0";
+  f.style.border = "0";
+  f.setAttribute("aria-hidden", "true");
+  document.body.appendChild(f);
+  const esc = title.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  f.srcdoc = `<!doctype html><html><head><title>${esc}</title><style>@page{size:landscape;margin:12mm}body{margin:0;font:14px system-ui}h1{font-size:16px;margin:0 0 8px}svg{width:100%;height:auto}</style></head><body><h1>${esc}</h1>${svgText}</body></html>`;
+  f.onload = () => {
+    f.contentWindow?.focus();
+    f.contentWindow?.print();
+    setTimeout(() => f.remove(), 60_000);
+  };
+}
+
 /** Wraps a graph with Save PNG / Save SVG / Copy buttons. */
 export function GraphSaver({ name, children }: { name: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -75,9 +94,10 @@ export function GraphSaver({ name, children }: { name: string; children: ReactNo
     const box = el.getBoundingClientRect();
     return { text: standaloneSvg(el), w: box.width, h: box.height };
   };
-  const act = async (kind: "png" | "svg" | "copy") => {
+  const act = async (kind: "png" | "svg" | "copy" | "print") => {
     try {
       const g = svg();
+      if (kind === "print") return printSvg(g.text, name);
       if (kind === "svg") return download(`${file}.svg`, g.text, "image/svg+xml");
       const png = await svgToPng(g.text, g.w, g.h);
       if (kind === "png") return download(`${file}.png`, new Uint8Array(await png.arrayBuffer()), "image/png");
@@ -88,7 +108,16 @@ export function GraphSaver({ name, children }: { name: string; children: ReactNo
     }
   };
   return (
-    <div className="graphsaver">
+    <div
+      className="graphsaver"
+      onKeyDown={(e) => {
+        if ((e.target as HTMLElement).closest("input,select,textarea")) return;
+        if (pressed(e, "graph.print")) {
+          e.preventDefault();
+          void act("print");
+        }
+      }}
+    >
       <div ref={ref}>{children}</div>
       <div className="row graphsaver-bar">
         <button type="button" className="link" onClick={() => act("png")}>
@@ -99,6 +128,9 @@ export function GraphSaver({ name, children }: { name: string; children: ReactNo
         </button>
         <button type="button" className="link" onClick={() => act("copy")}>
           Copy picture
+        </button>
+        <button type="button" className="link" onClick={() => act("print")} title={`Print the graph (${keyOf("graph.print")})`}>
+          Print
         </button>
         {note && <span className="muted small">{note}</span>}
       </div>

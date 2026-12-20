@@ -2,7 +2,7 @@
 // well's decline (history and forecast) on a log axis. Colours are the validated dark categorical slots
 // (dataviz palette, checked against the panel surface); every value is also in a table.
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, useId, useState, useSyncExternalStore } from "react";
-import { boeUnit, getDisplay, int, rateUnit, tick, volumeScale } from "./format.ts";
+import { boeUnit, getDisplay, int, rateUnit, tick, usd, volumeScale } from "./format.ts";
 import {
   CURVES,
   type CurveKey,
@@ -229,6 +229,14 @@ export interface GraphAnnot {
   watermark?: string | null;
 }
 
+/** Another case, or another version of this one, drawn on the same graph (PHDWin's related cases and qualifiers). */
+export interface Overlay {
+  label: string;
+  history: DeclinePoint[];
+  forecast: DeclinePoint[];
+}
+const OVERLAY_COLORS = ["#7d3cff", "#d35400", "#008b8b", "#b03060", "#556b2f"];
+
 export function DeclineChart({
   history: hist,
   forecast: fc,
@@ -236,9 +244,11 @@ export function DeclineChart({
   setup: fixed,
   compact,
   annot,
+  overlays,
 }: {
   history: DeclinePoint[];
   forecast: DeclinePoint[];
+  overlays?: Overlay[];
   annot?: GraphAnnot;
   edit?: CurveEdit;
   /** A setup for this graph alone (a pane of the four-graph view); the shared template otherwise. */
@@ -266,13 +276,16 @@ export function DeclineChart({
   const [showN, setShowN] = useState<number | null>(null);
   // While a curve is being adjusted the rate axis holds still, so a dropped handle stays where it was let go.
   const [lock, setLock] = useState<[number, number] | null>(null);
+  // Zoom and scroll (PHDWin's Plus/Minus, Shift for time only, Ctrl for rate only, Ctrl+Shift+arrows to scroll, and
+  // Ctrl+Shift+Plus/Minus to add or take away a log cycle). Factors and shifts are in axis fractions.
+  const [view, setView] = useState({ zx: 1, zy: 1, px: 0, py: 0, cycles: 0 });
   const clip = `clip${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const disp = getDisplay();
   const ko = volumeScale("oil", disp);
   const kg = volumeScale("gas", disp);
   const scale = (p: DeclinePoint) => ({ month: p.month, oil: p.oil * ko, gas: p.gas * kg, water: (p.water ?? 0) * ko });
   const anchor = hist.at(-1)?.month ?? (fc[0] ? addMonths(fc[0].month, -1) : "");
-  const defN = fc.filter((p) => p.month <= addMonths(anchor, 240)).length;
+  const defN = fc.filter((p) => p.month <= addMonths(anchor, (setup.years ?? 20) * 12)).length;
   const nShown = Math.min(fc.length, Math.max(defN, showN ?? 0));
   const rows = plotted(hist.map(scale), fc.slice(0, nShown).map(scale), setup.x);
   if (!rows.length) return <p className="muted">No production or forecast to draw.</p>;
@@ -286,7 +299,8 @@ export function DeclineChart({
   const ys = rows.flatMap((r) => shown.map((c) => valueOf(r, c.key, c.stream))).filter((v) => v > 0);
   if (!ys.length) return <p className="muted">No production or forecast to draw.</p>;
   const auto = axisRange(ys, logY);
-  const [ylo, yhi] = sel && lock ? lock : auto;
+  const [ylo0, yhi0] = sel && lock ? lock : auto;
+  const [ylo, yhi] = zoomRange(ylo0, yhi0, logY, view.zy, view.py, view.cycles);
   // ---- dragging a forecast: which curve, and room past its end to pull it further out ----
   const editable = (k: EditStream) => !!edit && !edit.off && !!edit.params[k];
   const axisOk = setup.x === "date" || setup.x === "months";
@@ -300,7 +314,8 @@ export function DeclineChart({
   const extra = active && fcRows.length ? Math.max(0, Math.min(Math.max(24, Math.round(fcRows.length * 0.25)), FORECAST_HORIZON_MONTHS - nShown)) : 0;
   const xs = rows.map((r) => r.at);
   if (extra) xs.push((xs.at(-1) ?? 0) + extra);
-  const [xlo, xhi] = logX ? axisRange(xs, true) : setup.x === "date" ? [0, Math.max(1, rows.length - 1 + extra)] : axisRange(xs, false);
+  const [xlo0, xhi0] = logX ? axisRange(xs, true) : setup.x === "date" ? [0, Math.max(1, rows.length - 1 + extra)] : axisRange(xs, false);
+  const [xlo, xhi] = zoomRange(xlo0, xhi0, logX, view.zx, view.px, 0);
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
   const x = (v: number) =>
@@ -499,7 +514,12 @@ export function DeclineChart({
       );
   };
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
-    if (!active || !base || (e.target as HTMLElement).closest("input,select,textarea")) return;
+    if ((e.target as HTMLElement).closest("input,select,textarea")) return;
+    if (zoomKey(e, setView)) {
+      e.preventDefault();
+      return;
+    }
+    if (!active || !base) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const step = ctrl ? 0.03 : 0.05;
     const done = () => {
@@ -594,8 +614,31 @@ export function DeclineChart({
   const volUnit = (s: "oil" | "gas") => `thousand ${rateUnit(s, disp).replace("/d", "")}`;
   const xTitle = setup.x === "cumOil" ? `Cumulative oil, ${volUnit("oil")}` : setup.x === "cumGas" ? `Cumulative gas, ${volUnit("gas")}` : X_LABEL[setup.x];
   return (
-    <figure className={`chart${compact ? " compact" : ""}`} tabIndex={active ? 0 : undefined} onKeyDown={onKey}>
+    <figure className={`chart${compact ? " compact" : ""}`} tabIndex={0} onKeyDown={onKey}>
       {!fixed && <GraphToolbar setup={setup} />}
+      <div className="zoombar noprint" role="toolbar" aria-label="Zoom">
+        <button type="button" className="mini" title="Zoom in (Plus; Shift: time only, Ctrl: rate only)" onClick={() => setView((v) => ({ ...v, zx: v.zx * 1.5, zy: v.zy * 1.5 }))}>
+          +
+        </button>
+        <button type="button" className="mini" title="Zoom out (Minus)" onClick={() => setView((v) => ({ ...v, zx: Math.max(1, v.zx / 1.5), zy: Math.max(1, v.zy / 1.5) }))}>
+          −
+        </button>
+        {logY && (
+          <>
+            <button type="button" className="mini" title="Add a log cycle (Ctrl+Shift+Plus)" onClick={() => setView((v) => ({ ...v, cycles: v.cycles + 1 }))}>
+              +cycle
+            </button>
+            <button type="button" className="mini" title="Take away a log cycle (Ctrl+Shift+Minus)" onClick={() => setView((v) => ({ ...v, cycles: v.cycles - 1 }))}>
+              −cycle
+            </button>
+          </>
+        )}
+        {(view.zx !== 1 || view.zy !== 1 || view.px !== 0 || view.py !== 0 || view.cycles !== 0) && (
+          <button type="button" className="mini" title="Back to the whole graph (0)" onClick={() => setView({ zx: 1, zy: 1, px: 0, py: 0, cycles: 0 })}>
+            Reset zoom
+          </button>
+        )}
+      </div>
       {gp.titles && annot?.titles?.top.some((t) => t.trim()) && (
         <div className="gtitles top">
           {annot.titles.top.filter((t) => t.trim()).map((t, i) => (
@@ -733,6 +776,12 @@ export function DeclineChart({
               {c.label}
             </li>
           ))}
+          {(overlays ?? []).map((o, n) => (
+            <li key={`ov${n}`}>
+              <span className="swatch" style={{ borderTop: `2px dashed ${OVERLAY_COLORS[n % OVERLAY_COLORS.length]}`, display: "inline-block", width: 18, marginRight: 4 }} />
+              {o.label}
+            </li>
+          ))}
           <li className="muted">
             Oil and water {rateUnit("oil", disp)}, gas {rateUnit("gas", disp)}
           </li>
@@ -742,7 +791,7 @@ export function DeclineChart({
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${setup.name}: production rates, ${SCALE_LABEL[setup.scale]}`} onPointerMove={onMove} onClick={onClick} onPointerDown={cullDown} onPointerUp={cullUp} className={active && mode !== "drag" ? "picking" : undefined}>
           {yTicks.map((d) => (
             <g key={`y${d}`}>
-              {gp.grid && <line x1={pad.l} x2={W - pad.r} y1={y(d)} y2={y(d)} className="gridline" />}
+              {gp.grid && <line x1={pad.l} x2={W - pad.r} y1={y(d)} y2={y(d)} className="gridline" style={{ stroke: "var(--ink-1, #000)", strokeOpacity: gp.gridDark }} />}
               <text x={pad.l - 8} y={y(d) + 4} textAnchor="end" className="tick">
                 {tick(d)}
               </text>
@@ -750,7 +799,7 @@ export function DeclineChart({
           ))}
           {xTicks.map((t) => (
             <g key={`x${t.v}`}>
-              {gp.grid && <line x1={x(t.v)} x2={x(t.v)} y1={pad.t} y2={H - pad.b} className="gridline" />}
+              {gp.grid && <line x1={x(t.v)} x2={x(t.v)} y1={pad.t} y2={H - pad.b} className="gridline" style={{ stroke: "var(--ink-1, #000)", strokeOpacity: gp.gridDark }} />}
               <text x={x(t.v)} y={H - pad.b + (compact ? 19 : 14)} textAnchor="middle" className="tick">
                 {t.label}
               </text>
@@ -789,6 +838,32 @@ export function DeclineChart({
                 )}
                 {st.mark !== "line" &&
                   pts.map((p, i) => <circle key={i} cx={p.px} cy={p.py} r={1 + st.width} fill={st.color} className="dot" />)}
+              </g>
+            );
+          })}
+          {(overlays ?? []).map((o, n) => {
+            const pts = overlayPoints(o, rows, setup.x, scale);
+            const color = OVERLAY_COLORS[n % OVERLAY_COLORS.length];
+            return (
+              <g key={`ov${n}`} clipPath={`url(#${clip})`} className="overlay">
+                {(["oil", "gas"] as const)
+                  .filter((k) => shown.some((c) => c.stream === k))
+                  .map((k) => {
+                    const ok = pts.filter((p) => p[k] > 0 && (!logX || p.at > 0));
+                    if (ok.length < 2) return null;
+                    return (
+                      <path
+                        key={k}
+                        d={ok.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)},${y(p[k]).toFixed(1)}`).join("")}
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={1.4}
+                        strokeDasharray={k === "gas" ? "6 3" : "2 2"}
+                      >
+                        <title>{`${o.label}: ${k}`}</title>
+                      </path>
+                    );
+                  })}
               </g>
             );
           })}
@@ -889,7 +964,7 @@ export function DeclineChart({
                   </g>
                 );
               })}
-              {(gp.tests ? (annot.tests ?? []) : []).flatMap((t, i) =>
+              {(gp.tests ? testsShown(annot.tests ?? [], gp.testMonths) : []).flatMap((t, i) =>
                 (["oil", "gas", "water"] as const).map((s) => {
                   const px = xOfMonth(t.month);
                   const v = t[s] * streamScale(s);
@@ -1160,9 +1235,19 @@ function GraphToolbar({ setup }: { setup: GraphSetup }) {
             >
               Save template
             </button>
+            <button
+              type="button"
+              title="Kept with the project, so everyone who opens it has this setup"
+              onClick={() => {
+                saveTemplate(name || (setup.builtIn ? "My graph" : setup.name), true);
+                setName("");
+              }}
+            >
+              Save to the project
+            </button>
             {!setup.builtIn && known && (
               <button type="button" className="danger" onClick={() => deleteTemplate(setup.id)}>
-                Delete "{setup.name}"
+                Delete "{setup.name}"{setup.project ? " from the project" : ""}
               </button>
             )}
             <button type="button" className="link" onClick={() => set({ curves: DEFAULT_CURVES })}>
@@ -1172,5 +1257,164 @@ function GraphToolbar({ setup }: { setup: GraphSetup }) {
         </div>
       )}
     </div>
+  );
+}
+
+type View = { zx: number; zy: number; px: number; py: number; cycles: number };
+/** An axis range zoomed by `z` about its middle, moved by `shift` (fractions of the zoomed span), on a log axis in
+ * log space; `cycles` adds (or takes away) decades at the bottom of a log axis. */
+export function zoomRange(lo: number, hi: number, log: boolean, z: number, shift: number, cycles: number): [number, number] {
+  const f = (v: number) => (log ? Math.log10(Math.max(v, 1e-12)) : v);
+  const g = (v: number) => (log ? 10 ** v : v);
+  let a = f(lo) - (log ? cycles : 0);
+  let b = f(hi);
+  if (log && a >= b) a = b - 1;
+  const mid = (a + b) / 2;
+  const half = (b - a) / 2 / Math.max(1, z);
+  const off = shift * half * 2;
+  return [g(mid - half + off), g(mid + half + off)];
+}
+/** The zoom and scroll keys; true when the key was one of them. */
+export function zoomKey(e: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }, set: (f: (v: View) => View) => void): boolean {
+  const ctrl = e.ctrlKey || e.metaKey;
+  const plus = e.key === "+" || e.key === "=";
+  const minus = e.key === "-" || e.key === "_";
+  if (ctrl && e.shiftKey && (plus || minus)) {
+    set((v) => ({ ...v, cycles: v.cycles + (plus ? 1 : -1) }));
+    return true;
+  }
+  if (plus || minus) {
+    const k = plus ? 1.5 : 1 / 1.5;
+    const time = !ctrl;
+    const rate = !e.shiftKey;
+    set((v) => ({ ...v, zx: time ? Math.max(1, v.zx * k) : v.zx, zy: rate ? Math.max(1, v.zy * k) : v.zy }));
+    return true;
+  }
+  if (ctrl && e.shiftKey && e.key.startsWith("Arrow")) {
+    const d = 0.1;
+    set((v) => ({
+      ...v,
+      px: v.px + (e.key === "ArrowRight" ? d : e.key === "ArrowLeft" ? -d : 0),
+      py: v.py + (e.key === "ArrowUp" ? d : e.key === "ArrowDown" ? -d : 0),
+    }));
+    return true;
+  }
+  if (e.key === "0" && !ctrl) {
+    set(() => ({ zx: 1, zy: 1, px: 0, py: 0, cycles: 0 }));
+    return true;
+  }
+  return false;
+}
+
+/** An overlay's points on this graph's bottom axis: by calendar month on a date axis (lined up with this case),
+ * by its own months on production or cumulative volume otherwise. */
+function overlayPoints(
+  o: Overlay,
+  rows: { month: string; at: number }[],
+  xAxis: GraphSetup["x"],
+  scale: (p: DeclinePoint) => { month: string; oil: number; gas: number; water: number },
+): { at: number; oil: number; gas: number }[] {
+  const own = plotted(o.history.map(scale), o.forecast.map(scale), xAxis);
+  if (xAxis !== "date") return own.map((r) => ({ at: r.at, oil: (r.hist ?? r.fc)?.oil ?? 0, gas: (r.hist ?? r.fc)?.gas ?? 0 }));
+  const idx = new Map(rows.map((r) => [r.month, r.at]));
+  const first = rows[0]?.month;
+  if (!first) return [];
+  const [fy, fm] = first.split("-").map(Number);
+  return own.map((r) => {
+    const [y, m] = r.month.split("-").map(Number);
+    const at = idx.get(r.month) ?? (y! - fy!) * 12 + (m! - fm!);
+    return { at, oil: (r.hist ?? r.fc)?.oil ?? 0, gas: (r.hist ?? r.fc)?.gas ?? 0 };
+  });
+}
+
+/** The tests within `months` of the last one (all of them for 0). */
+function testsShown<T extends { month: string }>(tests: T[], months: number): T[] {
+  if (!months || !tests.length) return tests;
+  const last = tests.reduce((a, t) => (t.month > a ? t.month : a), tests[0]!.month);
+  const from = addMonths(last, -months);
+  return tests.filter((t) => t.month > from);
+}
+
+/** PHDWin's total revenue and expense graph for a case: revenue, taxes, operating costs and capital by year, with
+ * net cash flow as a line. Money is the case's net share, in the display currency. */
+export function MoneyChart({ rows, years = 30 }: { rows: { month: string; grossRev: number; taxes: number; loe: number; waterCost: number; overhead: number; capex: number; aro: number; netCf: number }[]; years?: number }) {
+  const byYear = new Map<string, { rev: number; tax: number; opex: number; capex: number; cf: number }>();
+  for (const r of rows) {
+    const y = r.month.slice(0, 4);
+    const a = byYear.get(y) ?? { rev: 0, tax: 0, opex: 0, capex: 0, cf: 0 };
+    a.rev += r.grossRev;
+    a.tax += r.taxes;
+    a.opex += r.loe + r.waterCost + r.overhead;
+    a.capex += r.capex + r.aro;
+    a.cf += r.netCf;
+    byYear.set(y, a);
+  }
+  const data = [...byYear.entries()].slice(0, years).map(([year, v]) => ({ year, ...v }));
+  if (!data.length) return <p className="muted">No economics to draw.</p>;
+  const W = 760;
+  const H = 240;
+  const pad = { l: 70, r: 12, t: 12, b: 28 };
+  const hi = niceMax(Math.max(...data.map((d) => Math.max(d.rev, d.tax + d.opex + d.capex, d.cf))));
+  const lo = Math.min(0, ...data.map((d) => d.cf));
+  const lo2 = lo < 0 ? -niceMax(-lo) : 0;
+  const bw = (W - pad.l - pad.r) / data.length;
+  const y = (v: number) => pad.t + (H - pad.t - pad.b) * (1 - (v - lo2) / (hi - lo2 || 1));
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => lo2 + f * (hi - lo2));
+  const money = (v: number) => usd(v);
+  return (
+    <figure className="chart moneychart">
+      <div className="chart-head">
+        <ul className="legend">
+          <li><i style={{ background: "#2a8a2a" }} />Revenue (net)</li>
+          <li><i style={{ background: "#8a6d3b" }} />Taxes</li>
+          <li><i style={{ background: "#c0392b" }} />Operating costs</li>
+          <li><i style={{ background: "#7d3cff" }} />Capital and plugging</li>
+          <li><i style={{ background: "#1f6fc4" }} />Net cash flow</li>
+        </ul>
+      </div>
+      <div className="plot">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Revenue and expense by year">
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="gridline" />
+              <text x={pad.l - 6} y={y(t) + 4} textAnchor="end" className="tick">
+                {money(t)}
+              </text>
+            </g>
+          ))}
+          {data.map((d, i) => {
+            const x0 = pad.l + i * bw;
+            let top = 0;
+            const stack = [
+              [d.tax, "#8a6d3b"],
+              [d.opex, "#c0392b"],
+              [d.capex, "#7d3cff"],
+            ] as const;
+            return (
+              <g key={d.year}>
+                <rect x={x0 + bw * 0.1} width={bw * 0.38} y={y(d.rev)} height={Math.max(0, y(0) - y(d.rev))} fill="#2a8a2a">
+                  <title>{`${d.year} revenue ${money(d.rev)}`}</title>
+                </rect>
+                {stack.map(([v, color], k) => {
+                  const r = (
+                    <rect key={k} x={x0 + bw * 0.5} width={bw * 0.38} y={y(top + v)} height={Math.max(0, y(top) - y(top + v))} fill={color}>
+                      <title>{`${d.year}: ${money(v)}`}</title>
+                    </rect>
+                  );
+                  top += v;
+                  return r;
+                })}
+                {i % Math.ceil(data.length / 12) === 0 && (
+                  <text x={x0 + bw / 2} y={H - pad.b + 14} textAnchor="middle" className="tick">
+                    {d.year}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          <path d={data.map((d, i) => `${i ? "L" : "M"}${(pad.l + i * bw + bw / 2).toFixed(1)},${y(d.cf).toFixed(1)}`).join("")} fill="none" stroke="#1f6fc4" strokeWidth={2} />
+        </svg>
+      </div>
+    </figure>
   );
 }

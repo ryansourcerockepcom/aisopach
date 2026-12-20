@@ -1,3 +1,6 @@
+import { childCase } from "../prospects.ts";
+import { currentLayout, setLayout } from "../graphs.ts";
+import { membersOf } from "../units.ts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type CaseListState, dupName, flatten, type GroupNode, listOf, listState, nextBookmark, type SearchOpts, toggleBookmark, withListState } from "../caselist.ts";
 import { newUnit, UNIT_LABEL, UNIT_SHORT, type UnitType } from "../units.ts";
@@ -12,7 +15,7 @@ import { WellDetail } from "./WellDetail.tsx";
 import { download } from "./Reports.tsx";
 import { applyProjection, projectionCsv, readProjectionCsv } from "../projcsv.ts";
 import { caseListCsv } from "../caselist.ts";
-import { hurdleFails, keyOf, pressed } from "../prefs.ts";
+import { hurdleFails, hurdlesFor, keyOf, pressed } from "../prefs.ts";
 
 type Props = {
   book: Book;
@@ -125,6 +128,14 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
             },
           },
         ]),
+    ...(x.unit
+      ? [
+          {
+            label: "Select all children (the group's members)",
+            run: () => setPicked(new Set([x.id, ...membersOf(book, x.unit!).map((m) => m.id)])),
+          },
+        ]
+      : []),
     {
       label: "Select its zones too",
       run: () => setPicked(new Set([x.id, ...book.cases.filter((y) => y.zone && wellOf(book, y).id === x.id).map((y) => y.id)])),
@@ -145,6 +156,23 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
       total={base.length}
       searchRef={searchRef}
       compact={compact}
+      layout={{ graphs: currentLayout(), list: !paneHidden }}
+      applyLayout={(l) => {
+        setLayout(l.graphs);
+        localStorage.setItem("caselist-hidden", l.list ? "0" : "1");
+        setPaneHidden(!l.list);
+      }}
+      nameOf={(id) => book.cases.find((x) => x.id === id)?.name ?? null}
+      openCase={setOpen}
+      selectIds={(ids) => setPicked(new Set(ids))}
+      goActive={
+        c
+          ? () => {
+              setOnlyMarks(false);
+              setTimeout(() => document.querySelector(`[data-case="${CSS.escape(c.id)}"]`)?.scrollIntoView({ block: "center" }), 0);
+            }
+          : undefined
+      }
     />
   );
   const toggle = (id: string) =>
@@ -195,6 +223,15 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
                 const { zone } = addZone(book, c, runs);
                 setBook((b) => ({ ...b, cases: [...b.cases, zone] }));
                 setOpen(zone.id);
+              }
+        }
+        addChild={
+          c.unit
+            ? undefined
+            : (linked) => {
+                const kid = childCase(c, linked);
+                setBook((b) => ({ ...b, cases: [...b.cases, kid] }));
+                setOpen(kid.id);
               }
         }
         copy={() => setOpen(dup(c).id)}
@@ -258,7 +295,7 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
               {x.name}
             </button>
             {(() => {
-              const f = hurdleFails(runs.get(x.id), book.settings.hurdles);
+              const f = hurdleFails(runs.get(x.id), hurdlesFor(x, book.settings));
               return f.length ? (
                 <span className="badge warn" title={`Misses the project's hurdles: ${f.join(", ")}`}>
                   below hurdle

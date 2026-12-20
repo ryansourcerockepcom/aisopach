@@ -1,5 +1,5 @@
-import { fxAt, hurdleFails } from "./prefs.ts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { fxAt, hurdleFails, hurdlesFor, pressed } from "./prefs.ts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
 import { LIVE, intake, me, proposeExtraction, proposeMapping } from "./live/api.ts";
@@ -22,6 +22,7 @@ import { WellMapScreen } from "./screens/WellMap.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
+import { ScenarioSetsScreen } from "./screens/ScenarioSets.tsx";
 import { MassEditScreen } from "./screens/MassEdit.tsx";
 import { TeamScreen } from "./screens/Team.tsx";
 import { CapitalScreen } from "./screens/Capital.tsx";
@@ -44,6 +45,9 @@ import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
+import { syncChildren } from "./prospects.ts";
+import { bindProjectSetups } from "./graphs.ts";
+import { activeScenario, scenarioBook, scenarioSummary } from "./scenarios.ts";
 import { type Book, type CaseRun, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
 import { projectLook } from "./projecticons.ts";
@@ -86,6 +90,7 @@ type Tab =
   | "reports"
   | "export"
   | "versions"
+  | "scensets"
   | "review"
   | "capital"
   | "table"
@@ -125,6 +130,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["typecurves", "Type curves", "Build a type curve from your wells and apply it to new locations"],
       ["review", "Review forecasts", "Walk through the wells one at a time: mark each forecast right, refit it, or flag it"],
       ["versions", "Versions", "Keep more than one set of inputs on a well (qualifiers) and choose which the project runs"],
+      ["scensets", "Scenarios", "Named sets of dates, discounting, prices, versions and cases, as in PHDWin; run several side by side"],
     ],
   },
   {
@@ -204,21 +210,22 @@ const LOOK = "aisopach-forecast/look";
 // The look picked since the workstation look arrived. Before it, everyone was stored as "classic" by default, so
 // only a stored "dark" (a real choice) carries over from the old key.
 const LOOK_CHOSEN = "aisopach-forecast/look-chosen";
-export type Look = "workstation" | "classic" | "dark";
+export type Look = "workstation" | "classic" | "ocean" | "dark";
 const LOOKS: [Look, string][] = [
   ["workstation", "Workstation look"],
   ["classic", "Classic look"],
+  ["ocean", "Ocean look"],
   ["dark", "Dark look"],
 ];
 function readLook(): Look {
   const v = localStorage.getItem(LOOK_CHOSEN);
-  if (v === "workstation" || v === "classic" || v === "dark") return v;
+  if (v === "workstation" || v === "classic" || v === "ocean" || v === "dark") return v;
   return localStorage.getItem(LOOK) === "dark" ? "dark" : "workstation";
 }
 /** The workstation look is the classic one with a charcoal ribbon and its own panes on top (data-skin). */
 function applyLook(look: Look) {
   document.documentElement.dataset.look = look === "dark" ? "dark" : "classic";
-  if (look === "workstation") document.documentElement.dataset.skin = "workstation";
+  if (look === "workstation" || look === "ocean") document.documentElement.dataset.skin = look;
   else delete document.documentElement.dataset.skin;
 }
 // Before any project opens (the portfolio and the project builder wear the same look).
@@ -471,7 +478,7 @@ function Workbench({
   // Every change to the book goes through here, so the change history records it.
   const setBook = useCallback(
     // Wells stay linked to their fields and leases by name (org.ts), whatever screen made the change.
-    (f: Book | ((b: Book) => Book)) => setRaw((b) => withAudit(b, syncOrg(typeof f === "function" ? f(b) : f), who)),
+    (f: Book | ((b: Book) => Book)) => setRaw((b) => withAudit(b, syncChildren(syncOrg(typeof f === "function" ? f(b) : f)), who)),
     [who],
   );
   const [tab, setTab] = useState<Tab>(() => {
@@ -516,7 +523,8 @@ function Workbench({
   useEffect(() => {
     writeBook(localStorage, projectId, book);
   }, [book, projectId]);
-  const ev = useMemo(() => evaluate(book), [book]);
+  // The scenario in use sets the dates, discounting, deck and versions the whole project runs on (scenarios.ts).
+  const ev = useMemo(() => evaluate(scenarioBook(book, activeScenario(book), false)), [book]);
   const issues = useMemo(() => checkBook(book, ev.runs), [book, ev]);
   const toFix = issues.filter((i) => i.severity !== "info").length;
   // Each field's proved PV10, for Home.
@@ -686,6 +694,42 @@ function Workbench({
     </li>
   );
 
+  // Graph setups kept with the project show beside each person's own (graphs.ts).
+  useEffect(() => {
+    bindProjectSetups(book.settings.graphSetups, (list) => setBook((b: Book) => ({ ...b, settings: { ...b.settings, graphSetups: list.length ? list : null } })));
+  }, [book.settings.graphSetups, setBook]);
+
+  // Project shortcuts (Project settings > Keyboard shortcuts): new case, import, scenarios, reports, versions.
+  const keyGo = useRef({ go, openCase, book, setBook });
+  keyGo.current = { go, openCase, book, setBook };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (typing) return;
+      const k = keyGo.current;
+      const hit = (a: Parameters<typeof pressed>[1]) => pressed(e, a);
+      if (hit("app.newCase")) {
+        e.preventDefault();
+        const w = newWell(k.book, `NEW WELL ${k.book.cases.length + 1}`);
+        k.setBook((b: Book) => ({ ...b, cases: [...b.cases, w] }));
+        k.openCase(w.id);
+      } else if (hit("app.import")) {
+        e.preventDefault();
+        k.go("import");
+      } else if (hit("app.scenarios")) {
+        e.preventDefault();
+        k.go("scensets");
+      } else if (hit("app.reports")) {
+        e.preventDefault();
+        k.go("reports");
+      } else if (hit("app.versions")) {
+        e.preventDefault();
+        k.go("versions");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div className={`shell${large ? " large" : ""}`}>
       <Palette open={finding} onClose={() => setFinding(false)} items={findItems} />
@@ -886,6 +930,7 @@ function Workbench({
         {tab === "reports" && <ReportsScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "export" && <ExportScreen book={book} setBook={setBook} runs={ev.runs} onOpen={openCase} />}
         {tab === "versions" && <VersionsScreen book={book} setBook={setBook} />}
+        {tab === "scensets" && <ScenarioSetsScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "map" && <WellMapScreen book={book} title={projectName} onOpen={openCase} onTable={() => go("table")} />}
         {tab === "table" && <MassEditScreen book={book} setBook={setBook} onOpen={openCase} />}
         {tab === "capital" && <CapitalScreen book={book} setBook={setBook} onOpen={openCase} />}
@@ -956,6 +1001,9 @@ function Workbench({
       </main>
       <footer className="foot">
         {tab === "cases" && open && caseFoot(book, open, ev.runs)}
+        <button type="button" className="cell link" title={scenarioSummary(book, activeScenario(book))} onClick={() => go("scensets")}>
+          Scenario: {activeScenario(book).name}
+        </button>
         <span className="cell">{book.cases.length} wells</span>
         <span className="cell">Effective {book.settings.asOf}</span>
         <span className="cell">{book.settings.ni51 ? "NI 51-101" : book.settings.mode === "sec" ? "SEC" : "SPE-PRMS"}</span>
@@ -1002,8 +1050,8 @@ function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
           <span className={`cell ${isCommercial(r) ? "ok" : "warn"}`}>{isCommercial(r) ? "Commercial" : "Non-economic"}</span>
           <span className="cell" title="Economic limit: the last month the case produces">ECL {e.lastMonth ?? "none"}</span>
           <span className="cell">Life {(e.lifeMonths / 12).toFixed(1)} yr</span>
-          {hurdleFails(r, book.settings.hurdles).length > 0 && (
-            <span className="cell warn" title="Project hurdles (Project settings)">Below hurdle: {hurdleFails(r, book.settings.hurdles).join(", ")}</span>
+          {hurdleFails(r, hurdlesFor(c, book.settings)).length > 0 && (
+            <span className="cell warn" title="Project hurdles (Project settings)">Below hurdle: {hurdleFails(r, hurdlesFor(c, book.settings)).join(", ")}</span>
           )}
         </>
       ) : c.unit ? (

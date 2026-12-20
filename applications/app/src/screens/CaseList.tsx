@@ -17,10 +17,22 @@ import {
   type SavedView,
   type SearchOpts,
   type SortLevel,
+  BUILTIN_VIEWS,
+  readViews,
+  type ViewLayout,
+  viewsFile,
 } from "../caselist.ts";
 import { usd } from "../format.ts";
 import type { CaseRun, WellCase } from "../workbench.ts";
 
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 const uid = () => Math.random().toString(36).slice(2, 9);
 const SUMMABLE = LIST_FIELDS.filter((f) => f.kind === "money" || f.kind === "num");
 
@@ -37,6 +49,15 @@ export interface ListToolsProps {
   total: number;
   searchRef?: React.RefObject<HTMLInputElement | null>;
   compact?: boolean;
+  /** The screen layout now, and how to change it (views keep it). */
+  layout?: ViewLayout;
+  applyLayout?: (l: ViewLayout) => void;
+  /** Bookmarks: names to list them by, open one, tick them in the list. */
+  nameOf?: (id: string) => string | null;
+  openCase?: (id: string) => void;
+  selectIds?: (ids: string[]) => void;
+  /** Scroll the list to the open case (Go To Active). */
+  goActive?: () => void;
 }
 
 /** Sort, Filter, Search and Views for the case list. */
@@ -49,12 +70,22 @@ export function ListTools(p: ListToolsProps) {
   const filters = allFilters(st);
   const views = st.views ?? [];
   const fav = views.find((v) => v.favorite);
-  const applyView = (v: SavedView) => setSt({ sortId: v.sortId, filterId: v.filterId });
-  const saveView = () => {
-    const name = prompt("Name this view (it keeps the sort and filter in use)");
-    if (!name?.trim()) return;
-    setSt({ views: [...views, { id: uid(), name: name.trim(), sortId: st.sortId ?? null, filterId: st.filterId ?? null }] });
+  const [marksOpen, setMarksOpen] = useState(false);
+  const applyView = (v: SavedView) => {
+    if (!v.builtIn) setSt({ sortId: v.sortId, filterId: v.filterId });
+    if (v.layout) p.applyLayout?.(v.layout);
   };
+  const saveView = () => {
+    const name = prompt("Name this view (it keeps the sort, the filter and the screen layout in use)");
+    if (!name?.trim()) return;
+    if (BUILTIN_VIEWS.some((b) => b.name.toLowerCase() === name.trim().toLowerCase())) {
+      alert("The built-in views can't be overwritten; give the new view another name.");
+      return;
+    }
+    setSt({ views: [...views, { id: uid(), name: name.trim(), sortId: st.sortId ?? null, filterId: st.filterId ?? null, layout: p.layout ?? null }] });
+  };
+  const fileRef = useRef<HTMLInputElement>(null);
+  const marks = st.bookmarks ?? [];
   return (
     <div className={`listtools${p.compact ? " compact" : ""}`}>
       <div className="lt-row">
@@ -122,6 +153,14 @@ export function ListTools(p: ListToolsProps) {
         >
           ★ {(st.bookmarks ?? []).length || ""}
         </button>
+        <button type="button" className="mini" title="Manage bookmarks (Ctrl+Shift+B shows only bookmarked)" onClick={() => setMarksOpen(true)} disabled={!marks.length}>
+          ★…
+        </button>
+        {p.goActive && (
+          <button type="button" className="mini" title="Go to the open case in the list" onClick={p.goActive}>
+            ⌖
+          </button>
+        )}
         <select
           className="mini"
           aria-label="Views"
@@ -129,7 +168,12 @@ export function ListTools(p: ListToolsProps) {
           onChange={(e) => {
             const v = e.target.value;
             if (v === "save") saveView();
-            else if (v === "fav" && fav) applyView(fav);
+            else if (v === "export") download("views.json", viewsFile(views));
+            else if (v === "import") fileRef.current?.click();
+            else if (v.startsWith("v:")) {
+              const b = BUILTIN_VIEWS.find((x) => x.id === v);
+              if (b) applyView(b);
+            } else if (v === "fav" && fav) applyView(fav);
             else if (v.startsWith("del:")) setSt({ views: views.filter((x) => x.id !== v.slice(4)) });
             else if (v.startsWith("star:")) setSt({ views: views.map((x) => ({ ...x, favorite: x.id === v.slice(5) })) });
             else {
@@ -145,7 +189,16 @@ export function ListTools(p: ListToolsProps) {
               {v.name}
             </option>
           ))}
+          <optgroup label="Built-in">
+            {BUILTIN_VIEWS.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </optgroup>
           <option value="save">Save view as…</option>
+          {views.length > 0 && <option value="export">Export views…</option>}
+          <option value="import">Import views…</option>
           {views.map((v) => (
             <option key={`s${v.id}`} value={`star:${v.id}`}>
               Make “{v.name}” the favorite
@@ -158,6 +211,48 @@ export function ListTools(p: ListToolsProps) {
           ))}
         </select>
       </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".json"
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          try {
+            setSt({ views: [...views, ...readViews(await f.text(), views)] });
+          } catch {
+            alert("That file isn't a views file.");
+          }
+          e.target.value = "";
+        }}
+      />
+      {marksOpen && (
+        <Dialog title="Bookmarks" close={() => setMarksOpen(false)}>
+          <ul className="plain">
+            {marks.map((id) => (
+              <li key={id} className="row">
+                <button type="button" className="link" onClick={() => p.openCase?.(id)}>
+                  {p.nameOf?.(id) ?? id}
+                </button>
+                <button type="button" className="mini" onClick={() => setSt({ bookmarks: marks.filter((x) => x !== id) })}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="row">
+            {p.selectIds && (
+              <button type="button" onClick={() => p.selectIds?.(marks)}>
+                Select them in the list
+              </button>
+            )}
+            <button type="button" onClick={() => setSt({ bookmarks: [] })}>
+              Remove all (Shift+F9)
+            </button>
+          </div>
+        </Dialog>
+      )}
       {searchMenu && (
         <div className="lt-row lt-opts">
           <label className="check">
@@ -524,6 +619,7 @@ export function CaseTree({
             onMenu(x, { x: e.clientX, y: e.clientY });
           }}
           aria-current={x.id === open ? "true" : undefined}
+          data-case={x.id}
         >
           <td className="n" title={x.name} style={{ paddingLeft: 6 + Math.max(0, n.depth) * 12 }}>
             {marks.has(x.id) ? <span className="star">★</span> : null}

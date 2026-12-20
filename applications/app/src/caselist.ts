@@ -28,6 +28,7 @@ export const LIST_FIELDS: ListField[] = [
   { key: "basin", label: "Basin", kind: "text", get: (c) => c.basin || null },
   { key: "formation", label: "Reservoir (formation)", kind: "text", get: (c) => c.formation || null },
   { key: "category", label: "Category", kind: "text", get: (c) => c.category },
+  { key: "subcategory", label: "Subcategory", kind: "text", get: (c) => c.subcategory || null },
   { key: "proved", label: "Proved or not", kind: "text", get: (c) => (PROVED.includes(c.category as never) ? "Proved" : "Not proved") },
   { key: "interest", label: "Interest type", kind: "text", get: (c) => (isCostFree(c) ? (c.interest === "orri" ? "ORRI" : "Royalty") : "Working interest") },
   { key: "status", label: "Commercial or not", kind: "text", get: (_c, r) => (r?.error ? "Not run" : isCommercial(r) ? "Commercial" : "Non-economic") },
@@ -278,6 +279,30 @@ export interface SavedView {
   sortId: string | null;
   filterId: string | null;
   favorite?: boolean;
+  /** The screen layout (PHDWin's views): how many graphs, and whether the case list shows. */
+  layout?: ViewLayout | null;
+  builtIn?: boolean;
+}
+export interface ViewLayout {
+  graphs: "four" | "one" | "none";
+  list: boolean;
+}
+/** PHDWin's four built-in views, which can't be changed: Standard, A & D, Laptop and Blank. */
+export const BUILTIN_VIEWS: SavedView[] = [
+  { id: "v:standard", name: "Standard (list, forms, four graphs)", sortId: null, filterId: null, builtIn: true, layout: { graphs: "four", list: true } },
+  { id: "v:ad", name: "A & D (list, forms, one graph)", sortId: null, filterId: null, builtIn: true, layout: { graphs: "one", list: true } },
+  { id: "v:laptop", name: "Laptop (forms full width, no graph)", sortId: null, filterId: null, builtIn: true, layout: { graphs: "none", list: false } },
+  { id: "v:blank", name: "Blank (case list and forms only)", sortId: null, filterId: null, builtIn: true, layout: { graphs: "none", list: true } },
+];
+/** Views as a file to share, and read back (new ids; names that clash get "(imported)"). */
+export const viewsFile = (views: SavedView[]) => JSON.stringify({ kind: "aisopach-views", views: views.filter((v) => !v.builtIn) }, null, 1);
+export function readViews(text: string, have: SavedView[]): SavedView[] {
+  const j = JSON.parse(text) as { kind?: string; views?: SavedView[] };
+  if (j.kind !== "aisopach-views" || !Array.isArray(j.views)) throw new Error("not a views file");
+  const names = new Set(have.map((v) => v.name));
+  return j.views
+    .filter((v) => v && typeof v.name === "string")
+    .map((v) => ({ ...v, id: Math.random().toString(36).slice(2, 9), favorite: false, builtIn: false, name: names.has(v.name) ? `${v.name} (imported)` : v.name }));
 }
 export interface CaseListState {
   sorts?: SavedSort[];

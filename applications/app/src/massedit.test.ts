@@ -115,3 +115,27 @@ test("a lookup pasted from Excel reads its key and input columns from the header
   assert.equal(r.lookup.rows[1]?.values.loeFixed, 9000);
   assert.equal(r.lookup.rows[1]?.values.oil_diff, undefined);
 });
+
+test("global editor extras: formula, find and replace, text case, copy from case and version", async () => {
+  const m = await import("./massedit.ts");
+  const b = demoBook();
+  const ws = b.cases.slice(0, 3).map((c, i) => ({ ...c, wi: 0.5 + i * 0.1, nri: 0.4, operator: i === 0 ? "acme oil co" : "Other" }));
+  const f = m.formulaEdits(ws, "nri", "round([wi] * 0.8, 3)");
+  assert.equal(f.error, null);
+  assert.equal(f.edits[ws[1]!.id]!.nri, 0.48);
+  assert.ok(m.formulaEdits(ws, "nri", "wi * nope").error);
+  assert.ok(m.formulaEdits(ws, "nri", "wi * (2").error);
+  assert.equal(m.formulaEdits(ws, "nri", "max(wi, 0.65) - -1").edits[ws[0]!.id]!.nri, 1.65);
+  const fr = m.findReplaceEdits(ws, ["operator"], "acme", "ACME", {});
+  assert.deepEqual(Object.keys(fr), [ws[0]!.id]);
+  assert.equal(fr[ws[0]!.id]!.operator, "ACME oil co");
+  assert.equal(Object.keys(m.findReplaceEdits(ws, ["operator"], "acme", "X", { whole: true })).length, 0);
+  assert.equal(m.textCaseEdits(ws, "operator", "title")[ws[0]!.id]!.operator, "Acme Oil Co");
+  const cp = m.copyFromCase(ws, ws[2]!, ["wi"]);
+  assert.equal(cp[ws[0]!.id]!.wi, ws[2]!.wi);
+  assert.equal(cp[ws[2]!.id], undefined);
+  const withV = [{ ...ws[0]!, versions: { YE: { ownership: { fields: { wi: 0.9 }, econ: {} } } } }, ws[1]!];
+  const cv = m.copyFromVersion(withV, "YE", ["wi"]);
+  assert.equal(cv[ws[0]!.id]!.wi, 0.9);
+  assert.equal(cv[ws[1]!.id], undefined);
+});
