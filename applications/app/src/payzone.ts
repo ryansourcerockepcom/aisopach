@@ -4,7 +4,7 @@
 // December 2026 step for step: three decline cases (Arps hyperbolic to a terminal exponential), a net-back calibrated
 // to the owner's check stubs, the strip with a flat tail, a unit-level economic limit, monthly checks paid after a lag
 // and discounted mid-month from the valuation date, then the PV ladder, the sensitivity grids and the tornado.
-// No DOM, no React: tools/payzone-mcp bundles this file as it is.
+// No DOM, no React: mcp/payzone-mcp.ts bundles this file as it is.
 
 export type ScenarioName = "Low" | "Base" | "High";
 export const SCENARIOS: ScenarioName[] = ["Low", "Base", "High"];
