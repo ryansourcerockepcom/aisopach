@@ -12,7 +12,7 @@ import { evaluate, withDefaults } from "../workbench.ts";
 import { BadgeButton, ProjectBadge } from "./ProjectIcon.tsx";
 import { NeedsPassword, packProject, readTransferMeta, uniqueName, unpackProject } from "../transfer.ts";
 import { download } from "./Reports.tsx";
-import { checkAgainstPhdwin, parsePhdwinDb, readPhdwinDb } from "../phdwindb.ts";
+import { checkAgainstSource, parseProjectDb, readProjectDb } from "../dbimport.ts";
 
 export function PortfolioScreen({
   projects,
@@ -103,9 +103,9 @@ export function PortfolioScreen({
           </label>
           <label
             className="button"
-            title="Bring in a PHDWin project: run tools/phdwin-export/Export-PhdwinProject.ps1 on the PC with PHDWin to write its .phdwin.json file, then pick that file here. It becomes a new project."
+            title="Bring in a project from a desktop reserves program that keeps its projects in SQL Server: run tools/db-export/Export-ProjectDatabase.ps1 on that PC to write a .project.json file, then pick it here. It becomes a new project."
           >
-            From PHDWin
+            From another program&apos;s database
             <input
               type="file"
               accept=".json,application/json"
@@ -114,13 +114,13 @@ export function PortfolioScreen({
                 const f = e.target.files?.[0];
                 e.target.value = "";
                 if (!f) return;
-                const db = parsePhdwinDb(await f.text());
+                const db = parseProjectDb(await f.text());
                 if (!db) {
-                  setDone("That file is not a PHDWin project export (a .phdwin.json file from the PHDWin export tool).");
+                  setDone("That file is not a project database export (a .project.json file from the export tool).");
                   return;
                 }
                 try {
-                  const r = readPhdwinDb(db);
+                  const r = readProjectDb(db);
                   const b = withDefaults(r.book);
                   const fresh = uniqueName(
                     projects.list.map((x) => x.name),
@@ -128,13 +128,13 @@ export function PortfolioScreen({
                   );
                   const ix = createProject(kv, fresh, b);
                   setProjects(ix);
-                  const chk = checkAgainstPhdwin(b, evaluate(b).runs, r.results);
+                  const chk = checkAgainstSource(b, evaluate(b).runs, r.results);
                   const agree = chk.checked
-                    ? ` Against PHDWin's own results: ${chk.agree} of ${chk.checked} cases agree within 0.5%${chk.differ.length ? `; ${chk.differ.map((d) => `${d.name} (${d.what})`).join("; ")}` : ""}.`
+                    ? ` Against the source program's own results: ${chk.agree} of ${chk.checked} cases agree within 0.5%${chk.differ.length ? `; ${chk.differ.map((d) => `${d.name} (${d.what})`).join("; ")}` : ""}.`
                     : "";
                   setDone(`Brought in "${fresh}" with ${b.cases.length} cases.${agree} ${r.notes.join(" ")}`);
                 } catch (err) {
-                  setDone(`Could not read the PHDWin project: ${err instanceof Error ? err.message : String(err)}`);
+                  setDone(`Could not read the project database: ${err instanceof Error ? err.message : String(err)}`);
                 }
               }}
             />

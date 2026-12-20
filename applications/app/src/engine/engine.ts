@@ -1473,7 +1473,7 @@ export interface SeveranceRates {
   gasPerMcf?: number | null;
   /** Local (county, school, ad valorem) tax, a fraction of revenue, on top. */
   local?: number | null;
-  /** Local tax on revenue less the severance tax paid (PHDWin's Texas local tax), not on the whole revenue. */
+  /** Local tax on revenue less the severance tax paid (as Texas local tax is figured), not on the whole revenue. */
   localAfterSev?: boolean | null;
   /** Sliding scales and tranches: the oil or gas rate set by price or by daily rate (see scaledRate). */
   scales?: TaxScale[] | null;
@@ -2375,7 +2375,7 @@ function runToLastProfit(c: CaseEconInput, lim: EconLimit): CaseEcon {
     } else producedAfter = true;
   });
   const isWI = free.rows.some((r) => r.wi > 0);
-  // PHDWin: a case that never produces has no economic life, so it carries no costs either.
+  // Max cum cash flow: a case that never produces has no economic life, so it carries no costs either.
   if (lim.cut === "max" && last < 0 && isWI && free.rows.length && !free.rows.some((r) => r.oil > 0 || r.gas > 0) && !c.capex.length) {
     const none = runCase({ ...c, econLimit: { ...rest, maxLifeMonths: 0 }, months: 0 });
     return { ...none, limitReason: "it never produces" };
@@ -3097,7 +3097,7 @@ export interface GroupSpec {
   consecutiveMonths: number;
   aroUsd: number;
   costEscPct?: number | null;
-  /** "max": the group stops where its cumulative operating cash flow peaks (PHDWin's Max Cum Cash Flow). TS only. */
+  /** "max": the group stops where its cumulative operating cash flow peaks (max cum cash flow). TS only. */
   cut?: "first" | "max" | null;
 }
 export interface GroupEcon {

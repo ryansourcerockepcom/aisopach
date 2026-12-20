@@ -1,53 +1,55 @@
-// PHDWin projects read from PHDWin's own database. PHDWin 3 keeps each project in a SQL Server database (the
-// .phz3 transfer file is encrypted, so we never read that). tools/phdwin-export/Export-PhdwinProject.ps1 reads the
-// project's tables on the evaluator's own PC, read-only, into one JSON file:
-//   { kind: "phdwin-db", version: 1, database, exportedAt, tables: { "Schema.Table": { columns, rows } } }
-// This module turns that file into a project (a Book): cases, ID codes, history, forecasts, ownership, prices,
-// costs, investments, categories, scenarios, incrementals, recompletions, group cases, prospects and risk.
-// It also keeps PHDWin's own results for each case (Eco.Aggregates), so the app can show where it agrees.
+// Projects read from another program's own database. Some desktop reserves programs keep each project in a SQL
+// Server database on the user's PC (their own transfer files are encrypted, so we never read those).
+// tools/db-export/Export-ProjectDatabase.ps1 reads the project's tables there, read-only, into one JSON file:
+//   { kind: "project-db", version: 1, database, exportedAt, tables: { "Schema.Table": { columns, rows } } }
+// This module turns that file into a project (a Book): cases, ID codes, history, forecasts (rates, ratios, NGL),
+// ownership, prices and costs (with differentials, escalation, energy factors, shrinkage), investments,
+// categories, scenarios, versions (qualifiers), incrementals, recompletions, group cases, prospects and risk.
+// It also keeps the source program's own results for each case (Eco.Aggregates), so the app can show where it agrees.
 //
-// PHDWin conventions, decoded from a practice project (December 2026) and checked against PHDWin's results:
+// Conventions in that layout, checked against the source program's own results (December 2026):
 //  - Rates are a month of 30.4375 days (Qi 1,000 = 1,000 bbl a month); declines are nominal, a year of 365.25 days;
-//    segment lengths are in seconds; Dmin is the nominal terminal decline (0: none).
+//    segment lengths are in seconds; Dmin is the nominal terminal decline (0: none). Ratios are kept as they are.
 //  - Dates are LinkDate rows; 1799-12-31 means "not set". A projection starts on its own date, which can be
 //    before the report date (a curve fitted to history): we move the curve on to the forecast start.
 //  - Money in investments is in thousands of dollars; fixed costs are dollars a month.
 //  - The report date (1 December) is the start of the first forecast month: the app's effective month is the one
 //    before it (November).
-import { addMonths, type CostStep, type EconLimit, type Market, PHDWIN_CONVENTIONS, type PriceStep, type ProdMonth, type ResourceCategory, type Segment } from "./engine/engine.ts";
+import { addMonths, type CostStep, type EconLimit, type Market, monthIndex, type PriceStep, type ProdMonth, type ResourceCategory, type Segment, segmentRate, type Trend } from "./engine/engine.ts";
 import type { DevProject, RiskNode } from "./prospects.ts";
 import type { Scenario } from "./scenarios.ts";
 import type { UnitType } from "./units.ts";
+import { type QualifierUse, type Section, sectionOf } from "./qualifiers.ts";
 import { type Book, defaultSettings, type Investment, newId, type Reversion, type TaxModel, type WellCase } from "./workbench.ts";
 
-export const PHDWIN_DB_KIND = "phdwin-db";
+export const PROJECT_DB_KIND = "project-db";
 const DAYS = 30.4375;
 const SEC_PER_MONTH = 86_400 * DAYS;
 
 type Cell = string | number | boolean | null;
-export interface PhdwinDb {
-  kind: typeof PHDWIN_DB_KIND;
+export interface ProjectDb {
+  kind: typeof PROJECT_DB_KIND;
   version: number;
   database: string;
   exportedAt?: string;
   tables: Record<string, { columns: string[]; rows: Cell[][] }>;
 }
 
-/** The file as a PHDWin database export, or null when it is not one. */
-export function parsePhdwinDb(text: string): PhdwinDb | null {
+/** The file as a project database export, or null when it is not one. */
+export function parseProjectDb(text: string): ProjectDb | null {
   let j: unknown;
   try {
     j = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch {
     return null;
   }
-  const d = j as Partial<PhdwinDb> | null;
-  if (!d || d.kind !== PHDWIN_DB_KIND || typeof d.tables !== "object" || !d.tables) return null;
-  return { kind: PHDWIN_DB_KIND, version: Number(d.version ?? 1), database: String(d.database ?? "PHDWin"), exportedAt: d.exportedAt, tables: d.tables };
+  const d = j as Partial<ProjectDb> | null;
+  if (!d || d.kind !== PROJECT_DB_KIND || typeof d.tables !== "object" || !d.tables) return null;
+  return { kind: PROJECT_DB_KIND, version: Number(d.version ?? 1), database: String(d.database ?? "Imported project"), exportedAt: d.exportedAt, tables: d.tables };
 }
 
 type Row = Record<string, Cell>;
-const tableRows = (db: PhdwinDb, name: string): Row[] => {
+const tableRows = (db: ProjectDb, name: string): Row[] => {
   const t = db.tables[name];
   if (!t) return [];
   return t.rows.map((r) => Object.fromEntries(t.columns.map((c, i) => [c, r[i] ?? null])));
@@ -55,7 +57,7 @@ const tableRows = (db: PhdwinDb, name: string): Row[] => {
 const num = (v: Cell | undefined): number => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : 0);
 const str = (v: Cell | undefined): string => (v == null ? "" : String(v).trim());
 const bool = (v: Cell | undefined) => v === true || v === 1 || v === "1" || v === "True" || v === "true";
-/** A PHDWin date as YYYY-MM-DD, or null for "not set" (1799-12-31, 1900-01-01) or blank. */
+/** A date in the export as YYYY-MM-DD, or null for "not set" (1799-12-31, 1900-01-01) or blank. */
 const dateOf = (v: Cell | undefined): string | null => {
   const s = str(v).slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
@@ -66,31 +68,34 @@ const dayNo = (d: string) => Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7
 const daysBetween = (a: string, b: string) => dayNo(b) - dayNo(a);
 const blankish = (s: string) => !s || /^unknown$/i.test(s);
 
-/** PHDWin's own results for a case in a scenario (Eco.Aggregates), in barrels, mcf and dollars. */
-export interface PhdwinResult {
+/** The source program's own results for a case in a scenario (Eco.Aggregates), in barrels, mcf and dollars. */
+export interface SourceResult {
   scenario: string;
   oilRemaining: number;
   gasRemaining: number;
   netCf: number;
   pv: number;
-  /** The rate PHDWin discounted at (the scenario's primary rate). */
+  /** The rate it discounted at (the scenario's primary rate). */
   rate: number;
-  /** Last month of production (the month before PHDWin's ECL date), or null. */
+  /** Last month of production (the month before its economic limit date), or null. */
   lastMonth: string | null;
 }
 
-export interface PhdwinImport {
+export interface ProjectDbImport {
   name: string;
   book: Book;
-  /** PHDWin's results by the app's case id, for the Default scenario (and others by name). */
-  results: Map<string, PhdwinResult[]>;
+  /** Its results by the app's case id, for the Default scenario (and others by name). */
+  results: Map<string, SourceResult[]>;
   /** What was read, and what was left behind or guessed, in plain words. */
   notes: string[];
 }
 
-const PRODUCT = { gas: 1, oil: 2, water: 3, wells: 4, daysOn: 5, ngl: 11 } as const;
+const PRODUCT = { gas: 1, oil: 2, water: 3, wells: 4, daysOn: 5, oilCut: 6, gor: 7, yield: 8, waterCut: 9, ngl: 11, wor: 18, nglYield: 21 } as const;
+const PRODUCT_LABEL: Record<number, string> = { 6: "oil cut", 7: "GOR", 8: "yield", 9: "water cut", 11: "NGL", 12: "condensate", 18: "WOR", 19: "fluids per well", 20: "total fluids", 21: "NGL yield", 22: "sales gas", 23: "WGR" };
+/** How far ratio trends run, months (the longest life there). */
+const TREND_MONTHS = 720;
 const STREAM_LABEL: Record<number, string> = { 0: "Base", 1: "Shrunk volume", 2: "Revenue", 3: "Operating cost", 4: "Transport cost", 5: "Other cost", 6: "Well cost", 7: "Fixed cost", 8: "Production tax", 9: "Local tax" };
-export const TEXAS_MODEL: TaxModel = { id: "phdwin-tx", name: "Texas (as PHDWin figures it)", oil: 0.046, gas: 0.075, local: 0.025, localAfterSev: true };
+export const TEXAS_MODEL: TaxModel = { id: "tx-local-after-sev", name: "Texas (local tax after severance)", oil: 0.046, gas: 0.075, local: 0.025, localAfterSev: true };
 const UNIT_BY_CODE: Record<number, UnitType> = { 1: "gel", 20: "aggregate", 23: "sumPlot", 25: "projection", 26: "nonGel" };
 
 /** A decline segment moved on by `months` along its own curve: its rate and decline where it then stands. */
@@ -176,11 +181,43 @@ const FLAT_MARKET: Market = {
   water_disposal_per_bbl: 0,
 };
 
-/** A PHDWin project, as a project here. */
-export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): PhdwinImport {
+/** A project database, as a project here. */
+type Part = "ownership" | "forecast" | "prices" | "expenses" | "investments";
+interface Prior {
+  idOf: Map<number, string>;
+  cases: Map<number, WellCase>;
+}
+interface Core extends ProjectDbImport {
+  idOf: Map<number, string>;
+  cases: Map<number, WellCase>;
+  /** The parts of each case this qualifier has its own rows for. */
+  present: Map<number, Set<Part>>;
+}
+
+/**
+ * One qualifier's view of the project. With `prior` (the Default qualifier's read), each case starts as its Default
+ * self and only the parts this qualifier has rows for are read again, so they can be kept as a version.
+ */
+function readCore(db: ProjectDb, qual: number, prior?: Prior): Core {
   const notes: string[] = [];
-  const qual = opts.qualifier ?? 1;
   const t = (n: string) => tableRows(db, n);
+  // Which parts of which case this qualifier holds.
+  const present = new Map<number, Set<Part>>();
+  const mark = (cid: Cell | undefined, part: Part) => {
+    const k = num(cid);
+    present.set(k, (present.get(k) ?? new Set<Part>()).add(part));
+  };
+  {
+    for (const r of t("Cases.Ownership")) if (num(r.CorpQualifierId) === qual) mark(r.CaseCaseId, "ownership");
+    for (const r of t("Cases.ProjectionQualifier")) if (num(r.CorpQualifierId) === qual) mark(r.CaseCaseId, "forecast");
+    for (const r of t("Cases.Investment")) if (num(r.CorpQualifierId) === qual) mark(r.CaseCaseId, "investments");
+    const psById = new Map(t("Cases.ProductStream").map((r) => [num(r.CaseProductStreamId), r]));
+    for (const r of t("Model.ProdStreamDeck")) {
+      if (num(r.CorpQualifierId) !== qual) continue;
+      const ps = psById.get(num(r.CaseProductStreamId));
+      if (ps) mark(ps.CaseId, num(r.CorpDeckTypesId) === 9 ? "expenses" : "prices");
+    }
+  }
   const linkDates = new Map(t("Corp.LinkDate").map((r) => [num(r.LinkDateId), r]));
   const dateOfLink = (id: Cell | undefined) => dateOf(linkDates.get(num(id))?.LinkDate);
 
@@ -195,11 +232,11 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
   const discountOf = (m: number): "continuous" | "endMonth" | "midMonth" => (m === 2 ? "continuous" : m === 1 ? "endMonth" : "midMonth");
   const primary = (r: Row | undefined) => (r ? num(r.PrimaryDiscount) : 0.1);
   if (first && num(first.DiscountingMethod) !== 2)
-    notes.push(`PHDWin's discounting method ${num(first.DiscountingMethod)} was read as ${discountOf(num(first.DiscountingMethod))} (only method 2, continuous, is confirmed).`);
+    notes.push(`Discounting method ${num(first.DiscountingMethod)} was read as ${discountOf(num(first.DiscountingMethod))} (only method 2, continuous, is confirmed).`);
 
   const settings = defaultSettings(asOf);
   settings.market = { ...FLAT_MARKET };
-  settings.conventions = { ...PHDWIN_CONVENTIONS, discount: discountOf(num(first?.DiscountingMethod ?? 2)), discountDate: dateOf(first?.DiscountDate) ?? reportDate };
+  settings.conventions = { volumes: "calendar", discount: discountOf(num(first?.DiscountingMethod ?? 2)), discountDate: dateOf(first?.DiscountDate) ?? reportDate };
   const maxYears = num(first?.MaxEcoYears) || 50;
   settings.econLimit = { mode: "cashflow", lossUsd: 0, consecutiveMonths: 1, cut: "max", maxLifeMonths: Math.round(maxYears * 12) };
   settings.pwRates = [...new Set(scenSettings.map(primary).filter((x) => x > 0))];
@@ -217,8 +254,40 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
   const cases = new Map<number, WellCase>();
   for (const r of rawCases) {
     const pid = num(r.CaseCaseId);
-    const id = newId();
+    const id = prior?.idOf.get(pid) ?? newId();
     idOf.set(pid, id);
+    const was = prior?.cases.get(pid);
+    if (was) {
+      // Start from the Default case; clear the parts this qualifier sets.
+      const c: WellCase = structuredClone(was);
+      const has = present.get(pid) ?? new Set<Part>();
+      const econ = { ...(c.econ ?? {}) };
+      if (has.has("ownership")) {
+        c.wi = 1;
+        c.nri = 0.875;
+        delete c.reversion;
+        delete c.interest;
+      }
+      if (has.has("forecast")) {
+        delete c.forecast;
+        delete c.startMonth;
+      }
+      if (has.has("prices")) {
+        delete econ.priceSteps;
+        if (econ.market) econ.market = Object.fromEntries(Object.entries(econ.market).filter(([k]) => !["shrink_pct", "btu_factor"].includes(k)));
+      }
+      if (has.has("expenses")) {
+        c.loeFixed = 0;
+        delete econ.loeOilBbl;
+        delete econ.loeGasMcf;
+        delete econ.costSteps;
+        if (econ.market) econ.market = Object.fromEntries(Object.entries(econ.market).filter(([k]) => !["transport_per_bbl", "gathering_per_mcf"].includes(k)));
+      }
+      if (has.has("investments")) c.capex = [];
+      c.econ = econ;
+      cases.set(pid, c);
+      continue;
+    }
     const lat = num(r.Latitude);
     const lon = num(r.Longitude);
     const major = num(r.MajorPhaseId);
@@ -236,7 +305,7 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
       loeFixed: 0,
       loeVarBoe: 0,
       meta: {},
-      source: `PHDWin ${db.database}`,
+      source: `Imported ${db.database}`,
       ...(blankish(str(r.Field)) ? {} : { field: str(r.Field) }),
       ...(blankish(str(r.Reservoir)) ? {} : { formation: str(r.Reservoir) }),
       ...(str(r.County) ? { county: str(r.County) } : {}),
@@ -284,11 +353,11 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
       const month = dateOfLink(r.CorpLinkDateId);
       const rev: Reversion = month ? { trigger: "month", month: month.slice(0, 7), wi: num(r.WI), nri: num(r.NRI) } : { trigger: "payout", payoutMultiple: 1, wi: num(r.WI), nri: num(r.NRI) };
       c.reversion = rev;
-      notes.push(`${c.name}: a reversion (PHDWin type ${num(r.ReversionType)}) read as ${month ? `on ${month.slice(0, 7)}` : "at payout"}; check it.`);
+      notes.push(`${c.name}: a reversion (type ${num(r.ReversionType)}) read as ${month ? `on ${month.slice(0, 7)}` : "at payout"}; check it.`);
     }
   }
 
-  // History: one set of months per case (the base scenario, else the first PHDWin kept).
+  // History: one set of months per case (the base scenario, else the first one kept).
   const hist = new Map<number, Map<number, Row[]>>();
   for (const r of t("Cases.MonthlyProduction")) {
     const cid = num(r.CaseCaseId);
@@ -329,53 +398,111 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
   const deckSegs = new Map<number, Row[]>();
   for (const s of t("Model.ProjDeckSegment")) deckSegs.set(num(s.ModelProjSegmentId), [...(deckSegs.get(num(s.ModelProjSegmentId)) ?? []), s]);
   const starts = new Map<number, string>();
+  /** Ratio and NGL projections by case and product, moved on to the forecast start (ratios as they are kept). */
+  const extra = new Map<number, Map<number, Segment[]>>();
+  const RATIO = new Set([PRODUCT.gor, PRODUCT.yield, PRODUCT.waterCut, PRODUCT.oilCut, PRODUCT.wor, PRODUCT.nglYield, PRODUCT.ngl]);
   for (const pp of t("Cases.ProductProjection")) {
     const q = pqById.get(num(pp.CaseProjectionQualifierId));
     const c = q && at(q.CaseCaseId);
     if (!c || !q) continue;
     const prod = num(pp.ProductId);
     const stream = prod === PRODUCT.oil ? "oil" : prod === PRODUCT.gas ? "gas" : prod === PRODUCT.water ? "water" : null;
-    if (!stream) continue; // Well count, ratios and others: see the note below.
+    const ratio = RATIO.has(prod as 7) && prod !== PRODUCT.ngl;
+    if (!stream && !RATIO.has(prod as 7)) continue; // Well count and others: see the note below.
     const proj = projById.get(modelOf.get(num(pp.CaseProductProjectionId)) ?? -1);
     if (!proj) continue;
     const start = dateOfLink(proj.LinkDateId) ?? forecastStart;
+    const per = ratio ? 1 : DAYS;
     const segs: Segment[] = [];
     for (const s of (segsOf.get(num(proj.ModelProjectionId)) ?? []).sort((a, b) => num(a.Segment) - num(b.Segment))) {
       const months = num(s.SegmentLength) / SEC_PER_MONTH;
       const type = num(s.ProjectionType);
       if (type === 1) {
-        segs.push({ kind: "arps", qi: num(s.Qi) / DAYS, di: num(s.Decline), b: num(s.BFactor), dmin: num(s.DMin), months });
+        segs.push({ kind: "arps", qi: num(s.Qi) / per, di: num(s.Decline), b: num(s.BFactor), dmin: num(s.DMin), months });
       } else if (type === 10) {
         // Scheduled volumes: a monthly value held to a month offset.
         const ds = (deckSegs.get(num(s.ModelProjSegmentId)) ?? []).sort((a, b) => num(a.Sequence) - num(b.Sequence));
         const rates: number[] = [];
-        for (const d of ds) while (rates.length < num(d.MonthOffset)) rates.push(num(d.ProductValue) / DAYS);
+        for (const d of ds) while (rates.length < num(d.MonthOffset)) rates.push(num(d.ProductValue) / per);
         segs.push({ kind: "table", rates, months: rates.length || months });
       } else {
-        notes.push(`${c.name}: a ${stream} segment of PHDWin type ${type} was not brought over.`);
+        notes.push(`${c.name}: a ${stream ?? PRODUCT_LABEL[prod] ?? `product ${prod}`} segment of type ${type} was not brought over.`);
       }
     }
     if (!segs.length) continue;
     const ahead = daysBetween(start, forecastStart) / DAYS;
     const pid = num(q.CaseCaseId);
+    const moved = ahead > 0 ? advanceSegments(segs, ahead) : segs;
+    if (!stream) {
+      const m = extra.get(pid) ?? new Map<number, Segment[]>();
+      m.set(prod, moved.length ? moved : [{ kind: "flat", qi: 0 }]);
+      extra.set(pid, m);
+      continue;
+    }
     const prev = starts.get(pid);
     if (!prev || start < prev) starts.set(pid, start);
-    const moved = ahead > 0 ? advanceSegments(segs, ahead) : segs;
     c.forecast = {
       ...(c.forecast ?? {}),
       [stream]: "segments",
       segments: { ...(c.forecast?.segments ?? {}), [stream]: { segments: moved.length ? moved : [{ kind: "flat", qi: 0 }] } },
     };
   }
-  const otherProj = t("Cases.ProductProjection").filter((pp) => ![PRODUCT.oil, PRODUCT.gas, PRODUCT.water, PRODUCT.wells].includes(num(pp.ProductId) as 1));
-  if (otherProj.length) notes.push(`${otherProj.length} projection(s) of other products (ratios, NGL and so on) were not brought over.`);
+  const otherProj = t("Cases.ProductProjection").filter((pp) => pqById.has(num(pp.CaseProjectionQualifierId)) && ![PRODUCT.oil, PRODUCT.gas, PRODUCT.water, PRODUCT.wells, ...RATIO].includes(num(pp.ProductId) as 1));
+  if (otherProj.length)
+    notes.push(`${otherProj.length} projection(s) of ${[...new Set(otherProj.map((pp) => PRODUCT_LABEL[num(pp.ProductId)] ?? `product ${num(pp.ProductId)}`))].join(", ")} were not brought over.`);
+  // Ratios: gas from oil (GOR, scf/bbl), water from oil (WOR, or water cut), NGL from gas (yield, bbl/MMcf; or NGL
+  // volumes as a share of the gas). They are trends in time from first production, a year at a time.
+  for (const [pid, m] of extra) {
+    const c = cases.get(pid);
+    if (!c) continue;
+    const firstProd = c.history.find((h) => h.oil > 0 || h.gas > 0)?.month ?? forecastStart.slice(0, 7);
+    const lead = Math.max(0, monthIndex(firstProd, forecastStart.slice(0, 7)));
+    const curve = (xs: Segment[]) => (k: number) => segmentRate({ segments: xs }, k);
+    const trend = (f: (k: number) => number): Trend => {
+      const out: Trend = lead > 0 ? [{ value: f(0), months: lead }] : [];
+      for (let y = 0; y < Math.ceil(TREND_MONTHS / 12); y++) out.push({ value: f(y * 12), endValue: f(y * 12 + 12), months: 12 });
+      return out;
+    };
+    const ratios: NonNullable<NonNullable<WellCase["forecast"]>["ratios"]> = { ...(c.forecast?.ratios ?? {}) };
+    const f: NonNullable<WellCase["forecast"]> = { ...(c.forecast ?? {}) };
+    const gor = m.get(PRODUCT.gor);
+    if (gor && !(c.forecast?.segments?.gas?.segments ?? []).some((x) => (x.qi ?? 0) > 0)) {
+      ratios.gor = trend(curve(gor));
+      f.gas = "ratio";
+    } else if (gor) notes.push(`${c.name}: has both a gas forecast and a GOR; the gas forecast was used.`);
+    const wor = m.get(PRODUCT.wor);
+    const wcut = m.get(PRODUCT.waterCut);
+    const hasWater = (c.forecast?.segments?.water?.segments ?? []).some((x) => (x.qi ?? 0) > 0);
+    if ((wor || wcut) && !hasWater) {
+      const w = wor ? curve(wor) : curve(wcut!);
+      ratios.wor = trend(wor ? w : (k) => {
+        const v = w(k);
+        const cut = v > 1 ? v / 100 : v;
+        return cut >= 1 ? 99 : cut / (1 - cut);
+      });
+      f.water = "ratio";
+    }
+    const ny = m.get(PRODUCT.nglYield);
+    const nglVol = m.get(PRODUCT.ngl);
+    const gasSegs = c.forecast?.segments?.gas?.segments;
+    if (ny) ratios.nglYield = trend(curve(ny));
+    else if (nglVol && gasSegs?.length) {
+      const g = curve(gasSegs);
+      const n = curve(nglVol);
+      ratios.nglYield = trend((k) => (g(k) > 0 ? (n(k) / g(k)) * 1000 : 0));
+    } else if (nglVol) notes.push(`${c.name}: an NGL forecast with no gas forecast to take it as a yield of; not brought over.`);
+    if (m.get(PRODUCT.yield)) notes.push(`${c.name}: a condensate yield (oil from gas) is not supported yet; not brought over.`);
+    if (m.get(PRODUCT.oilCut)) notes.push(`${c.name}: an oil cut forecast is not supported yet; not brought over.`);
+    if (Object.keys(ratios).length) c.forecast = { ...f, ratios, segments: f.segments ?? {} };
+  }
   for (const [pid, c] of cases) {
-    if (!c.forecast?.segments) continue;
-    // A stream PHDWin does not project makes nothing (rather than a fit to history).
+    if (!c.forecast?.segments && !c.forecast?.ratios) continue;
+    if (!c.forecast.segments) c.forecast = { ...c.forecast, segments: {} };
+    // A stream with no projection makes nothing (rather than a fit to history).
     const segs = { ...c.forecast.segments };
     const f = { ...c.forecast };
     for (const s of ["oil", "gas", "water"] as const) {
-      if (!segs[s]) {
+      if (!segs[s] && f[s] !== "ratio") {
         segs[s] = { segments: [{ kind: "flat", qi: 0 }] };
         f[s] = "segments";
       }
@@ -387,7 +514,7 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
       // A start part way through a month: nothing until that day, then the curve (volumes are figured by the day).
       const day = Number(start.slice(8, 10));
       if (start > forecastStart && day > 1) {
-        const wait: Segment = { kind: "flat", qi: 0, months: (day - 1) / DAYS, note: `PHDWin starts it on ${start}` };
+        const wait: Segment = { kind: "flat", qi: 0, months: (day - 1) / DAYS, note: `starts on ${start}` };
         const segs = { ...c.forecast.segments };
         for (const s of ["oil", "gas", "water"] as const) {
           const x = segs[s];
@@ -399,8 +526,8 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
     }
   }
 
-  // PHDWin charges a case's state production taxes from its own state tables (not in the project database): use
-  // ours. Texas as PHDWin figures it: 4.6% oil, 7.5% gas, and a 2.5% local tax on revenue less severance.
+  // State production taxes are not in the project database: use ours. Texas: 4.6% oil, 7.5% gas, and a 2.5%
+  // local tax on revenue less severance (what the source program's Texas results show).
   let texas = false;
   for (const c of cases.values()) {
     const st = (c.state ?? "").toUpperCase();
@@ -412,7 +539,7 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
   }
   if (texas) settings.taxModels = [{ ...TEXAS_MODEL }];
   const states = [...new Set([...cases.values()].map((c) => (c.state ?? "").toUpperCase()).filter((x) => x && x !== "TX"))];
-  if (states.length) notes.push(`Production taxes for ${states.join(", ")} come from this app's state table; PHDWin's own rates (and any local tax) may differ, so check them.`);
+  if (states.length) notes.push(`Production taxes for ${states.join(", ")} come from this app's state table; the source program's own rates (and any local tax) may differ, so check them.`);
 
   // Prices and costs: case -> product stream -> deck -> segments.
   const streams = new Map(t("Cases.ProductStream").filter((r) => num(r.CorpQualifierId) === qual).map((r) => [num(r.CaseProductStreamId), r]));
@@ -420,88 +547,165 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
   const decks = new Map(t("Model.Deck").map((r) => [num(r.ModelDeckId), r]));
   const dsegs = new Map<number, Row[]>();
   for (const s of t("Model.DeckSegment")) dsegs.set(num(s.ModelDeckId), [...(dsegs.get(num(s.ModelDeckId)) ?? []), s]);
-  /** A deck as values from a month on (the first from the forecast start when it began before). */
-  const stepsOf = (deckId: number): { from: string; to: string | null; v: number }[] => {
+  const H = TREND_MONTHS;
+  const fs = forecastStart.slice(0, 7);
+  /** A deck as a value for each month from the forecast start (before the deck starts: its first value). */
+  const seriesOf = (deckId: number): number[] | null => {
     const d = decks.get(deckId);
-    let from = (dateOfLink(d?.LinkDateId) ?? forecastStart).slice(0, 7);
-    if (from < forecastStart.slice(0, 7)) from = forecastStart.slice(0, 7);
-    const out: { from: string; to: string | null; v: number }[] = [];
-    for (const s of (dsegs.get(deckId) ?? []).sort((a, b) => num(a.Sequence) - num(b.Sequence))) {
-      const len = num(s.Length);
-      const to = len > 0 ? addMonths(from, Math.round(len) - 1) : null;
-      out.push({ from, to, v: num(s.SegmentValue) });
-      if (to == null) break;
-      from = addMonths(to, 1);
+    const segs = (dsegs.get(deckId) ?? []).sort((x, y) => num(x.Sequence) - num(y.Sequence));
+    if (!segs.length) return null;
+    const start = monthIndex(fs, (dateOfLink(d?.LinkDateId) ?? forecastStart).slice(0, 7));
+    const out: number[] = [];
+    let k = start;
+    let i = 0;
+    let left = num(segs[0]!.Length);
+    for (let m = 0; m < H; m++) {
+      while (m >= k && left > 0 && i < segs.length - 1 && m - k >= left) {
+        k += Math.round(left);
+        i++;
+        left = num(segs[i]!.Length);
+      }
+      out.push(num(segs[m < start ? 0 : i]!.SegmentValue));
     }
     return out;
   };
-  const oilPrice = new Map<number, ReturnType<typeof stepsOf>>();
-  const gasPrice = new Map<number, ReturnType<typeof stepsOf>>();
-  const nglPrice = new Map<number, ReturnType<typeof stepsOf>>();
-  const left = new Map<string, number>();
+  /** A percent the way the export may keep it, as a fraction (3 or 0.03 both mean 3%). */
+  const frac = (v: number) => (Math.abs(v) > 0.5 ? v / 100 : v);
+  /** Escalation from the deck's start, a step each year: by a percent (compounded) or by an amount. */
+  const escalate = (base: number[], deckId: number, type: 14 | 15): number[] => {
+    const d = decks.get(deckId);
+    const rate = seriesOf(deckId) ?? [];
+    const from = Math.max(0, monthIndex(fs, (dateOfLink(d?.LinkDateId) ?? forecastStart).slice(0, 7)));
+    const cap = num(d?.CapValue) > 0 && !bool(d?.DoNotApplyCap) ? num(d?.CapValue) : Infinity;
+    let k = 1;
+    let add = 0;
+    return base.map((v, m) => {
+      if (m >= from && m > from && (m - from) % 12 === 0) {
+        const r = rate[m] ?? 0;
+        if (type === 14) k *= 1 + frac(r);
+        else add += r;
+      }
+      return Math.min(cap, v * k + add);
+    });
+  };
+  type Line = { prod: number; stream: number; decks: { type: number; deck: number; seq: number }[] };
+  const lines = new Map<string, Line & { cid: number }>();
   for (const p of t("Model.ProdStreamDeck")) {
     if (num(p.CorpQualifierId) !== qual) continue;
     const ps = streams.get(num(p.CaseProductStreamId));
-    const c = ps && at(ps.CaseId);
-    if (!c || !ps) continue;
-    const prod = num(ps.CorpProductId);
-    const stream = num(ps.CorpStreamId);
-    const type = num(p.CorpDeckTypesId);
-    const steps = stepsOf(deckOf.get(num(p.ProdStreamDeckId)) ?? -1);
-    if (!steps.length) continue;
-    const cid = num(ps.CaseId);
+    if (!ps || !at(ps.CaseId)) continue;
+    const key = `${num(ps.CaseId)}:${num(ps.CorpProductId)}:${num(ps.CorpStreamId)}`;
+    const l = lines.get(key) ?? { cid: num(ps.CaseId), prod: num(ps.CorpProductId), stream: num(ps.CorpStreamId), decks: [] };
+    l.decks.push({ type: num(p.CorpDeckTypesId), deck: deckOf.get(num(p.ProdStreamDeckId)) ?? -1, seq: num(p.Sequence) });
+    lines.set(key, l);
+  }
+  const constant = (xs: number[]) => xs.every((x) => Math.abs(x - xs[0]!) < 1e-9);
+  /** Runs of equal values as steps from a month to a month. */
+  const runs = (xs: number[]) => {
+    const out: { from: string; to: string | null; v: number }[] = [];
+    xs.forEach((v, m) => {
+      const last = out.at(-1);
+      if (last && Math.abs(last.v - v) < 1e-9) return;
+      if (last) last.to = addMonths(fs, m - 1);
+      out.push({ from: addMonths(fs, m), to: null, v });
+    });
+    return out;
+  };
+  const priceOf = new Map<string, number[]>();
+  const left = new Map<string, number>();
+  const used = new Set<string>();
+  for (const l of [...lines.values()]) {
+    const c = cases.get(l.cid)!;
+    const ds = l.decks.sort((x, y) => x.seq - y.seq);
+    const baseDeck = ds.find((d) => d.type === 2 || d.type === 9);
+    let v = baseDeck ? seriesOf(baseDeck.deck) : null;
+    const skip = (why: string) => {
+      const k = `${STREAM_LABEL[l.stream] ?? `stream ${l.stream}`} of ${PRODUCT_LABEL[l.prod] ?? (l.prod === PRODUCT.oil ? "oil" : l.prod === PRODUCT.gas ? "gas" : l.prod === PRODUCT.water ? "water" : l.prod === 10004 ? "the case" : `product ${l.prod}`)} (${why})`;
+      left.set(k, (left.get(k) ?? 0) + 1);
+    };
+    // Shrinkage: the share of the wellhead gas kept (the export's percent), as the share taken out here.
+    const shr = ds.filter((d) => d.type === 1 || d.type === 16);
+    if (shr.length && l.prod === PRODUCT.gas) {
+      const kept = shr.filter((d) => d.type === 1).map((d) => frac((seriesOf(d.deck) ?? [1])[0]!)).reduce((a, x) => a * x, 1);
+      const take = shr.filter((d) => d.type === 16).map((d) => frac((seriesOf(d.deck) ?? [0])[0]!)).reduce((a, x) => a + x, 0);
+      const shrink = Math.min(0.99, Math.max(0, 1 - kept + take));
+      c.econ = { ...(c.econ ?? {}), market: { ...(c.econ?.market ?? {}), shrink_pct: shrink } };
+      used.add("shrinkage");
+    } else if (shr.length) skip("shrinkage");
+    if (!v) {
+      if (!shr.length) skip(`deck types ${ds.map((d) => d.type).join(", ")}`);
+      continue;
+    }
+    for (const d of ds) {
+      if (d.type === 14 || d.type === 15) {
+        v = escalate(v, d.deck, d.type);
+        used.add("escalation");
+      } else if (d.type === 5) {
+        const p = seriesOf(d.deck) ?? [];
+        v = v.map((x, m) => x * (1 + frac(p[m] ?? 0)));
+        used.add("percent differentials");
+      } else if (d.type === 6) {
+        const a2 = seriesOf(d.deck) ?? [];
+        v = v.map((x, m) => x + (a2[m] ?? 0));
+        used.add("dollar differentials");
+      } else if (d.type === 8) {
+        const e = seriesOf(d.deck) ?? [];
+        v = v.map((x, m) => x * (e[m] || 1));
+        used.add("energy factors");
+      }
+    }
+    const series = v;
     const cost = (key: keyof CostStep) => {
-      if (steps.length === 1) {
-        if (key === "loeFixed") c.loeFixed = steps[0]!.v;
-        else c.econ = { ...(c.econ ?? {}), [key]: steps[0]!.v };
+      if (constant(series)) {
+        if (key === "loeFixed") c.loeFixed = series[0]!;
+        else c.econ = { ...(c.econ ?? {}), [key]: series[0]! };
       } else {
-        const cs = [...(c.econ?.costSteps ?? []), ...steps.map((s) => ({ from: s.from, [key]: s.v }) as CostStep)];
-        c.econ = { ...(c.econ ?? {}), costSteps: cs.sort((a, b) => a.from.localeCompare(b.from)) };
+        const cs = [...(c.econ?.costSteps ?? []), ...runs(series).map((x) => ({ from: x.from, [key]: x.v }) as CostStep)];
+        c.econ = { ...(c.econ ?? {}), costSteps: cs.sort((x, y) => x.from.localeCompare(y.from)) };
       }
     };
     const fee = (key: keyof Market) => {
-      c.econ = { ...(c.econ ?? {}), market: { ...(c.econ?.market ?? {}), [key]: steps[0]!.v } };
-      if (steps.length > 1) notes.push(`${c.name}: ${key} changes over time in PHDWin; the first value was used.`);
+      c.econ = { ...(c.econ ?? {}), market: { ...(c.econ?.market ?? {}), [key]: series[0]! } };
+      if (!constant(series)) notes.push(`${c.name}: its ${key.replace(/_/g, " ")} changes over time in the source; the first value was used.`);
     };
-    if (type === 2 && stream === 2 && prod === PRODUCT.oil) oilPrice.set(cid, steps);
-    else if (type === 2 && stream === 2 && prod === PRODUCT.gas) gasPrice.set(cid, steps);
-    else if (type === 2 && stream === 2 && prod === PRODUCT.ngl) nglPrice.set(cid, steps);
-    else if (type === 9 && stream === 7) cost("loeFixed");
-    else if (type === 9 && stream === 3 && prod === PRODUCT.oil) cost("loeOilBbl");
-    else if (type === 9 && stream === 3 && prod === PRODUCT.gas) cost("loeGasMcf");
-    else if (type === 9 && stream === 3 && prod === PRODUCT.water) cost("waterPerBbl");
-    else if (type === 9 && stream === 4 && prod === PRODUCT.oil) fee("transport_per_bbl");
-    else if (type === 9 && stream === 4 && prod === PRODUCT.gas) fee("gathering_per_mcf");
-    else {
-      const k = `${STREAM_LABEL[stream] ?? `stream ${stream}`} (product ${prod}, deck type ${type})`;
-      left.set(k, (left.get(k) ?? 0) + 1);
-    }
+    const isPrice = ds.some((d) => d.type === 2);
+    if (isPrice && l.stream === 2 && [PRODUCT.oil, PRODUCT.gas, PRODUCT.ngl].includes(l.prod as 1)) priceOf.set(`${l.cid}:${l.prod}`, series);
+    else if (!isPrice && l.stream === 7) cost("loeFixed");
+    else if (!isPrice && l.stream === 3 && l.prod === PRODUCT.oil) cost("loeOilBbl");
+    else if (!isPrice && l.stream === 3 && l.prod === PRODUCT.gas) cost("loeGasMcf");
+    else if (!isPrice && l.stream === 3 && l.prod === PRODUCT.water) cost("waterPerBbl");
+    else if (!isPrice && l.stream === 4 && l.prod === PRODUCT.oil) fee("transport_per_bbl");
+    else if (!isPrice && l.stream === 4 && l.prod === PRODUCT.gas) fee("gathering_per_mcf");
+    else skip(`deck types ${ds.map((d) => d.type).join(", ")}`);
   }
   for (const [k, n] of left) notes.push(`${k}: on ${n} case(s), not brought over.`);
+  if (used.size)
+    notes.push(`Read ${[...used].join(", ")}. A percent can be kept as 3 or as 0.03, and escalation here steps once a year from the deck's start; check these against the source program's results.`);
   // The project's flat prices are the ones most cases use; a case with others carries its own.
-  const common = (m: Map<number, ReturnType<typeof stepsOf>>) => {
+  const common = (prod: number) => {
     const count = new Map<number, number>();
-    for (const s of m.values()) if (s.length === 1) count.set(s[0]!.v, (count.get(s[0]!.v) ?? 0) + 1);
-    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+    for (const [k, xs] of priceOf) if (k.endsWith(`:${prod}`) && constant(xs)) count.set(xs[0]!, (count.get(xs[0]!) ?? 0) + 1);
+    return [...count.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 0;
   };
-  settings.wti = common(oilPrice);
-  settings.hh = common(gasPrice);
+  settings.wti = common(PRODUCT.oil);
+  settings.hh = common(PRODUCT.gas);
   for (const [cid, c] of cases) {
+    if (prior && !present.get(cid)?.has("prices")) continue;
     const steps: PriceStep[] = [];
-    const add = (m: Map<number, ReturnType<typeof stepsOf>>, key: "oil" | "gas" | "ngl", base: number | null) => {
-      const s = m.get(cid);
-      if (!s) {
-        // No price in PHDWin: that product earns nothing.
-        if (key !== "ngl" && base) steps.push({ from: forecastStart.slice(0, 7), [key]: 0 });
+    const add = (prod: number, key: "oil" | "gas" | "ngl", base: number | null) => {
+      const xs = priceOf.get(`${cid}:${prod}`);
+      if (!xs) {
+        // No price in the source: that product earns nothing.
+        if (key !== "ngl" && base) steps.push({ from: fs, [key]: 0 });
         return;
       }
-      if (s.length === 1 && base != null && s[0]!.v === base) return;
-      for (const x of s) steps.push({ from: x.from, to: x.to, [key]: x.v });
+      if (constant(xs) && base != null && xs[0] === base) return;
+      for (const x of runs(xs)) steps.push({ from: x.from, to: x.to, [key]: x.v });
     };
-    add(oilPrice, "oil", settings.wti);
-    add(gasPrice, "gas", settings.hh);
-    add(nglPrice, "ngl", null);
-    if (steps.length && !c.unit) c.econ = { ...(c.econ ?? {}), priceSteps: steps };
+    add(PRODUCT.oil, "oil", settings.wti);
+    add(PRODUCT.gas, "gas", settings.hh);
+    add(PRODUCT.ngl, "ngl", null);
+    if (steps.length && !c.unit) c.econ = { ...(c.econ ?? {}), priceSteps: steps.sort((x, y) => x.from.localeCompare(y.from)) };
   }
 
   // Investments (thousands of dollars).
@@ -558,7 +762,7 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
       if (!p || bool(p.Revenue)) linked.push("prices");
       if (!p || bool(p.GeneralInfo)) linked.push("info");
       child.parent = { id: parent.id, linked };
-      notes.push(`${child.name}: an incremental case of ${parent.name}. PHDWin reports it as the difference from ${parent.name}; here it runs as a case of its own (${child.category}).`);
+      notes.push(`${child.name}: an incremental case of ${parent.name}. The source program reports it as the difference from ${parent.name}; here it runs as a case of its own (${child.category}).`);
     } else if (type === 7) {
       const pq = pqs.find((q) => num(q.CaseCaseId) === num(r.CaseId));
       child.zone = { parentId: parent.id, start: "after", delayMonths: Math.max(0, Math.round(num(pq?.RecompletionOffset))), recompleteUsd: 0 };
@@ -585,12 +789,12 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
     const code = num(groupProps.get(g)?.SumPlot);
     const type: UnitType = econGroup.has(g) ? "gel" : (UNIT_BY_CODE[code] ?? "sumPlot");
     c.unit = { type, members: ms.map((m) => idOf.get(m)).filter((x): x is string => !!x), compiled: null };
-    // A group's volumes come from its members; PHDWin's own copy of them is not needed.
+    // A group's volumes come from its members; the source's own copy of them is not needed.
     c.history = [];
     delete c.forecast;
-    if (!UNIT_BY_CODE[code] && !econGroup.has(g)) notes.push(`${c.name}: PHDWin group type ${code} read as a sum plot; check it.`);
+    if (!UNIT_BY_CODE[code] && !econGroup.has(g)) notes.push(`${c.name}: group type ${code} read as a sum plot; check it.`);
   }
-  if (members.size) notes.push(`${members.size} group case(s) brought over; their types come from PHDWin's codes, so check each one, then Compile.`);
+  if (members.size) notes.push(`${members.size} group case(s) brought over; their types come from the source's codes, so check each one, then Compile.`);
 
   // Risk (Cases.RiskCaseGroup): each level's chance, multiplied down the tree.
   const risk = t("Cases.RiskCaseGroup").filter((r) => num(r.CorpScenarioId) === 1);
@@ -603,7 +807,7 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
       const n = rnodes.get(node);
       if (n && num(n.CaseId) > 0) p *= n.IncrementalRisk == null ? 1 : num(n.IncrementalRisk);
     }
-    if (p < 1) c.riskTree = { id: newId(), name: "Chance from PHDWin", p } satisfies RiskNode;
+    if (p < 1) c.riskTree = { id: newId(), name: "Imported chance", p } satisfies RiskNode;
   }
 
   // Prospects (development projects with offsets).
@@ -633,28 +837,26 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
     const ids = caseIdsIn(sid);
     const rd = dateOf(r.ReportDate);
     scenarios.push({
-      id: `phdwin-${sid}`,
+      id: `scenario-${sid}`,
       name: scenLabels.get(sid) || `Scenario ${sid}`,
       ...(rd && rd !== reportDate ? { asOf: asOfOf(rd) } : {}),
       ...(num(r.MaxEcoYears) && num(r.MaxEcoYears) !== maxYears ? { maxLifeMonths: Math.round(num(r.MaxEcoYears) * 12) } : {}),
       discount: discountOf(num(r.DiscountingMethod)),
       discountDate: dateOf(r.DiscountDate) ?? reportDate,
       ...(ids.length && ids.length < cases.size ? { caseIds: ids } : {}),
-      notes: `From PHDWin. Primary discount rate ${(primary(r) * 100).toFixed(2).replace(/\.?0+$/, "")}% (shown in the present worth profile).`,
+      notes: `Imported. Primary discount rate ${(primary(r) * 100).toFixed(2).replace(/\.?0+$/, "")}% (shown in the present worth profile).`,
     });
   }
-  const quals = t("Corp.Qualifier").filter((r) => num(r.CorpQualifierId) !== qual);
-  if (quals.length) notes.push(`Read the "${str(t("Corp.Qualifier").find((r) => num(r.CorpQualifierId) === qual)?.Label) || "Default"}" qualifier; ${quals.map((q) => `"${str(q.Label)}"`).join(", ")} not brought over (no case uses ${quals.length > 1 ? "them" : "it"} differently here, or it needs its own import).`);
 
-  // PHDWin's own results, to compare with.
-  const results = new Map<string, PhdwinResult[]>();
+  // The source program's own results, to compare with.
+  const results = new Map<string, SourceResult[]>();
   const primaryBy = new Map(scenSettings.map((r) => [num(r.CorpScenarioId), primary(r)]));
   for (const r of t("Eco.Aggregates")) {
     const id = idOf.get(num(r.CaseId));
     if (!id) continue;
     const ecl = dateOf(r.ECLDate);
     const sid = num(r.ScenarioId);
-    const res: PhdwinResult = {
+    const res: SourceResult = {
       scenario: scenLabels.get(sid) ?? String(sid),
       oilRemaining: num(r.OilRemainingReserves),
       gasRemaining: num(r.GasRemainingReserves),
@@ -675,28 +877,85 @@ export function readPhdwinDb(db: PhdwinDb, opts: { qualifier?: number } = {}): P
     ...(scenarios.length ? { scenarios } : {}),
     ...(devProjects.length ? { devProjects } : {}),
   };
-  const name = db.database.replace(/^Phd_/i, "") || "PHDWin project";
+  const name = db.database.replace(/^[A-Za-z]{2,4}_/, "") || "Imported project";
   notes.unshift(
-    `Read ${cases.size} case(s) from PHDWin database ${db.database}: effective date ${asOf} (PHDWin report date ${reportDate}), ${Math.round(primary(first) * 100)}% primary discount, PHDWin's monthly volumes and continuous discounting, Max Cum Cash Flow limit, ${maxYears}-year life.`,
+    `Read ${cases.size} case(s) from database ${db.database}: effective date ${asOf} (report date ${reportDate}), ${Math.round(primary(first) * 100)}% primary discount, calendar-day volumes and continuous discounting, max cum cash flow limit, ${maxYears}-year life.`,
   );
-  return { name: `PHDWin ${name}`, book, results, notes };
+  return { name: `Imported ${name}`, book, results, notes, idOf, cases, present };
 }
 
-/** How close the app comes to PHDWin's own results for a case (Default scenario), as fractions of PHDWin's. */
-export function compareWithPhdwin(want: PhdwinResult, got: { oil: number; gas: number; netCf: number; pv: number }): { oil: number; gas: number; netCf: number; pv: number } {
+const SECTION_OF: Record<Part, Section> = { ownership: "ownership", forecast: "forecast", prices: "prices", expenses: "costs", investments: "costs" };
+const SECTION_BY_TYPE: Record<number, Section> = { 1: "forecast", 2: "prices", 3: "costs", 6: "costs", 7: "ownership", 9: "prices" };
+
+/** A project database, as a project here: the Default qualifier as the cases, other qualifiers as their versions. */
+export function readProjectDb(db: ProjectDb): ProjectDbImport {
+  const base = readCore(db, 1);
+  const quals = tableRows(db, "Corp.Qualifier");
+  const label = new Map(quals.map((r) => [num(r.CorpQualifierId), str(r.Label) || `Qualifier ${num(r.CorpQualifierId)}`]));
+  const names: string[] = [];
+  for (const q of quals) {
+    const qid = num(q.CorpQualifierId);
+    if (qid === 1) continue;
+    const name = label.get(qid)!;
+    const alt = readCore(db, qid, { idOf: base.idOf, cases: base.cases });
+    let n = 0;
+    for (const [pid, parts] of alt.present) {
+      const c = base.cases.get(pid);
+      const a = alt.cases.get(pid);
+      if (!c || !a) continue;
+      for (const sec of new Set([...parts].map((x) => SECTION_OF[x]))) {
+        c.versions = { ...(c.versions ?? {}), [name]: { ...(c.versions?.[name] ?? {}), [sec]: sectionOf(a, sec) } };
+        n++;
+      }
+    }
+    names.push(name);
+    base.notes.push(n ? `Qualifier "${name}": ${n} section(s) of cases kept as the version "${name}".` : `Qualifier "${name}" has no inputs of its own; kept as an empty version.`);
+  }
+  // Which versions each scenario runs on, in the source's order (Default is the base, tried last).
+  const useOf = (sid: number): QualifierUse["use"] => {
+    const use: QualifierUse["use"] = {};
+    const links = tableRows(db, "Corp.ScenarioQualifierLink")
+      .filter((r) => num(r.CorpScenarioId) === sid)
+      .sort((a, b) => num(a.QualifierSequence) - num(b.QualifierSequence));
+    for (const r of links) {
+      const sec = SECTION_BY_TYPE[num(r.CorpQualifierTypeId)];
+      const qid = num(r.CorpQualifierId);
+      if (!sec || qid === 1) continue;
+      const list = use[sec] ?? [];
+      // Only versions ahead of Default count: Default is the base the app falls back to.
+      const defaultAt = links.findIndex((x) => SECTION_BY_TYPE[num(x.CorpQualifierTypeId)] === sec && num(x.CorpQualifierId) === 1);
+      if (defaultAt >= 0 && links.indexOf(r) > defaultAt) continue;
+      if (!list.includes(label.get(qid)!)) list.push(label.get(qid)!);
+      use[sec] = list;
+    }
+    return use;
+  };
+  if (names.length) {
+    base.book.settings.qualifiers = { names, use: useOf(1) };
+    for (const sc of base.book.scenarios ?? []) {
+      const sid = Number(sc.id.replace(/^\D+-/, ""));
+      const use = useOf(sid);
+      if (Object.keys(use).length) sc.qualifiers = { names, use };
+    }
+  }
+  return { name: base.name, book: base.book, results: base.results, notes: base.notes };
+}
+
+/** How close the app comes to the source program's own results for a case (Default scenario), as fractions of them. */
+export function compareWithSource(want: SourceResult, got: { oil: number; gas: number; netCf: number; pv: number }): { oil: number; gas: number; netCf: number; pv: number } {
   const rel = (a: number, b: number) => (Math.abs(b) < 1 ? Math.abs(a - b) : Math.abs(a - b) / Math.abs(b));
   return { oil: rel(got.oil, want.oilRemaining), gas: rel(got.gas, want.gasRemaining), netCf: rel(got.netCf, want.netCf), pv: rel(got.pv, want.pv) };
 }
 
 
 /**
- * Each case run here against PHDWin's own result (Default scenario): which agree within `tol` (a fraction) on
+ * Each case run here against the source program's own result (Default scenario): which agree within `tol` (a fraction) on
  * remaining oil and gas, cash flow and present worth, and which do not.
  */
-export function checkAgainstPhdwin(
+export function checkAgainstSource(
   book: Book,
   runs: Map<string, { econ: { gross: { oil: number; gas: number }; netCf: number; pv: Record<string, number | undefined> } | null }>,
-  results: Map<string, PhdwinResult[]>,
+  results: Map<string, SourceResult[]>,
   tol = 0.005,
 ): { checked: number; agree: number; differ: { name: string; what: string }[] } {
   let checked = 0;
@@ -713,7 +972,7 @@ export function checkAgainstPhdwin(
       continue;
     }
     const key = String(Math.round(want.rate * 100));
-    const d = compareWithPhdwin(want, { oil: e.gross.oil, gas: e.gross.gas, netCf: e.netCf, pv: e.pv[key] ?? 0 });
+    const d = compareWithSource(want, { oil: e.gross.oil, gas: e.gross.gas, netCf: e.netCf, pv: e.pv[key] ?? 0 });
     const off = (Object.entries(d) as [string, number][]).filter(([, v]) => v > tol);
     if (!off.length) agree++;
     else differ.push({ name: c.name, what: off.map(([k, v]) => `${k === "netCf" ? "cash flow" : k === "pv" ? `PV${key}` : k} ${(v * 100).toFixed(1)}%`).join(", ") });

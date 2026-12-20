@@ -1,8 +1,8 @@
-// The PHDWin database reader, on a small made-up project laid out the way PHDWin 3.1 stores one in SQL Server.
-// The numbers are PHDWin's own practice cases (December 2026), so its results are the answers.
+// The project database reader, on a small made-up project laid out the way the source program stores one in SQL
+// Server. The numbers are that program's own practice cases (December 2026), so its results are the answers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { advanceSegments, compareWithPhdwin, parsePhdwinDb, type PhdwinDb, readPhdwinDb } from "./phdwindb.ts";
+import { advanceSegments, compareWithSource, parseProjectDb, type ProjectDb, readProjectDb } from "./dbimport.ts";
 import { evaluate, withDefaults } from "./workbench.ts";
 
 const near = (a: number, b: number, tol: number, msg?: string) => assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} not within ${tol} of ${b}`);
@@ -14,7 +14,7 @@ const tbl = (rows: Record<string, V>[]) => {
 const D = (d: string) => `${d}T00:00:00`;
 const SEC = 86_400;
 
-function fixture(): PhdwinDb {
+function fixture(): ProjectDb {
   // Cases: 1 Test Oil Well 1, 2 its duplicate, 3 a GEL unit of 1 and 2, 4 an incremental of 2, 5 a recompletion
   // under 1, 6 Practice Import Well A (Texas, fitted to history), 12/13 prospects (13 starts 30 days in, risked 50%).
   const cases = [
@@ -26,6 +26,8 @@ function fixture(): PhdwinDb {
     { CaseCaseId: 6, Label: "Practice Import Well A", County: "Practice", State: "TX", Country: "USA", OperatorName: "Practice Operator", MajorPhaseId: 2 },
     { CaseCaseId: 12, Label: "Practice Prospect 1", MajorPhaseId: 2 },
     { CaseCaseId: 13, Label: "Practice Prospect 2", MajorPhaseId: 2 },
+    { CaseCaseId: 7, Label: "Ratio Well", MajorPhaseId: 2 },
+    { CaseCaseId: 8, Label: "Escalated Well", MajorPhaseId: 2 },
   ];
   const linkDates: Record<string, V>[] = [{ LinkDateId: 900, LinkDate: D("1799-12-31"), Offset: 0 }];
   let ld = 1000;
@@ -54,6 +56,11 @@ function fixture(): PhdwinDb {
     { qi: 861.619360526293, d: 0.805712280273437, b: 0.97, dmin: 0.0512932943875506, days: 30.54 * 30.4375 },
     { qi: 278.631978960637, d: 0.269528086596353, b: 0.97, dmin: 0.0512932943875506, days: 595.23 * 30.4375 },
   ]);
+  // Ratio Well: oil, gas at a 2,000 scf/bbl GOR and water at a 50% water cut. Escalated Well: Test Oil Well 1's curve.
+  arps(7, 2, "2026-12-01", tow);
+  arps(7, 7, "2026-12-01", [{ qi: 2000, d: 0, b: 0, dmin: 0, days: 23337.7 }]);
+  arps(7, 9, "2026-12-01", [{ qi: 50, d: 0, b: 0, dmin: 0, days: 23337.7 }]);
+  arps(8, 2, "2026-12-01", tow);
   arps(6, 1, "2026-12-01", [{ qi: 599.723376095965, d: 0.317919311523437, b: 0, dmin: 0.0618754037180875, days: 241.44 * 30.4375 }]);
   pq.push({ CaseProjectionQualifierId: 5, CaseCaseId: 5, CorpQualifierId: 1, RecompletionOffset: 0 });
 
@@ -64,18 +71,36 @@ function fixture(): PhdwinDb {
   const deck: Record<string, V>[] = [];
   const dseg: Record<string, V>[] = [];
   let k = 0;
-  const stream = (caseId: number, product: number, streamId: number, type: number, value: number) => {
+  const stream = (caseId: number, product: number, streamId: number, type: number, value: number, more: { type: number; value: number; seq: number }[] = [], qual = 1) => {
     k++;
-    ps.push({ CaseProductStreamId: k, CaseId: caseId, CorpProductId: product, CorpStreamId: streamId, CorpQualifierId: 1 });
-    psd.push({ ProdStreamDeckId: k, CaseProductStreamId: k, CorpQualifierId: 1, CorpDeckTypesId: type });
+    const line = k;
+    ps.push({ CaseProductStreamId: line, CaseId: caseId, CorpProductId: product, CorpStreamId: streamId, CorpQualifierId: qual });
+    for (const m of more) {
+      k++;
+      psd.push({ ProdStreamDeckId: k, CaseProductStreamId: line, CorpQualifierId: qual, CorpDeckTypesId: m.type, Sequence: m.seq });
+      mm.push({ ProdStreamDeckId: k, ModelDeckId: 5000 + k });
+      deck.push({ ModelDeckId: 5000 + k, LinkDateId: date("2026-12-01") });
+      dseg.push({ ModelDeckSegmentId: k, ModelDeckId: 5000 + k, Sequence: 1, Length: -1, SegmentValue: m.value });
+    }
+    k++;
+    psd.push({ ProdStreamDeckId: k, CaseProductStreamId: line, CorpQualifierId: qual, CorpDeckTypesId: type, Sequence: type === 2 ? 100 : 200 });
     mm.push({ ProdStreamDeckId: k, ModelDeckId: 5000 + k });
     deck.push({ ModelDeckId: 5000 + k, LinkDateId: date("2026-12-01") });
     dseg.push({ ModelDeckSegmentId: k, ModelDeckId: 5000 + k, Sequence: 1, Length: -1, SegmentValue: value });
   };
-  for (const id of [1, 2, 4, 5, 6, 12, 13]) {
+  for (const id of [1, 2, 4, 5, 6, 7, 12, 13]) {
     stream(id, 2, 2, 2, 65);
     stream(id, 10004, 7, 9, 4000);
   }
+  // Escalated Well: $65 oil escalated 3% a year, less $2; fixed costs escalated $100 a year; gas shrinks to 90%.
+  stream(8, 2, 2, 2, 65, [
+    { type: 14, value: 3, seq: 300 },
+    { type: 6, value: -2, seq: 600 },
+  ]);
+  stream(8, 10004, 7, 9, 4000, [{ type: 15, value: 100, seq: 400 }]);
+  stream(8, 1, 1, 1, 90);
+  // The "Alt" qualifier: Test Oil Well 1 at half interest.
+  const altOwn = { CaseCaseId: 1, CorpQualifierId: 2, Sequence: 1, WI: 0.5, NRI: 0.375, CorpProductId: -1 };
 
   // Well A's history: 36 months, so its fitted curve is already 27.6 months along at the report date.
   const hist: Record<string, V>[] = [];
@@ -89,10 +114,10 @@ function fixture(): PhdwinDb {
 
   const scenSet = (sid: number) => cases.map((c) => ({ CorpScenarioId: sid, CaseCaseId: c.CaseCaseId, MaxEcoYears: 50, KillDateLinkId: 900, StartDateLinkId: c.CaseCaseId === 13 ? date("2026-12-01", 30) : date("2026-12-01"), IsIncremental: c.CaseCaseId === 4 }));
 
-  const db: PhdwinDb = {
-    kind: "phdwin-db",
+  const db: ProjectDb = {
+    kind: "project-db",
     version: 1,
-    database: "Phd_fixture",
+    database: "Proj_fixture",
     tables: {
       "Cases.Cases": tbl(cases),
       "Corp.Scenario": tbl([{ CorpScenarioId: 1, Label: "Default" }, { CorpScenarioId: 2, Label: "Practice 15 Pct" }]),
@@ -100,7 +125,12 @@ function fixture(): PhdwinDb {
         { CorpScenarioId: 1, ReportDate: D("2026-12-01"), MaxEcoYears: 50, PrimaryDiscount: 0.1, DiscountDate: D("2026-12-01"), DiscountingMethod: 2 },
         { CorpScenarioId: 2, ReportDate: D("2026-12-01"), MaxEcoYears: 50, PrimaryDiscount: 0.15, DiscountDate: D("2026-12-01"), DiscountingMethod: 2 },
       ]),
-      "Corp.Qualifier": tbl([{ CorpQualifierId: 1, Label: "Default" }]),
+      "Corp.Qualifier": tbl([{ CorpQualifierId: 1, Label: "Default" }, { CorpQualifierId: 2, Label: "Alt" }]),
+      "Corp.ScenarioQualifierLink": tbl([
+        { CorpScenarioId: 1, CorpQualifierTypeId: 7, QualifierSequence: 1, CorpQualifierId: 1 },
+        { CorpScenarioId: 2, CorpQualifierTypeId: 7, QualifierSequence: 1, CorpQualifierId: 2 },
+        { CorpScenarioId: 2, CorpQualifierTypeId: 7, QualifierSequence: 2, CorpQualifierId: 1 },
+      ]),
       "Corp.RsvClass": tbl([{ RsvClassSortNumber: 1, Abbr: "PV" }, { RsvClassSortNumber: 2, Abbr: "PB" }]),
       "Corp.RsvCategory": tbl([{ RsvCatSortNumber: 1, Abbr: "PD" }, { RsvCatSortNumber: 5, Abbr: "UD" }]),
       "Corp.IdCodes": tbl([{ CorpIdCodeId: 2, Label: "API_Number" }]),
@@ -109,7 +139,7 @@ function fixture(): PhdwinDb {
       "Cases.PRMSQualifier": tbl([
         ...cases.map((c) => ({ CaseId: c.CaseCaseId, QualifierId: 1, RsvClassSortNumber: c.CaseCaseId === 4 ? 2 : 1, RsvCatSortNumber: [12, 13].includes(c.CaseCaseId) ? 5 : 1 })),
       ]),
-      "Cases.Ownership": tbl(cases.map((c) => ({ CaseCaseId: c.CaseCaseId, CorpQualifierId: 1, Sequence: 1, WI: 1, NRI: 0.75, CorpProductId: -1 }))),
+      "Cases.Ownership": tbl([...cases.map((c) => ({ CaseCaseId: c.CaseCaseId, CorpQualifierId: 1, Sequence: 1, WI: 1, NRI: 0.75, CorpProductId: -1 })), altOwn]),
       "Cases.ProjectionQualifier": tbl(pq),
       "Cases.ProductProjection": tbl(pp),
       "Model.MML_CaseProdModelLink": tbl(mml),
@@ -158,21 +188,21 @@ function fixture(): PhdwinDb {
 }
 
 const load = () => {
-  const r = readPhdwinDb(parsePhdwinDb(JSON.stringify(fixture()))!);
+  const r = readProjectDb(parseProjectDb(JSON.stringify(fixture()))!);
   const book = withDefaults(r.book);
   return { r, book, ev: evaluate(book), by: (name: string) => book.cases.find((c) => c.name === name)! };
 };
 
-test("only a PHDWin database export is read", () => {
-  assert.equal(parsePhdwinDb("{}"), null);
-  assert.equal(parsePhdwinDb("not json"), null);
-  assert.equal(parsePhdwinDb(JSON.stringify({ kind: "aisopach-forecast/project-transfer" })), null);
-  assert.equal(parsePhdwinDb(`\ufeff${JSON.stringify(fixture())}`)?.database, "Phd_fixture");
+test("only a project database export is read", () => {
+  assert.equal(parseProjectDb("{}"), null);
+  assert.equal(parseProjectDb("not json"), null);
+  assert.equal(parseProjectDb(JSON.stringify({ kind: "aisopach-forecast/project-transfer" })), null);
+  assert.equal(parseProjectDb(`\ufeff${JSON.stringify(fixture())}`)?.database, "Proj_fixture");
 });
 
-test("project settings: effective month before the report date, PHDWin's conventions and limit", () => {
+test("project settings: effective month before the report date, calendar conventions and limit", () => {
   const { r, book } = load();
-  assert.equal(r.name, "PHDWin fixture");
+  assert.equal(r.name, "Imported fixture");
   assert.equal(book.settings.asOf, "2026-11");
   assert.deepEqual(book.settings.conventions, { volumes: "calendar", discount: "continuous", discountDate: "2026-12-01" });
   assert.equal(book.settings.econLimit?.cut, "max");
@@ -180,10 +210,10 @@ test("project settings: effective month before the report date, PHDWin's convent
   assert.equal(book.settings.wti, 65);
   assert.deepEqual(book.settings.pwRates, [0.1, 0.15]);
   assert.equal(book.scenarios?.[0]?.name, "Practice 15 Pct");
-  assert.equal(book.scenarios?.[0]?.caseIds?.length, 7);
+  assert.equal(book.scenarios?.[0]?.caseIds?.length, 9);
 });
 
-test("Test Oil Well 1 matches PHDWin's own results", () => {
+test("Test Oil Well 1 matches the source program's own results", () => {
   const { r, ev, by } = load();
   const c = by("Test Oil Well 1");
   const e = ev.runs.get(c.id)!.econ!;
@@ -193,7 +223,7 @@ test("Test Oil Well 1 matches PHDWin's own results", () => {
   near(e.pv["10"]!, 1828943.88, 1);
   near(e.pv["15"]!, r.results.get(c.id)![1]!.pv, 10);
   assert.equal(e.lastMonth, want.lastMonth);
-  const diff = compareWithPhdwin(want, { oil: e.gross.oil, gas: e.gross.gas, netCf: e.netCf, pv: e.pv["10"]! });
+  const diff = compareWithSource(want, { oil: e.gross.oil, gas: e.gross.gas, netCf: e.netCf, pv: e.pv["10"]! });
   assert.ok(diff.oil < 1e-6 && diff.netCf < 1e-5 && diff.pv < 1e-5);
 });
 
@@ -201,7 +231,7 @@ test("a curve fitted to history is moved on to the report date", () => {
   const { by } = load();
   const c = by("Practice Import Well A");
   const oil = c.forecast!.segments!.oil!.segments;
-  // PHDWin's own rate and decline at the report date for this case: 298.364 bbl a month, 28.802%.
+  // The source program's own rate and decline at the report date for this case: 298.364 bbl a month, 28.802%.
   near(oil[0]!.qi! * 30.4375, 298.363950586979, 1e-6);
   near(oil[0]!.di!, 0.28802352151109, 1e-9);
   near(oil[0]!.months!, 30.54 - 840 / 30.4375, 1e-9);
@@ -210,8 +240,8 @@ test("a curve fitted to history is moved on to the report date", () => {
   assert.equal(c.history[0]!.month, "2023-12");
   assert.equal(c.api, "42-000-00001");
   assert.equal(c.state, "TX");
-  assert.equal(c.econ?.taxModelId, "phdwin-tx");
-  assert.equal(c.field, undefined, "PHDWin's Unknown is left blank");
+  assert.equal(c.econ?.taxModelId, "tx-local-after-sev");
+  assert.equal(c.field, undefined, "\"Unknown\" is left blank");
 });
 
 test("advancing segments drops spent ones and keeps the last one open", () => {
@@ -221,13 +251,13 @@ test("advancing segments drops spent ones and keeps the last one open", () => {
   assert.equal(xs[0]!.months, 10);
 });
 
-test("Texas cases pay PHDWin's state and local taxes; the run lands on PHDWin's numbers", () => {
+test("Texas cases pay state and local taxes; the run lands on the source program's numbers", () => {
   const { r, ev, by, book } = load();
   assert.equal(book.settings.taxModels?.[0]?.localAfterSev, true);
   const c = by("Practice Import Well A");
   const e = ev.runs.get(c.id)!.econ!;
   const want = r.results.get(c.id)![0]!;
-  // Gas has no price in PHDWin here, so it earns nothing.
+  // Gas has no price in the source here, so it earns nothing.
   assert.equal(e.lastMonth, want.lastMonth);
   near(e.netCf / want.netCf, 1, 0.001);
   near(e.pv["10"]! / want.pv, 1, 0.001);
@@ -260,11 +290,49 @@ test("incrementals, recompletions and group cases keep their links", () => {
   const rc = by("Test Oil Well 1 - Recomp");
   assert.equal(rc.zone?.parentId, by("Test Oil Well 1").id);
   assert.equal(rc.category, "PDNP");
-  // It never produces before the life runs out, so (as in PHDWin) it carries no costs.
+  // It never produces before the life runs out, so (as in the source program) it carries no costs.
   assert.equal(ev.runs.get(rc.id)?.econ?.netCf ?? 0, 0);
   const gel = by("New Case 1");
   assert.equal(gel.unit?.type, "gel");
   assert.deepEqual(gel.unit?.members, [by("Test Oil Well 1").id, parent.id]);
   // A GEL unit under Max Cum Cash Flow stops where the group's cumulative cash flow peaks: as each well alone here.
   assert.equal(ev.runs.get(parent.id)!.econ!.lastMonth, "2059-01");
+});
+
+test("ratio forecasts: gas from a GOR, water from a water cut", () => {
+  const { by, ev } = load();
+  const c = by("Ratio Well");
+  assert.equal(c.forecast?.gas, "ratio");
+  assert.equal(c.forecast?.water, "ratio");
+  const e = ev.runs.get(c.id)!.econ!;
+  const r0 = e.rows[0]!;
+  near(r0.gas, (r0.oil * 2000) / 1000, 1e-6);
+  near(r0.water ?? 0, r0.oil, 1e-6);
+});
+
+test("escalation, differentials and shrinkage are read from the decks", () => {
+  const { by, book } = load();
+  const c = by("Escalated Well");
+  const steps = c.econ?.priceSteps ?? [];
+  assert.deepEqual(steps.slice(0, 2), [
+    { from: "2026-12", to: "2027-11", oil: 63 },
+    { from: "2027-12", to: "2028-11", oil: 65 * 1.03 - 2 },
+  ]);
+  const cs = c.econ?.costSteps ?? [];
+  assert.equal(cs[0]?.loeFixed, 4000);
+  assert.equal(cs[1]?.loeFixed, 4100);
+  assert.equal(cs[1]?.from, "2027-12");
+  near(c.econ?.market?.shrink_pct ?? 0, 0.1, 1e-12);
+  assert.equal(book.settings.wti, 65);
+});
+
+test("other qualifiers become versions, and scenarios run on them in order", () => {
+  const { by, book } = load();
+  const c = by("Test Oil Well 1");
+  assert.equal(c.wi, 1, "the Default qualifier stays the case's own inputs");
+  assert.equal(c.versions?.Alt?.ownership?.fields.wi, 0.5);
+  assert.equal(c.versions?.Alt?.ownership?.fields.nri, 0.375);
+  assert.deepEqual(book.settings.qualifiers, { names: ["Alt"], use: {} });
+  assert.deepEqual(book.scenarios?.[0]?.qualifiers, { names: ["Alt"], use: { ownership: ["Alt"] } });
+  assert.equal(by("Practice Prospect 1").versions, undefined);
 });
