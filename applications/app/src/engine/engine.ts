@@ -1409,6 +1409,12 @@ export interface OwnershipStep {
   month?: string | null;
   payoutMultiple?: number | null;
   payoutUsd?: number | null;
+  /** Payout on the gross (8/8) cash flow instead of the net; with investments or not; with interest on the unpaid
+   * balance and a discount rate on the flows (PHDWin's payout options). */
+  payoutBasis?: "net" | "gross" | null;
+  payoutInvest?: boolean | null;
+  payoutInterest?: number | null;
+  payoutDisc?: number | null;
   /** For `irr`: the step starts once the cash flow so far earns this annual rate (its PV at the rate reaches 0). */
   irrHurdle?: number | null;
   /** For `volume`: the step starts once this much gross BOE has been produced from the first forecast month. */
@@ -1636,6 +1642,8 @@ export function incomeTaxRows(
     overhead: number;
     capex: number;
     capexSplit?: { capex: number; idc: number };
+  /** Capital this month that goes into service later: its tangible part starts depreciating `months` on. */
+  capexLater?: { usd: number; months: number }[];
     aro: number;
     netOil: number;
     netGas: number;
@@ -1661,13 +1669,23 @@ export function incomeTaxRows(
     const deferredIdc = idc * (1 - p.idcExpensePct);
     for (let k = 0; k < 60 && i + k < rows.length; k++)
       idcDeferred[i + k] = at(idcDeferred, i + k) + deferredIdc / 60;
+    // Capital that goes into service later depreciates from then (its tangible share, pro rata).
+    const tangShare = capex > 0 ? tangible / capex : 0;
+    const parts: { amt: number; from: number }[] = [];
+    let later = 0;
+    for (const l of row.capexLater ?? []) {
+      parts.push({ amt: l.usd * tangShare, from: i + l.months });
+      later += l.usd * tangShare;
+    }
+    parts.push({ amt: tangible - later, from: i });
     if (p.tangibleMethod === "macrs7") {
-      for (let y = 0; y < MACRS_7.length; y++)
-        for (let m = 0; m < 12; m++) {
-          const idx = i + y * 12 + m;
-          if (idx < rows.length)
-            dep[idx] = at(dep, idx) + (tangible * at(MACRS_7, y)) / 12;
-        }
+      for (const part of parts)
+        for (let y = 0; y < MACRS_7.length; y++)
+          for (let m = 0; m < 12; m++) {
+            const idx = part.from + y * 12 + m;
+            if (idx < rows.length)
+              dep[idx] = at(dep, idx) + (part.amt * at(MACRS_7, y)) / 12;
+          }
     } else basisLeft += tangible;
   });
   return rows.map((r, i) => {
@@ -1964,7 +1982,11 @@ export interface CaseEconInput {
   loeVarBoe: number;
   overheadPerMonth: number;
   /** `intangiblePct`: the intangible (IDC) share of this investment for income tax; missing uses the tax's IDC share. */
-  capex: { month: string; usd: number; note?: string; escalate?: boolean; intangiblePct?: number | null }[];
+  /**
+   * `wi`: this investment's own working interest (PHDWin's custom interest) instead of the case's. `inServiceMonths`:
+   * months after it is spent before it goes into service, when its tangible part starts to depreciate.
+   */
+  capex: { month: string; usd: number; note?: string; escalate?: boolean; intangiblePct?: number | null; wi?: number | null; inServiceMonths?: number | null }[];
   aroUsd: number;
   salvageUsd?: number;
   waterDisposalPerBbl?: number | null;
@@ -2152,6 +2174,8 @@ export interface EconRow {
   npi?: number;
   /** Capital this month that carries its own intangible share, and that intangible amount (income tax). */
   capexSplit?: { capex: number; idc: number };
+  /** Capital this month that goes into service later: its tangible part starts depreciating `months` on. */
+  capexLater?: { usd: number; months: number }[];
 }
 export interface CaseEcon {
   id: string;
@@ -2402,15 +2426,15 @@ export function runCase(input: CaseEconInput): CaseEcon {
   const price = deckReader(c.deck, c.deckExtend);
   const warnings: string[] = [];
 
-  const capexBy = new Map<string, { usd: number; escalate: boolean; idc: number | null }[]>();
-  const pushCap = (month: string, usd: number, escalate = true, idc: number | null = null) => {
+  const capexBy = new Map<string, { usd: number; escalate: boolean; idc: number | null; wi: number | null; svc: number }[]>();
+  const pushCap = (month: string, usd: number, escalate = true, idc: number | null = null, wi: number | null = null, svc = 0) => {
     const k = addMonths(month.slice(0, 7), delay);
     const arr = capexBy.get(k) ?? [];
-    arr.push({ usd: usd * capMult, escalate, idc });
+    arr.push({ usd: usd * capMult, escalate, idc, wi, svc });
     capexBy.set(k, arr);
   };
   for (const k of c.capex ?? [])
-    if (k.month) pushCap(k.month, k.usd, k.escalate !== false, k.intangiblePct ?? null);
+    if (k.month) pushCap(k.month, k.usd, k.escalate !== false, k.intangiblePct ?? null, k.wi ?? null, Math.max(0, Math.round(k.inServiceMonths ?? 0)));
   const conv = c.conventions ?? null;
   const calendar = conv?.volumes === "calendar";
   // scaleCase folded the case multiplier into these.
@@ -2464,6 +2488,8 @@ export function runCase(input: CaseEconInput): CaseEcon {
   let stepIdx = 0;
   let payoutCum = 0;
   let payoutCapex = 0;
+  let payoutBal = 0;
+  let payoutK = 0;
   let reversionMonth: string | null = null;
   const stepAt = (m: string) => {
     for (let s = stepIdx + 1; s < own.steps.length; s++) {
@@ -2518,15 +2544,16 @@ export function runCase(input: CaseEconInput): CaseEcon {
     const eOf = (k: keyof CostsAt["since"]) =>
       cs.since[k] === escFrom ? e : escSince(cs.since[k], m);
     // Ruling 58, defect 22: a cost-free interest never bears capital.
-    const capex =
-      (capexBy.get(m) ?? []).reduce(
-        (a, k) => a + k.usd * (k.escalate ? eCap : 1),
-        0,
-      ) * (isWI ? capWi : 0);
+    const capex = isWI
+      ? (capexBy.get(m) ?? []).reduce((a, k) => a + k.usd * (k.escalate ? eCap : 1) * (k.wi ?? capWi), 0)
+      : 0;
     let capexSplit: { capex: number; idc: number } | undefined;
+    let capexLater: { usd: number; months: number }[] | undefined;
     for (const k of capexBy.get(m) ?? []) {
-      if (k.idc == null || !isWI) continue;
-      const amt = k.usd * (k.escalate ? eCap : 1) * capWi;
+      if (!isWI) continue;
+      const amt = k.usd * (k.escalate ? eCap : 1) * (k.wi ?? capWi);
+      if (k.svc > 0) (capexLater ??= []).push({ usd: amt, months: k.svc });
+      if (k.idc == null) continue;
       capexSplit = { capex: (capexSplit?.capex ?? 0) + amt, idc: (capexSplit?.idc ?? 0) + amt * k.idc };
     }
 
@@ -2806,7 +2833,17 @@ export function runCase(input: CaseEconInput): CaseEcon {
       hurdleFlows.push(opCf - capex);
       const nxt = at(own.steps, nextIdx);
       let reached: boolean;
-      if (nxt.trigger === "volume") reached = hurdleBoe >= (nxt.cumBoe ?? Number.POSITIVE_INFINITY);
+      const opts = nxt.trigger === "payout" && (nxt.payoutBasis === "gross" || nxt.payoutInvest === false || nxt.payoutInterest || nxt.payoutDisc);
+      if (opts) {
+        // PHDWin's payout options: the balance still to pay out grows at the interest rate; flows count discounted.
+        const g = nxt.payoutBasis === "gross" && wi > 0 ? 1 / wi : 1;
+        const df = nxt.payoutDisc ? 1 / (1 + nxt.payoutDisc) ** ((payoutK + 0.5) / 12) : 1;
+        const ri = nxt.payoutInterest ? (1 + nxt.payoutInterest) ** (1 / 12) - 1 : 0;
+        const inv = nxt.payoutInvest === false ? 0 : capex * (nxt.payoutMultiple ?? 1);
+        payoutBal = payoutBal * (1 + ri) + (inv - opCf) * g * df;
+        payoutK++;
+        reached = nxt.payoutInvest === false ? opCf > 0 : payoutCapex > 0 && payoutBal <= 0;
+      } else if (nxt.trigger === "volume") reached = hurdleBoe >= (nxt.cumBoe ?? Number.POSITIVE_INFINITY);
       else if (nxt.trigger === "irr") {
         // Earned the hurdle rate: the flows so far, discounted at it, are worth at least nothing.
         const rm = (1 + (nxt.irrHurdle ?? 0)) ** (1 / 12) - 1;
@@ -2861,6 +2898,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
       ...(crown > 0 ? { crown } : {}),
       ...(npiPaid > 0 ? { npi: npiPaid } : {}),
       ...(capexSplit && capex > 0 ? { capexSplit } : {}),
+      ...(capexLater && capex > 0 ? { capexLater } : {}),
     });
     if (dead && [...capexBy.keys()].every((k) => k <= m)) break;
   }

@@ -69,6 +69,8 @@ import type { DailyProd, GraphNotes, Memo, ProdTest, Wellbore } from "./casedata
 import { gelRuns, leftOutOfTotals, runsAsMembers, type UnitSpec } from "./units.ts";
 
 export interface WellCase {
+  /** The lease's net revenue interest (8/8), so the NRI can be checked as WI × lease NRI (PHDWin warns when not). */
+  leaseNri?: number | null;
   id: string;
   name: string;
   api: string;
@@ -181,8 +183,10 @@ export interface Investment {
   intangiblePct?: number | null;
   /** Applied to the amount (0.5 for a half share, 2 for two wells). */
   mult?: number | null;
-  /** Days after the first of the month the asset goes into service (for reports; money is booked in the month). */
+  /** Days after it is spent that the asset goes into service: its tangible part depreciates from then. */
   inServiceDays?: number | null;
+  /** This investment's own working interest (PHDWin's custom interest), 0 to 1; missing: the case's. */
+  wi?: number | null;
 }
 export const INVESTMENT_CATEGORIES = ["Drilling", "Completion", "Facilities", "Workover", "Recompletion", "Leasehold", "Plugging", "Other"];
 
@@ -239,6 +243,14 @@ export interface Reversion {
   trigger: "payout" | "month" | "irr" | "volume";
   /** For payout: the multiple of capital (1 = simple payout). */
   payoutMultiple?: number | null;
+  /** Payout on the net (to this interest) or gross (8/8) cash flow; missing: net. */
+  payoutBasis?: "net" | "gross" | null;
+  /** Count investments in what must be paid out (missing: yes). Off, payout is the first month cash flow turns positive. */
+  payoutInvest?: boolean | null;
+  /** Interest charged on the balance still to pay out, a year (0.08 = 8%). */
+  payoutInterest?: number | null;
+  /** Discount rate on the cash flows counted toward payout, a year. */
+  payoutDisc?: number | null;
   month?: string | null;
   /** For irr: the annual return the cash flow must earn first. */
   irrHurdle?: number | null;
@@ -589,7 +601,16 @@ export function ownershipFor(c: WellCase, wi: number): CaseEconInput["ownership"
     const after = { wi: r.wi, nri: r.nri, ...byProduct(r) };
     steps.push(
       r.trigger === "payout"
-        ? { trigger: "payout", payoutMultiple: r.payoutMultiple ?? 1, ...after, label: "After payout" }
+        ? {
+            trigger: "payout",
+            payoutMultiple: r.payoutMultiple ?? 1,
+            payoutBasis: r.payoutBasis ?? null,
+            payoutInvest: r.payoutInvest ?? null,
+            payoutInterest: r.payoutInterest ?? null,
+            payoutDisc: r.payoutDisc ?? null,
+            ...after,
+            label: "After payout",
+          }
         : r.trigger === "irr"
           ? { trigger: "irr", irrHurdle: r.irrHurdle ?? 0.1, ...after, label: "After the return hurdle" }
           : r.trigger === "volume"
@@ -647,6 +668,8 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
       usd: k.usd * (k.mult ?? 1),
       ...(k.note ? { note: k.note } : {}),
       ...(intangibleFor(k, s) != null ? { intangiblePct: intangibleFor(k, s)! } : {}),
+      ...(k.wi != null ? { wi: k.wi } : {}),
+      ...(k.inServiceDays ? { inServiceMonths: Math.round(k.inServiceDays / 30.4375) } : {}),
     })),
     aroUsd: costFree ? 0 : (e.aroUsd ?? 0),
     salvageUsd: costFree ? 0 : (e.salvageUsd ?? 0),

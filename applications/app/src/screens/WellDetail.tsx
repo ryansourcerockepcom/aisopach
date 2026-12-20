@@ -74,6 +74,7 @@ import { LocationPanel } from "./WellLocation.tsx";
 import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 import { fillTitle } from "../casedata.ts";
+import { nriWarning } from "../casedata.ts";
 import { graphPrefs, intangibleFor, investCatsOf, subscribeGraphPrefs } from "../prefs.ts";
 import { unitStatus } from "../units.ts";
 import type { GraphAnnot } from "../charts.tsx";
@@ -1120,7 +1121,16 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
             <div className="row">
               <NumberField label="Working interest, %" value={toPct(c.wi)} onChange={(v) => set({ wi: fromPct(v) ?? 0 })} />
               <NumberField label="Net revenue interest, %" value={toPct(c.nri)} onChange={(v) => set({ nri: fromPct(v) ?? 0 })} />
+              <NumberField label="Lease NRI, % (optional)" value={toPct(c.leaseNri)} onChange={(v) => set({ leaseNri: fromPct(v) })} />
             </div>
+            {nriWarning(c) && (
+              <p className="warn small">
+                {nriWarning(c)}{" "}
+                <button type="button" className="link" onClick={() => set({ nri: Math.round(c.wi * (c.leaseNri ?? 0) * 1e8) / 1e8 })}>
+                  Set NRI to WI × lease NRI
+                </button>
+              </p>
+            )}
             <details className="more" open={c.nriGas != null || c.nriNgl != null}>
               <summary>Different interests in gas and NGL</summary>
               <div className="row">
@@ -1159,7 +1169,22 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
             {r && (
               <div className="row">
                 {r.trigger === "payout" ? (
-                  <NumberField label="Payout at (times capital)" value={r.payoutMultiple ?? 1} onChange={(v) => set({ reversion: { ...r, payoutMultiple: v } })} />
+                  <>
+                    <NumberField label="Payout at (times capital)" value={r.payoutMultiple ?? 1} onChange={(v) => set({ reversion: { ...r, payoutMultiple: v } })} />
+                    <label className="field inline">
+                      <span>Payout on</span>
+                      <select value={r.payoutBasis ?? "net"} onChange={(ev) => set({ reversion: { ...r, payoutBasis: ev.target.value === "gross" ? "gross" : null } })}>
+                        <option value="net">Net cash flow (this interest)</option>
+                        <option value="gross">Gross cash flow (8/8)</option>
+                      </select>
+                    </label>
+                    <label className="check">
+                      <input type="checkbox" checked={r.payoutInvest !== false} onChange={(ev) => set({ reversion: { ...r, payoutInvest: ev.target.checked ? null : false } })} />
+                      Include investments
+                    </label>
+                    <NumberField label="Interest on the unpaid balance, % a year" value={toPct(r.payoutInterest)} onChange={(v) => set({ reversion: { ...r, payoutInterest: fromPct(v) } })} />
+                    <NumberField label="Discount rate, % a year" value={toPct(r.payoutDisc)} onChange={(v) => set({ reversion: { ...r, payoutDisc: fromPct(v) } })} />
+                  </>
                 ) : r.trigger === "irr" ? (
                   <NumberField
                     label="Return to earn first, % a year"
@@ -1900,6 +1925,8 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
                 <th className="num">Tangible, {sym}</th>
                 <th className="num">Intangible, {sym}</th>
                 <th className="num">×</th>
+                <th className="num" title="Days after it is spent that it goes into service; its tangible part depreciates from then">In service, days</th>
+                <th className="num" title="This investment's own working interest; blank uses the case's">Interest, %</th>
                 <th className="num">Total, {sym}</th>
                 <th />
               </tr>
@@ -1938,6 +1965,25 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
                         onChange={(ev) => patch(i, { mult: ev.target.value === "" || Number(ev.target.value) === 1 ? null : Number(ev.target.value) })}
                       />
                     </td>
+                    <td className="num">
+                      <input
+                        type="number"
+                        min={0}
+                        aria-label="In-service days"
+                        value={x.inServiceDays ?? ""}
+                        onChange={(ev) => patch(i, { inServiceDays: ev.target.value === "" ? null : Math.max(0, Number(ev.target.value)) })}
+                      />
+                    </td>
+                    <td className="num">
+                      <input
+                        type="number"
+                        step="any"
+                        aria-label="Custom interest"
+                        placeholder="case"
+                        value={x.wi != null ? +(x.wi * 100).toFixed(6) : ""}
+                        onChange={(ev) => patch(i, { wi: ev.target.value === "" ? null : Math.max(0, Number(ev.target.value)) / 100 })}
+                      />
+                    </td>
                     <td className="num">{money(x.usd * (x.mult ?? 1)).toLocaleString()}</td>
                     <td>
                       <button type="button" className="link" onClick={() => set({ capex: c.capex.filter((_, j) => j !== i) })}>
@@ -1950,7 +1996,7 @@ function InvestmentsGrid({ book, c, set }: { book: Book; c: WellCase; set: (p: P
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={6}>Total (8/8)</td>
+                <td colSpan={8}>Total (8/8)</td>
                 <td className="num">{money(total).toLocaleString()}</td>
                 <td />
               </tr>
@@ -2035,3 +2081,4 @@ function CompareBar({ book, c, value, onChange }: { book: Book; c: WellCase; val
     </div>
   );
 }
+

@@ -130,3 +130,11 @@ export interface GraphNotes {
 export function fillTitle(t: string, vals: Record<string, string | null | undefined>): string {
   return t.replace(/\{(\w+)\}/g, (_, k: string) => vals[k] ?? "");
 }
+
+/** PHDWin warns when the revenue interest is not the working interest times the lease NRI. */
+export function nriWarning(c: Pick<WellCase, "wi" | "nri" | "leaseNri">): string | null {
+  if (c.leaseNri == null || !(c.leaseNri > 0)) return null;
+  const want = c.wi * c.leaseNri;
+  if (Math.abs(want - c.nri) < 5e-7) return null;
+  return `The revenue interest (${(c.nri * 100).toFixed(4)}%) is not the working interest times the lease NRI (${(want * 100).toFixed(4)}%).`;
+}
