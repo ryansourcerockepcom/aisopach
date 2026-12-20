@@ -43,6 +43,7 @@ import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
+import { syncChildren } from "./prospects.ts";
 import { activeScenario, scenarioBook, scenarioSummary } from "./scenarios.ts";
 import { type Book, type CaseRun, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
@@ -419,7 +420,7 @@ function Workbench({
   // Every change to the book goes through here, so the change history records it.
   const setBook = useCallback(
     // Wells stay linked to their fields and leases by name (org.ts), whatever screen made the change.
-    (f: Book | ((b: Book) => Book)) => setRaw((b) => withAudit(b, syncOrg(typeof f === "function" ? f(b) : f), who)),
+    (f: Book | ((b: Book) => Book)) => setRaw((b) => withAudit(b, syncChildren(syncOrg(typeof f === "function" ? f(b) : f)), who)),
     [who],
   );
   const [tab, setTab] = useState<Tab>(() => {

@@ -7,6 +7,7 @@ import { budgetOf, projectLines } from "../incremental.ts";
 import { applySchedule, defaultSchedule, type DrillSchedule, planOf, undrilled } from "../schedule.ts";
 import type { Book } from "../workbench.ts";
 import { kindLabel } from "../wellprojects.ts";
+import { ProspectCreator } from "./ProspectTools.tsx";
 
 type SetBook = (f: (b: Book) => Book) => void;
 
@@ -24,6 +25,7 @@ export function CapitalScreen({ book, setBook, onOpen }: { book: Book; setBook: 
         </div>
       </section>
       <ScheduleSection book={book} setBook={setBook} onOpen={onOpen} />
+      <ProspectCreator book={book} setBook={setBook} onOpen={onOpen} />
       <BudgetSection book={book} onOpen={onOpen} />
     </>
   );

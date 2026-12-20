@@ -33,6 +33,8 @@ import {
 } from "../engine/engine.ts";
 import { STATE_SEVERANCE } from "../engine/severance.ts";
 import { StreamsEditor } from "./TaxModels.tsx";
+import { ChildPanel, RiskTreePanel } from "./ProspectTools.tsx";
+import type { LinkKind } from "../prospects.ts";
 import {
   boe,
   boeUnit,
@@ -149,6 +151,7 @@ export function WellDetail({
   position,
   openWell,
   addZoneHere,
+  addChild,
 }: {
   book: Book;
   c: WellCase;
@@ -159,6 +162,8 @@ export function WellDetail({
   backLabel?: string;
   openWell?: (id: string) => void;
   addZoneHere?: () => void;
+  /** Make an incremental child case of this one, with the kinds of data kept linked. */
+  addChild?: (linked: LinkKind[]) => void;
   save: (c: WellCase) => void;
   remove: () => void;
   copy: () => void;
@@ -349,7 +354,13 @@ export function WellDetail({
 
       {tab === "forecast" && <ForecastTab c={c} run={run} set={set} />}
       {tab === "facts" && <FactsTab book={book} c={c} set={set} />}
-      {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} subs={subcategoriesOf(book)} />}
+      {tab === "interest" && (
+        <>
+          <InterestTab c={c} set={set} mode={book.settings.mode} subs={subcategoriesOf(book)} />
+          <ChildPanel book={book} c={c} set={set} addChild={addChild} openWell={openWell} />
+          <RiskTreePanel c={c} set={set} />
+        </>
+      )}
       {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
       {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
       {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}

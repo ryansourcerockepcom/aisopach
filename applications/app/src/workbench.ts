@@ -66,10 +66,17 @@ import type { ReportSpec } from "./reports.ts";
 import { syncOrg } from "./org.ts";
 import type { WellLocation } from "./coords.ts";
 import type { CaseListState } from "./caselist.ts";
+import type { DevProject, ParentLink, ProspectLink, RiskNode } from "./prospects.ts";
 import type { DailyProd, GraphNotes, Memo, ProdTest, Wellbore } from "./casedata.ts";
 import { gelRuns, leftOutOfTotals, runsAsMembers, type UnitSpec } from "./units.ts";
 
 export interface WellCase {
+  /** A prospect case's development project and its offset in days from the project start (prospects.ts). */
+  prospect?: ProspectLink | null;
+  /** An incremental child case: its parent and the kinds of data kept linked to it (prospects.ts). */
+  parent?: ParentLink | null;
+  /** Nested chance factors (PHDWin's Risk Tree, prospects.ts). */
+  riskTree?: RiskNode | null;
   /** A subcategory under the reserve category (PHDWin's Classifications & Categories); hurdles can be set by it. */
   subcategory?: string | null;
   /** The lease's net revenue interest (8/8), so the NRI can be checked as WI × lease NRI (PHDWin warns when not). */
@@ -488,6 +495,8 @@ export interface Book {
   caseList?: CaseListState;
   /** PHDWin-style scenarios (scenarios.ts) and the one the project runs on (missing: Default). */
   scenarios?: Scenario[];
+  /** Development projects that prospect cases start from, by an offset in days (prospects.ts). */
+  devProjects?: DevProject[];
   scenarioId?: string | null;
 }
 

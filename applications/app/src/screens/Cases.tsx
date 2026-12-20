@@ -1,3 +1,4 @@
+import { childCase } from "../prospects.ts";
 import { currentLayout, setLayout } from "../graphs.ts";
 import { membersOf } from "../units.ts";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -219,6 +220,15 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
                 const { zone } = addZone(book, c, runs);
                 setBook((b) => ({ ...b, cases: [...b.cases, zone] }));
                 setOpen(zone.id);
+              }
+        }
+        addChild={
+          c.unit
+            ? undefined
+            : (linked) => {
+                const kid = childCase(c, linked);
+                setBook((b) => ({ ...b, cases: [...b.cases, kid] }));
+                setOpen(kid.id);
               }
         }
         copy={() => setOpen(dup(c).id)}
