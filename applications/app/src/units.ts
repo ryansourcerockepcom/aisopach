@@ -230,7 +230,7 @@ export function newUnit(book: Book, type: UnitType, memberIds: string[], name: s
     unit: {
       type,
       members: ms.map((c) => c.id),
-      ...(type === "gel" || type === "allocGel" ? { sharedFixedPerMonth: 0, aroUsd: 0, consecutiveMonths: 3, allocation: "boe" as const } : {}),
+      ...(type === "gel" || type === "allocGel" ? { sharedFixedPerMonth: 0, aroUsd: 0, consecutiveMonths: book.settings.econLimit?.consecutiveMonths ?? 3, allocation: "boe" as const } : {}),
       ...(type === "waterflood"
         ? {
             waterflood: {
@@ -262,7 +262,7 @@ export function gelRuns(book: Book, runs: Map<string, CaseRun>): { runs: Map<str
         name: uc.name,
         sharedFixedPerMonth: u.type === "allocGel" ? (u.sharedFixedPerMonth ?? 0) : 0,
         allocation: u.allocation ?? "boe",
-        consecutiveMonths: Math.max(1, u.consecutiveMonths ?? 3),
+        consecutiveMonths: Math.max(1, u.consecutiveMonths ?? book.settings.econLimit?.consecutiveMonths ?? 3),
         aroUsd: u.type === "allocGel" ? (u.aroUsd ?? 0) : 0,
         costEscPct: book.settings.costEscPct,
       });

@@ -306,7 +306,11 @@ export function DeclineChart({
   const axisOk = setup.x === "date" || setup.x === "months";
   const canEdit = !!edit && !edit.off && axisOk && (["oil", "gas", "water"] as const).some(editable);
   const active = canEdit && sel && editable(sel) ? sel : null;
-  const fcRows = rows.filter((r) => r.fc && !r.hist);
+  // A well not yet producing has zero-rate months before its start; the curve's clock (and its start handle) begins
+  // at the first month it makes something, not at the effective date.
+  const fcAll = rows.filter((r) => r.fc && !r.hist);
+  const firstOn = active ? fcAll.findIndex((r) => (r.fc?.[active] ?? 0) > 0) : -1;
+  const fcRows = firstOn > 0 ? fcAll.slice(firstOn) : fcAll;
   const extra = active && fcRows.length ? Math.max(0, Math.min(Math.max(24, Math.round(fcRows.length * 0.25)), FORECAST_HORIZON_MONTHS - nShown)) : 0;
   const xs = rows.map((r) => r.at);
   if (extra) xs.push((xs.at(-1) ?? 0) + extra);

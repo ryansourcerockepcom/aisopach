@@ -764,7 +764,9 @@ export function evaluate(book: Book): Evaluation {
   const leased = leaseLimits(book, runs);
   // Group cases that run as their members (GEL units, income tax groups) have no run of their own.
   const own = new Map(leased);
-  for (const c of book.cases) if (c.unit && runsAsMembers(c.unit.type)) own.set(c.id, { forecast: null, econ: null, error: null });
+  // Groups run as their members, and sum plots (graphs only), have no economics of their own.
+  for (const c of book.cases)
+    if (c.unit && (runsAsMembers(c.unit.type) || c.unit.type === "sumPlot")) own.set(c.id, { forecast: null, econ: null, error: null });
   const { runs: out } = gelRuns(book, own);
   return { runs: out, dashboard: dashboardOf(book, out) };
 }
@@ -802,12 +804,33 @@ export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string,
   return out;
 }
 
+/** The first forecast and cash flow month for an effective month, in words, and PHDWin's matching report date. */
+export function firstCashMonthText(asOf: string): string {
+  const m = addMonths(asOf, 1);
+  const [y, mm] = m.split("-").map(Number);
+  const name = new Date(Date.UTC(y!, mm! - 1, 1)).toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+  return `Forecasts and cash flows start ${name} ${y}, the month after. In PHDWin terms that is a report date of ${mm}/1/${y}.`;
+}
+
+/**
+ * Cases kept out of every total: members a group reports instead, graph-only groups (sum plots),
+ * and non-economic cases, which PHDWin and reserves practice count as zero, not as a loss.
+ */
+export function outOfTotals(book: Book, runs: Map<string, CaseRun>): Set<string> {
+  const out = leftOutOfTotals(book);
+  for (const c of book.cases) {
+    const e = runs.get(c.id)?.econ;
+    if (e && !(e.netCf > 0 && e.lifeMonths > 0)) out.add(c.id);
+  }
+  return out;
+}
+
 /** The dashboard for some of the book's wells (a field, a lease, one well), or all of them. */
 export function dashboardOf(book: Book, runs: Map<string, CaseRun>, ids?: Iterable<string>): Dashboard {
   const s = book.settings;
   const only = ids ? new Set(ids) : null;
   // Members a group reports instead, and graph-only groups, stay out of the totals.
-  const out = leftOutOfTotals(book);
+  const out = outOfTotals(book, runs);
   const inputs = book.cases.flatMap((c) => {
     if (only && !only.has(c.id)) return [];
     if (out.has(c.id) && !(only && only.size === 1)) return [];

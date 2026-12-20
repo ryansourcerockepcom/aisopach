@@ -12,7 +12,7 @@ import {
   priceUnit,
   type Units,
 } from "../format.ts";
-import type { Book, Settings } from "../workbench.ts";
+import { type Book, firstCashMonthText, type Settings } from "../workbench.ts";
 import { JOBS } from "../workflow.ts";
 import { SECTIONS, sectionState, sigOf } from "../settings.ts";
 import { idCodesOf } from "../casedata.ts";
@@ -214,6 +214,7 @@ export function SettingsScreen({
             <span>Effective date</span>
             <input type="month" value={s.asOf} onChange={(e) => e.target.value && set({ asOf: e.target.value })} />
           </label>
+          {s.asOf && <p className="muted small">{firstCashMonthText(s.asOf)}</p>}
           <label className="field">
             <span>Oil price (WTI), {priceUnit("per_bbl", d)}, flat</span>
             <input

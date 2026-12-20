@@ -12,7 +12,7 @@ import { inScenario, scenariosOf } from "./scenarios.ts";
 import { SECTIONS, SECTION_LABEL, useLabel, versionFor } from "./qualifiers.ts";
 import type { ReportTable, Row } from "./reports.ts";
 import { UNIT_LABEL } from "./units.ts";
-import { type Book, type CaseRun, marketFor, stateTaxTable, type WellCase } from "./workbench.ts";
+import { type Book, type CaseRun, marketFor, outOfTotals, stateTaxTable, type WellCase } from "./workbench.ts";
 
 export type MoreId =
   | "waterfall"
@@ -66,7 +66,10 @@ export const MORE_REPORTS: { id: MoreId; label: string; what: string }[] = [
   { id: "statics", label: "Static variables", what: "The tax rates each well runs on: where they come from, severance by product, dollar rates, local and ad valorem" },
 ];
 
-const live = (book: Book, runs: Map<string, CaseRun>) => book.cases.filter((c) => runs.get(c.id)?.econ && !c.report?.skip);
+const live = (book: Book, runs: Map<string, CaseRun>) => {
+  const out = outOfTotals(book, runs);
+  return book.cases.filter((c) => runs.get(c.id)?.econ && !c.report?.skip && !out.has(c.id));
+};
 const catIdx = (k: string) => (RESOURCE_CATEGORIES as readonly string[]).indexOf(k);
 const byCat = (a: WellCase, b: WellCase) => catIdx(a.category) - catIdx(b.category) || a.name.localeCompare(b.name);
 const yearOf = (m: string) => m.slice(0, 4);

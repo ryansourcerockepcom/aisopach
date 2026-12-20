@@ -78,9 +78,9 @@ import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 import { fillTitle } from "../casedata.ts";
 import { nriWarning } from "../casedata.ts";
-import { subcategoriesOf } from "../prefs.ts";
-import { graphPrefs, intangibleFor, investCatsOf, subscribeGraphPrefs } from "../prefs.ts";
-import { unitStatus } from "../units.ts";
+import { graphPrefs, intangibleFor, investCatsOf, subcategoriesOf, subscribeGraphPrefs } from "../prefs.ts";
+import { gelRuns, membersOf, runsAsMembers, unitStatus } from "../units.ts";
+import { withStart } from "../wells.ts";
 import type { GraphAnnot } from "../charts.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
@@ -110,6 +110,9 @@ export function NumberField({
   step?: string;
   hint?: string;
 }) {
+  // While typing, the box shows what was typed: a value shown rounded (a percent to 2 places) would otherwise
+  // round the number under the cursor. The full value typed is what is saved.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="field">
       <span>{label}</span>
@@ -118,8 +121,12 @@ export function NumberField({
         step={step}
         placeholder={placeholder}
         title={hint}
-        value={value == null || Number.isNaN(value) ? "" : value}
-        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
+        value={draft ?? (value == null || Number.isNaN(value) ? "" : value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          onChange(e.target.value === "" ? null : Number(e.target.value));
+        }}
+        onBlur={() => setDraft(null)}
       />
     </label>
   );
@@ -198,8 +205,17 @@ export function WellDetail({
   // A well with behind-pipe zones is drawn whole: the producing zone's history, then every zone's forecast added up.
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
-  const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
-  const edit = curveEdit(c, run, set, chain.length > 1);
+  // A group run as its members (GEL, income tax) has no curve of its own: draw its members added up.
+  const memberGroup = !!c.unit && (runsAsMembers(c.unit.type) || c.unit.type === "sumPlot");
+  const { history, forecast } = memberGroup
+    ? groupSeries(book, membersOf(book, c.unit!))
+    : chain.length > 1
+      ? wellSeries(book, chain)
+      : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
+  const edit = memberGroup
+    ? { ...curveEdit(c, run, set, false), off: "This group draws its members added up; open a member to adjust its forecast." }
+    : curveEdit(c, run, set, chain.length > 1);
+  const tabShown: Tab = memberGroup ? "facts" : tab;
   // What the graph shows besides the curves: titles, report date, economic limit, tests, notes and lines.
   const fill = { name: c.name, field: c.field, lease: c.lease, operator: c.operator, county: c.county, state: c.state, asOf: book.settings.asOf };
   const gTitles = c.graph?.titles ?? { top: ["{name}", "{field} · {county}, {state}"], bottom: [] };
@@ -332,8 +348,8 @@ export function WellDetail({
       <VersionBar book={book} well={well} editing={editing} setEditing={setEditing} save={save} />
 
       <nav className="subtabs" aria-label="Well sections">
-        {TABS.map(([k, label]) => (
-          <button key={k} type="button" className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>
+        {TABS.filter(([k]) => !memberGroup || k === "facts").map(([k, label]) => (
+          <button key={k} type="button" className={tabShown === k ? "on" : ""} aria-current={tabShown === k ? "page" : undefined} onClick={() => setTab(k)}>
             {label}
           </button>
         ))}
@@ -352,20 +368,27 @@ export function WellDetail({
         </button>
       </nav>
 
-      {tab === "forecast" && <ForecastTab c={c} run={run} set={set} />}
-      {tab === "facts" && <FactsTab book={book} c={c} set={set} />}
-      {tab === "interest" && (
+      {memberGroup && (
+        <p className="muted small panel">
+          {c.unit?.type === "sumPlot"
+            ? "A sum plot draws its members added up. Their forecasts, costs and interests are set on each member: open one to change it."
+            : "This group runs as its members: their forecasts, costs and interests are set on each member, and the group panel above sets the shared limit. Open a member to change it."}
+        </p>
+      )}
+      {tabShown === "forecast" && <ForecastTab c={c} run={run} set={set} />}
+      {tabShown === "facts" && <FactsTab book={book} c={c} set={set} />}
+      {tabShown === "interest" && (
         <>
           <InterestTab c={c} set={set} mode={book.settings.mode} subs={subcategoriesOf(book)} />
           <ChildPanel book={book} c={c} set={set} addChild={addChild} openWell={openWell} />
           <RiskTreePanel c={c} set={set} />
         </>
       )}
-      {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
-      {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
-      {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}
-      {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
-      {tab === "history" && (
+      {tabShown === "costs" && <CostsTab book={book} c={c} set={set} />}
+      {tabShown === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
+      {tabShown === "projects" && <ProjectsTab book={book} c={c} set={set} />}
+      {tabShown === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
+      {tabShown === "history" && (
         <>
           <HistoryTab c={c} set={set} />
           <TestsPanel c={c} set={set} />
@@ -479,6 +502,8 @@ const fitted = (s: StreamModel | null | undefined): (ArpsParams & { r2?: number;
 };
 
 type Stream = "oil" | "gas" | "water";
+/** Twelve significant figures: drops float noise, keeps every digit that means anything. */
+const sig12 = (x: number) => (Number.isFinite(x) ? Number(x.toPrecision(12)) : x);
 
 /** A stream's Arps numbers from the forecast start: what the graph drags and what "by hand" starts from. */
 const fromForecastStart = (run: CaseRun | undefined, stream: Stream): ArpsParams | null => {
@@ -500,7 +525,8 @@ function curveEdit(c: WellCase, run: CaseRun | undefined, set: (p: Partial<WellC
     off: zones ? "This graph adds up every zone, so open a zone to drag its forecast." : run?.forecast ? undefined : "Run the forecast first.",
     params: { oil: pick("oil"), gas: pick("gas"), water: pick("water") },
     commit: (s, p) => {
-      const v = { qi: r2(p.qi), di: r4(p.di), b: r4(p.b), dmin: r4(p.dmin) };
+      // Full precision, as PHDWin keeps it: rounding here moved the forecast a little on every edit.
+      const v = { qi: sig12(p.qi), di: sig12(p.di), b: sig12(p.b), dmin: sig12(p.dmin) };
       if (s === "water") set({ forecast: { ...f, water: "manual", waterManual: v } });
       else set({ forecast: { ...f, [s]: "manual" }, [s === "oil" ? "oilOverride" : "gasOverride"]: v });
     },
@@ -584,9 +610,9 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
     const patch: Partial<WellCase> = { forecast: { ...f, [stream]: m } };
     // Switching to "by hand" starts from the fitted numbers, so nothing jumps.
     if (m === "manual" && start && stream !== "water" && !override)
-      patch[stream === "oil" ? "oilOverride" : "gasOverride"] = { qi: r2(start.qi), di: r4(start.di), b: r4(start.b), dmin: r4(start.dmin) };
+      patch[stream === "oil" ? "oilOverride" : "gasOverride"] = { qi: sig12(start.qi), di: sig12(start.di), b: sig12(start.b), dmin: sig12(start.dmin) };
     if (m === "manual" && stream === "water" && !f.waterManual)
-      patch.forecast = { ...f, water: m, waterManual: start ? { qi: r2(start.qi), di: r4(start.di), b: r4(start.b), dmin: r4(start.dmin) } : { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 } };
+      patch.forecast = { ...f, water: m, waterManual: start ? { qi: sig12(start.qi), di: sig12(start.di), b: sig12(start.b), dmin: sig12(start.dmin) } : { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 } };
     if (m === "segments" && !f.segments?.[stream]?.segments.length) {
       const q0 = fit?.qi ?? tcStream?.qi ?? 100;
       patch.forecast = {
@@ -610,6 +636,15 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
     <>
       <NumberField label={`Initial rate qi, ${unit}`} value={p?.qi != null ? r2(p.qi * k) : base ? r2(base.qi * k) : null} onChange={(v) => onSet("qi", v == null ? null : v / k)} />
       <NumberField label="Initial decline Di, % a year (nominal)" value={toPct(p?.di ?? base?.di)} onChange={(v) => onSet("di", fromPct(v))} />
+      <NumberField
+        label="or effective, % a year (tangent, as PHDWin)"
+        hint="1 − e^(−Di): the share of the rate lost in the first year. PHDWin's decline input."
+        value={(() => {
+          const di = p?.di ?? base?.di;
+          return di == null ? null : Math.round((1 - Math.exp(-di)) * 1e6) / 1e4;
+        })()}
+        onChange={(v) => onSet("di", v == null ? null : -Math.log(1 - Math.min(99.9999, Math.max(0, v)) / 100))}
+      />
       <NumberField label="b-factor (0 exponential, 1 harmonic)" value={p?.b ?? (base ? r4(base.b) : null)} onChange={(v) => onSet("b", v)} />
       <NumberField label="Terminal decline, % a year" value={toPct(p?.dmin ?? base?.dmin)} onChange={(v) => onSet("dmin", fromPct(v))} />
     </>
@@ -648,8 +683,11 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
               ) : (
                 <label className="field">
                   <span>First production</span>
-                  <input type="month" value={c.startMonth ?? ""} onChange={(e) => set({ startMonth: e.target.value })} />
+                  <input type="month" value={c.startMonth ?? ""} onChange={(e) => set(withStart(c, e.target.value))} />
                 </label>
+              )}
+              {!c.zone && c.capex.length > 0 && (
+                <p className="muted small">Its investments move with first production, keeping their spacing.</p>
               )}
             </>
           )}
@@ -1906,6 +1944,27 @@ function ZoneSettings({ book, c, set }: { book: Book; c: WellCase; set: (p: Part
 }
 
 /** History of the producing zone and the forecast of every zone of the well, added up month by month, whole life. */
+/** Members' history and forecast added up (as daily rates), each member's forecast cut where the group stops. */
+function groupSeries(book: Book, members: WellCase[]) {
+  const ready = zoneReady(book);
+  const runs = gelRuns(book, ready.runs).runs;
+  const add = (into: Map<string, { month: string; oil: number; gas: number; water: number }>, xs: { month: string; oil: number; gas: number; water: number }[]) => {
+    for (const r of xs) {
+      const a = into.get(r.month) ?? { month: r.month, oil: 0, gas: 0, water: 0 };
+      into.set(r.month, { month: r.month, oil: a.oil + r.oil, gas: a.gas + r.gas, water: a.water + r.water });
+    }
+  };
+  const hist = new Map<string, { month: string; oil: number; gas: number; water: number }>();
+  const fc = new Map<string, { month: string; oil: number; gas: number; water: number }>();
+  for (const m of members.filter((x) => !x.unit)) {
+    const s = declineSeries(m, runs.get(m.id), FORECAST_HORIZON_MONTHS);
+    add(hist, s.history);
+    add(fc, s.forecast);
+  }
+  const sorted = (x: typeof hist) => [...x.values()].sort((a, b) => a.month.localeCompare(b.month));
+  return { history: sorted(hist), forecast: sorted(fc) };
+}
+
 function wellSeries(book: Book, chain: WellCase[]) {
   const ready = zoneReady(book);
   const top = chain[0] as WellCase;
