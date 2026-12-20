@@ -4063,3 +4063,8 @@ ul.checks { list-style: none; padding-left: 0; }
 .seggraph .handle { stroke: currentColor; cursor: move; }
 .seggraph .refline { stroke: var(--ink-3, #999); }
 .seggraph .walkline { stroke: #16a085; stroke-width: 1.5; }
+
+/* Combo graph report: the list and the clicked well's graph side by side. */
+.combograph { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.combograph .combopane { position: sticky; top: 8px; }
+@media (max-width: 1100px) { .combograph { grid-template-columns: 1fr; } }
