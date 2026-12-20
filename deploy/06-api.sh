@@ -44,10 +44,12 @@ fi
 
 ensure_route() {
   local key=$1 auth=${2:-}
-  local have
-  have=$(aws apigatewayv2 get-routes --region "$REGION" --api-id "$api_id" \
-    --query "Items[?RouteKey=='$key'].RouteId | [0]" --output text)
-  if [[ $have != None && -n $have ]]; then ok "route $key"; return; fi
+  # One route key per line. The CLI pages get-routes (25 a page) and applies --query to each page, so a filter like
+  # "[?RouteKey==...] | [0]" printed "None" for each page without it and reported a missing route as present.
+  if [[ -n $api_id ]] && aws apigatewayv2 get-routes --region "$REGION" --api-id "$api_id" \
+      --query "Items[].[RouteKey]" --output text | grep -Fxq -- "$key"; then
+    ok "route $key"; return
+  fi
   if [[ -n $auth ]]; then
     change "route $key (JWT)" aws apigatewayv2 create-route --region "$REGION" --api-id "$api_id" \
       --route-key "$key" --target "integrations/$integ" --authorization-type JWT --authorizer-id "$auth"
