@@ -50,6 +50,8 @@ import {
   RATES,
   type Conventions,
   type Multipliers,
+  type SeveranceRates,
+  type StateSeverance,
 } from "./engine/engine.ts";
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
@@ -214,6 +216,8 @@ export interface WellEcon {
   econLimit?: Partial<EconLimit> | null;
   /** Severance from a state's table (with an incentive) instead of the book's rates. */
   severance?: { state: string; incentive?: string | null; until?: string | null } | null;
+  /** A tax model of the project's (Settings.taxModels) instead of a state's or the book's rates. */
+  taxModelId?: string | null;
   /** Income tax on for this well, with its rates. */
   tax?: Partial<IncomeTaxParams> | null;
   /** Operating cost per gross bbl of oil and per mcf of gas, on top of fixed and per-BOE LOE. */
@@ -308,6 +312,27 @@ export interface Settings {
   investCats?: InvestCat[] | null;
   /** Hurdles for case selection: cases that miss them are marked in the list and the status bar. */
   hurdles?: Hurdles | null;
+  /** Tax models the project made (PHDWin's custom fiscal models), picked per case. */
+  taxModels?: TaxModel[] | null;
+  /** The project's own changes to a state's rates (by state code), on top of the shipped table. */
+  stateTaxes?: Record<string, Partial<SeveranceRates>> | null;
+}
+
+/** A tax model: percentages, dollar rates, local tax, sliding scales and tranches, and a balance (credit) pool. */
+export interface TaxModel extends SeveranceRates {
+  id: string;
+  name: string;
+}
+/** The state table a run uses: the shipped rates with the project's changes on top. */
+export function stateTaxTable(s: Pick<Settings, "stateTaxes">): Record<string, StateSeverance> {
+  const own = s.stateTaxes;
+  if (!own || !Object.keys(own).length) return STATE_SEVERANCE;
+  const out: Record<string, StateSeverance> = { ...STATE_SEVERANCE };
+  for (const [k, v] of Object.entries(own)) {
+    const st = out[k];
+    if (st) out[k] = { ...st, base: { ...st.base, ...v } };
+  }
+  return out;
 }
 
 /** The rates every run carries: the standard ones plus the project's present worth profile, in order. */
@@ -627,10 +652,14 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     salvageUsd: costFree ? 0 : (e.salvageUsd ?? 0),
     econLimitUsd: 0,
     econLimit: s.econLimit || e.econLimit ? { ...(s.econLimit ?? {}), ...(e.econLimit ?? {}) } : null,
-    severance: e.severance?.state
-      ? { source: "state", state: e.severance.state, incentive: e.severance.incentive ?? null, incentiveUntil: e.severance.until ?? null }
-      : null,
-    severanceTable: STATE_SEVERANCE,
+    severance: (() => {
+      const model = e.taxModelId ? (s.taxModels ?? []).find((m) => m.id === e.taxModelId) : null;
+      if (model) return { source: "model" as const, modelId: model.id, model };
+      return e.severance?.state
+        ? { source: "state" as const, state: e.severance.state, incentive: e.severance.incentive ?? null, incentiveUntil: e.severance.until ?? null }
+        : null;
+    })(),
+    severanceTable: stateTaxTable(s),
     tax: e.tax ? { ...DEFAULT_INCOME_TAX, ...e.tax, enabled: e.tax.enabled ?? true } : null,
     costEscPct: basis.costEscPct ?? s.costEscPct,
     cumOil: c.history.reduce((a, h) => a + h.oil, 0),

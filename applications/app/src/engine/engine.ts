@@ -1451,6 +1451,46 @@ export interface SeveranceRates {
   gas: number;
   ngl?: number;
   note?: string;
+  /** A dollar rate on top of the percentage (PHDWin's StateTaxOilDollarRate): $ a barrel of oil and NGL, $ an mcf of gas. */
+  oilPerBbl?: number | null;
+  gasPerMcf?: number | null;
+  /** Local (county, school, ad valorem) tax, a fraction of revenue, on top. */
+  local?: number | null;
+  /** Sliding scales and tranches: the oil or gas rate set by price or by daily rate (see scaledRate). */
+  scales?: TaxScale[] | null;
+  /** A balance pool: dollars of tax credit used up month by month before any of these taxes is paid. */
+  creditPool?: number | null;
+}
+/** A sliding scale (the whole volume at the tier's rate) or tranches (each slice of the daily rate at its own rate). */
+export interface TaxScale {
+  stream: "oil" | "gas";
+  by: "price" | "rate";
+  kind: "sliding" | "tranche";
+  /** In order; the last may have upTo null (no top). Price in $/bbl or $/mcf; rate in bbl/d or mcf/d, gross. */
+  tiers: { upTo: number | null; rate: number }[];
+}
+/** The rate a scale gives at this price and gross daily rate. */
+export function scaledRate(sc: TaxScale, price: number, perDay: number): number {
+  const v = sc.by === "price" ? price : perDay;
+  const tiers = sc.tiers.length ? sc.tiers : [{ upTo: null, rate: 0 }];
+  if (sc.kind === "sliding" || sc.by === "price") {
+    const t = tiers.find((x) => x.upTo == null || v <= x.upTo) ?? tiers[tiers.length - 1]!;
+    return t.rate;
+  }
+  // Tranches on the daily rate: the first upTo at the first rate, the next slice at the next, and so on.
+  if (!(v > 0)) return tiers[0]!.rate;
+  let left = v;
+  let from = 0;
+  let tax = 0;
+  for (const t of tiers) {
+    const top = t.upTo ?? Infinity;
+    const slice = Math.max(0, Math.min(left, top - from));
+    tax += slice * t.rate;
+    left -= slice;
+    from = top;
+    if (left <= 0) break;
+  }
+  return tax / v;
 }
 export interface StateSeverance {
   state: string;
@@ -1461,7 +1501,10 @@ export interface StateSeverance {
   incentives: Record<string, SeveranceRates & { label: string }>;
 }
 export interface SeveranceChoice {
-  source: "market" | "state" | "case";
+  /** `model`: a tax model of the project's (settings.taxModels), resolved into `model` before the run. */
+  source: "market" | "state" | "case" | "model";
+  modelId?: string | null;
+  model?: (SeveranceRates & { name?: string }) | null;
   state?: string | null;
   incentive?: string | null;
   incentiveUntil?: string | null;
@@ -1474,6 +1517,8 @@ export interface SeveranceResult {
   gas: number;
   ngl: number;
   basis: string;
+  /** The rest of the model, when it has them. */
+  extra?: Pick<SeveranceRates, "oilPerBbl" | "gasPerMcf" | "local" | "scales" | "creditPool"> | null;
   /** Ruling 60, defect 23: said when NGL falls back to the oil rate. */
   nglNote: string | null;
 }
@@ -1494,13 +1539,17 @@ export function severanceFor(
     gas: number,
     ngl: number | null | undefined,
     basis: string,
+    extra?: SeveranceRates | null,
   ): SeveranceResult => ({
     oil,
     gas,
     ngl: ngl ?? oil,
     basis,
     nglNote: ngl == null ? NGL_FALLBACK : null,
+    extra: extra && (extra.oilPerBbl || extra.gasPerMcf || extra.local || extra.scales?.length || extra.creditPool) ? extra : null,
   });
+  if (choice.source === "model" && choice.model)
+    return out(choice.model.oil, choice.model.gas, choice.model.ngl, choice.model.name ?? "tax model", choice.model);
   if (choice.source === "case" && choice.oil != null && choice.gas != null)
     return out(choice.oil, choice.gas, choice.ngl, "case");
   if (choice.source === "state" && choice.state) {
@@ -1511,12 +1560,13 @@ export function severanceFor(
         inc &&
         (!choice.incentiveUntil || month <= choice.incentiveUntil.slice(0, 7));
       if (active && inc)
-        return out(inc.oil, inc.gas, inc.ngl, `${st.state} · ${inc.label}`);
+        return out(inc.oil, inc.gas, inc.ngl, `${st.state} · ${inc.label}`, { ...st.base, ...inc });
       return out(
         st.base.oil,
         st.base.gas,
         st.base.ngl,
         `${st.state} statutory`,
+        st.base,
       );
     }
   }
@@ -2433,6 +2483,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
   let hit = false;
   let limitReason: string | null = null;
   let nglNote: string | null = null;
+  let poolLeft = Number.NaN;
   const crownSt: CrownState = { cumRevCad: c.crown?.priorRevenueCad ?? Number.NaN, cumOilM3: (c.cumOil ?? 0) * M3_PER_BBL };
   for (let i = 0; i < n; i++) {
     const m = addMonths(start, i);
@@ -2611,6 +2662,28 @@ export function runCase(input: CaseEconInput): CaseEcon {
           gas * gasPrice * sev.gas * nriG +
           ngl * nglPrice * sev.ngl * nriN) +
       grossRev * adv;
+    // A tax model's dollar rates, local tax, sliding scales and tranches, and its balance (credit) pool.
+    if (sev.extra) {
+      const x = sev.extra;
+      const nO = oneNri ? nri : nriO;
+      const nG = oneNri ? nri : nriG;
+      const nN = oneNri ? nri : nriN;
+      taxes += (oil * nO + ngl * nN) * (x.oilPerBbl ?? 0) + gas * nG * (x.gasPerMcf ?? 0) + grossRev * (x.local ?? 0);
+      for (const sc of x.scales ?? []) {
+        const vol = sc.stream === "oil" ? oil : gas;
+        const price = sc.stream === "oil" ? oilPrice : gasPrice;
+        const nn = sc.stream === "oil" ? nO : nG;
+        const base = sc.stream === "oil" ? sev.oil : sev.gas;
+        // The scale replaces the stream's flat rate.
+        taxes += vol * price * nn * (scaledRate(sc, price, vol / days) - base);
+      }
+      if (x.creditPool && x.creditPool > 0) {
+        if (Number.isNaN(poolLeft)) poolLeft = x.creditPool;
+        const use = Math.min(poolLeft, Math.max(0, taxes));
+        taxes -= use;
+        poolLeft -= use;
+      }
+    }
     // Canada: the Crown takes its royalty on the working interest's Crown share, at this month's rates.
     let crown = 0;
     let crownOil = 0;

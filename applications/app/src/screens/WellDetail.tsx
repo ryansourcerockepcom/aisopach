@@ -1376,7 +1376,7 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
         <div className="row">
           <label className="field inline">
             <span>Severance from a state's table</span>
-            <select value={sev?.state ?? ""} onChange={(ev) => setE({ severance: ev.target.value ? { state: ev.target.value, incentive: null } : null })}>
+            <select value={sev?.state ?? ""} disabled={!!e.taxModelId} onChange={(ev) => setE({ severance: ev.target.value ? { state: ev.target.value, incentive: null } : null })}>
               <option value="">No: use the rates above</option>
               {Object.values(STATE_SEVERANCE).map((s) => (
                 <option key={s.state} value={s.state}>
@@ -1385,6 +1385,19 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
               ))}
             </select>
           </label>
+          {(book.settings.taxModels ?? []).length > 0 && (
+            <label className="field inline">
+              <span>Or a tax model (Project settings)</span>
+              <select value={e.taxModelId ?? ""} onChange={(ev) => setE({ taxModelId: ev.target.value || null })}>
+                <option value="">None</option>
+                {(book.settings.taxModels ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {stateRow && sev && (
             <>
               <label className="field inline">
