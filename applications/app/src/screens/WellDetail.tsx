@@ -442,6 +442,8 @@ const fitted = (s: StreamModel | null | undefined): (ArpsParams & { r2?: number;
 };
 
 type Stream = "oil" | "gas" | "water";
+/** Twelve significant figures: drops float noise, keeps every digit that means anything. */
+const sig12 = (x: number) => (Number.isFinite(x) ? Number(x.toPrecision(12)) : x);
 
 /** A stream's Arps numbers from the forecast start: what the graph drags and what "by hand" starts from. */
 const fromForecastStart = (run: CaseRun | undefined, stream: Stream): ArpsParams | null => {
@@ -463,7 +465,8 @@ function curveEdit(c: WellCase, run: CaseRun | undefined, set: (p: Partial<WellC
     off: zones ? "This graph adds up every zone, so open a zone to drag its forecast." : run?.forecast ? undefined : "Run the forecast first.",
     params: { oil: pick("oil"), gas: pick("gas"), water: pick("water") },
     commit: (s, p) => {
-      const v = { qi: r2(p.qi), di: r4(p.di), b: r4(p.b), dmin: r4(p.dmin) };
+      // Full precision, as PHDWin keeps it: rounding here moved the forecast a little on every edit.
+      const v = { qi: sig12(p.qi), di: sig12(p.di), b: sig12(p.b), dmin: sig12(p.dmin) };
       if (s === "water") set({ forecast: { ...f, water: "manual", waterManual: v } });
       else set({ forecast: { ...f, [s]: "manual" }, [s === "oil" ? "oilOverride" : "gasOverride"]: v });
     },
@@ -547,9 +550,9 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
     const patch: Partial<WellCase> = { forecast: { ...f, [stream]: m } };
     // Switching to "by hand" starts from the fitted numbers, so nothing jumps.
     if (m === "manual" && start && stream !== "water" && !override)
-      patch[stream === "oil" ? "oilOverride" : "gasOverride"] = { qi: r2(start.qi), di: r4(start.di), b: r4(start.b), dmin: r4(start.dmin) };
+      patch[stream === "oil" ? "oilOverride" : "gasOverride"] = { qi: sig12(start.qi), di: sig12(start.di), b: sig12(start.b), dmin: sig12(start.dmin) };
     if (m === "manual" && stream === "water" && !f.waterManual)
-      patch.forecast = { ...f, water: m, waterManual: start ? { qi: r2(start.qi), di: r4(start.di), b: r4(start.b), dmin: r4(start.dmin) } : { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 } };
+      patch.forecast = { ...f, water: m, waterManual: start ? { qi: sig12(start.qi), di: sig12(start.di), b: sig12(start.b), dmin: sig12(start.dmin) } : { qi: 100, di: 0.5, b: 0.8, dmin: 0.06 } };
     if (m === "segments" && !f.segments?.[stream]?.segments.length) {
       const q0 = fit?.qi ?? tcStream?.qi ?? 100;
       patch.forecast = {
