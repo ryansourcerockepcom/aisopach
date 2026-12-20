@@ -27,8 +27,10 @@ export const GUIDES: Guide[] = [
       "Click a project to go into it, or a field to open that field.",
       "Compare settings across projects, and copy a setting from one project to others in one go.",
       "Build a new project with the New project button.",
+      "Moving from another program: download Blank workbook, fill its sheets from that program's reports and exports (wells, production, forecasts, interests, prices, costs), then bring it in with From a project workbook. It becomes a new project.",
+      "Write any project out with Workbook out (Excel) or as CSV, in the same layout, to check it or edit it in a spreadsheet and bring it back.",
     ],
-    tips: ["Signed in, every project is saved to your account on the server a moment after each change (the Saved button at the top shows it), so it opens on any computer. A backup from Reports is still a good idea before big changes."],
+    tips: ["A workbook with errors brings nothing in: the list says the sheet, line and column of each one. The Read me and Columns sheets in the workbook say what every column means.", "Signed in, every project is saved to your account on the server a moment after each change (the Saved button at the top shows it), so it opens on any computer. A backup from Reports is still a good idea before big changes."],
   },
   {
     key: "new-project",
@@ -294,6 +296,10 @@ export const GUIDES: Guide[] = [
 ];
 
 export const FAQ: Faq[] = [
+  {
+    q: "How do I bring a project over from another program?",
+    a: "Use the AIsopach project workbook. On Portfolio, download Blank workbook and fill its sheets from the other program's ordinary reports and exports: the well list (Wells), monthly production (Production), decline parameters (Forecast), ownership and reversions, prices, costs and taxes. Only Project and Wells are needed; the rest are optional. Declines can be nominal or effective and rates per day or per month (say which in the row). Then pick the file with From a project workbook: it becomes a new project, or, if anything is wrong, it lists each problem by sheet, line and column and brings nothing in.",
+  },
   {
     q: "Where is my work saved?",
     a: "On the server, in your account: each project is saved a moment after every change and comes down to any computer you sign in on. The Saved button at the top says whether everything has reached the server; if the connection drops, changes wait in this browser and go up when it is back. A backup from Reports (or Find anything: \"backup\") is still a file of your own.",
