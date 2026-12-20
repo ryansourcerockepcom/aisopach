@@ -7,6 +7,12 @@ import {
   changesToEdits,
   type ColumnOp,
   columnEdits,
+  copyFromCase,
+  copyFromVersion,
+  findReplaceEdits,
+  formulaEdits,
+  type TextCase,
+  textCaseEdits,
   DEFAULT_COLUMNS,
   type Edits,
   editCount,
@@ -255,6 +261,17 @@ function Grid({ book, setBook, onOpen }: { book: Book; setBook: SetBook; onOpen:
             Apply to column
           </button>
         </div>
+        <GridTools
+          book={book}
+          wells={wells}
+          fields={fields}
+          pending={pending}
+          apply={(e, msg) => {
+            setPending((p) => mergeEdits(p, e));
+            setTexts({});
+            setNote(msg);
+          }}
+        />
       </section>
 
       <section className="panel">
@@ -590,5 +607,175 @@ function LookupRows({ l, setL }: { l: Lookup; setL: (p: Partial<Lookup>) => void
         Add row
       </button>
     </div>
+  );
+}
+
+/** The Global Editor's extras: a formula column, find and replace, text case, copy from another case or a version. */
+function GridTools({
+  book,
+  wells,
+  fields,
+  pending,
+  apply,
+}: {
+  book: Book;
+  wells: WellCase[];
+  fields: BulkField[];
+  pending: Edits;
+  apply: (e: Edits, note: string) => void;
+}) {
+  const nums = fields.filter(isNumeric);
+  const texts = fields.filter((f) => !isNumeric(f) && f.kind === "text");
+  const [fx, setFx] = useState({ key: nums[0]?.key ?? "", expr: "" });
+  const [fr, setFr] = useState({ keys: [] as string[], find: "", replace: "", matchCase: false, whole: false });
+  const [tc, setTc] = useState<{ key: string; mode: TextCase }>({ key: texts[0]?.key ?? "", mode: "title" });
+  const [from, setFrom] = useState("");
+  const [ver, setVer] = useState("");
+  const versionNames = [...new Set(book.cases.flatMap((c) => Object.keys(c.versions ?? {})))];
+  const count = (e: Edits) => `${editCount(e)} cell${editCount(e) === 1 ? "" : "s"}`;
+  const colKeys = fields.filter((f) => f.get).map((f) => f.key);
+  return (
+    <details>
+      <summary>More tools: formula, find and replace, text case, copy from a case or a version</summary>
+      <div className="row">
+        <span className="small">Formula</span>
+        <select aria-label="Result column" value={fx.key} onChange={(e) => setFx({ ...fx, key: e.target.value })}>
+          {nums.map((f) => (
+            <option key={f.key} value={f.key}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <span>=</span>
+        <input
+          aria-label="Formula"
+          style={{ width: "16rem" }}
+          value={fx.expr}
+          placeholder="[wi] * 0.8   (keys: wi, nri, loeFixed…; % as fractions)"
+          onChange={(e) => setFx({ ...fx, expr: e.target.value })}
+        />
+        <button
+          type="button"
+          disabled={!fx.key || !fx.expr.trim()}
+          onClick={() => {
+            const r = formulaEdits(wells, fx.key, fx.expr, pending);
+            if (r.error) apply({}, r.error);
+            else apply(r.edits, `Formula set ${count(r.edits)}.`);
+          }}
+        >
+          Fill the column
+        </button>
+        <span className="muted small" title={fields.map((f) => `${f.key}: ${f.label}`).join("\n")}>
+          Column keys: {fields.map((f) => f.key).join(", ")}
+        </span>
+      </div>
+      <div className="row">
+        <span className="small">Find</span>
+        <input aria-label="Find" value={fr.find} onChange={(e) => setFr({ ...fr, find: e.target.value })} />
+        <span className="small">and replace with</span>
+        <input aria-label="Replace with" value={fr.replace} onChange={(e) => setFr({ ...fr, replace: e.target.value })} />
+        <select
+          aria-label="In columns"
+          value={fr.keys.length === 1 ? fr.keys[0] : ""}
+          onChange={(e) => setFr({ ...fr, keys: e.target.value ? [e.target.value] : [] })}
+        >
+          <option value="">In every column shown</option>
+          {fields.map((f) => (
+            <option key={f.key} value={f.key}>
+              In {f.label}
+            </option>
+          ))}
+        </select>
+        <label className="check">
+          <input type="checkbox" checked={fr.matchCase} onChange={(e) => setFr({ ...fr, matchCase: e.target.checked })} />
+          Match case
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={fr.whole} onChange={(e) => setFr({ ...fr, whole: e.target.checked })} />
+          Whole cell
+        </label>
+        <button
+          type="button"
+          disabled={!fr.find}
+          onClick={() => {
+            const e = findReplaceEdits(wells, fr.keys.length ? fr.keys : colKeys, fr.find, fr.replace, fr, pending);
+            apply(e, `Replaced in ${count(e)}.`);
+          }}
+        >
+          Replace all
+        </button>
+      </div>
+      {texts.length > 0 && (
+        <div className="row">
+          <span className="small">Text case</span>
+          <select aria-label="Text column" value={tc.key} onChange={(e) => setTc({ ...tc, key: e.target.value })}>
+            {texts.map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Case" value={tc.mode} onChange={(e) => setTc({ ...tc, mode: e.target.value as TextCase })}>
+            <option value="upper">UPPER CASE</option>
+            <option value="lower">lower case</option>
+            <option value="title">Title Case</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              const e = textCaseEdits(wells, tc.key, tc.mode, pending);
+              apply(e, `Text case changed in ${count(e)}.`);
+            }}
+          >
+            Change case
+          </button>
+        </div>
+      )}
+      <div className="row">
+        <span className="small">Copy the columns shown from</span>
+        <select aria-label="Case to copy from" value={from} onChange={(e) => setFrom(e.target.value)}>
+          <option value="">another case…</option>
+          {book.cases.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          disabled={!from}
+          onClick={() => {
+            const src = book.cases.find((c) => c.id === from);
+            if (!src) return;
+            const e = copyFromCase(wells, src, colKeys);
+            apply(e, `Copied ${count(e)} from ${src.name}.`);
+          }}
+        >
+          Copy to the wells shown
+        </button>
+        {versionNames.length > 0 && (
+          <>
+            <select aria-label="Version to copy from" value={ver} onChange={(e) => setVer(e.target.value)}>
+              <option value="">or each well's version…</option>
+              {versionNames.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!ver}
+              onClick={() => {
+                const e = copyFromVersion(wells, ver, colKeys);
+                apply(e, `Copied ${count(e)} from version ${ver} into the base inputs.`);
+              }}
+            >
+              Copy into the base
+            </button>
+          </>
+        )}
+      </div>
+    </details>
   );
 }
