@@ -57,6 +57,9 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     if path == "/v1/teams" || path.starts_with("/v1/teams/") {
         return crate::teams::route(store, objects, caller, req, path).await;
     }
+    if path == "/v1/projects" || path.starts_with("/v1/projects/") {
+        return crate::myprojects::route(store, objects, caller, req, path).await;
+    }
     match (req.method.as_str(), path) {
         ("GET", "/v1/me") => me(cfg, store, caller, req).await,
         ("POST", "/v1/uploads") => match gate(cfg, store, caller, req).await {

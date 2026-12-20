@@ -28,7 +28,7 @@ export const GUIDES: Guide[] = [
       "Compare settings across projects, and copy a setting from one project to others in one go.",
       "Build a new project with the New project button.",
     ],
-    tips: ["Projects are saved in this browser. Download a backup from Reports before clearing your browser."],
+    tips: ["Signed in, every project is saved to your account on the server a moment after each change (the Saved button at the top shows it), so it opens on any computer. A backup from Reports is still a good idea before big changes."],
   },
   {
     key: "new-project",
@@ -296,7 +296,7 @@ export const GUIDES: Guide[] = [
 export const FAQ: Faq[] = [
   {
     q: "Where is my work saved?",
-    a: "In this browser, per project. Download a backup from Reports (or Find anything: \"backup\") before clearing the browser or moving to another computer.",
+    a: "On the server, in your account: each project is saved a moment after every change and comes down to any computer you sign in on. The Saved button at the top says whether everything has reached the server; if the connection drops, changes wait in this browser and go up when it is back. A backup from Reports (or Find anything: \"backup\") is still a file of your own.",
   },
   {
     q: "How do I find a well or a screen fast?",

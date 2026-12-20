@@ -558,6 +558,17 @@ impl Objects for S3 {
             .map_err(|e| format!("presign get: {e}"))?;
         Ok(req.uri().to_string())
     }
+
+    async fn delete(&self, key: &str) -> Result<(), String> {
+        self.client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|e| format!("delete: {e}"))?;
+        Ok(())
+    }
 }
 
 // ---------- Stripe ----------
