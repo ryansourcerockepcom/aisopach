@@ -1,6 +1,6 @@
 // Editing wells: change one input across many wells at once, add a new well, copy one, and edit history.
 // Every change is to the book's inputs; the engine re-runs from them.
-import { addMonths, type ArpsForm, RESOURCE_CATEGORIES, type ResourceCategory } from "./engine/engine.ts";
+import { addMonths, type ArpsForm, monthIndex, RESOURCE_CATEGORIES, type ResourceCategory } from "./engine/engine.ts";
 import { type Book, newId, type WellCase } from "./workbench.ts";
 import { changeSystem, findSystem } from "./coords.ts";
 
@@ -117,6 +117,18 @@ export function sharedValue(cases: WellCase[], key: string): { value: string | n
   const vals = cases.map((c) => f.get?.(c) ?? null);
   const first = vals[0] ?? null;
   return vals.every((v) => v === first) ? { value: first } : "mixed";
+}
+
+/**
+ * A new first-production month for a well not yet producing. Its investments move with it, keeping their spacing
+ * (drilling two months before first production stays two months before), as a schedule move does.
+ */
+export function withStart(c: WellCase, start: string): Partial<WellCase> {
+  const was = c.startMonth;
+  if (!start || !was || c.history.some((h) => h.oil > 0 || h.gas > 0)) return { startMonth: start };
+  const k = monthIndex(was.slice(0, 7), start.slice(0, 7));
+  if (!k) return { startMonth: start };
+  return { startMonth: start, capex: c.capex.map((x) => (x.month ? { ...x, month: addMonths(x.month.slice(0, 7), k) } : x)) };
 }
 
 /** A new well not yet drilled, on the book's first saved type curve (or a placeholder curve to edit). */

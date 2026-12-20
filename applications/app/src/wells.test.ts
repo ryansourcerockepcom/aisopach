@@ -128,3 +128,13 @@ test("a book from before phase 9 (override, no method) forecasts as it did", () 
   const fit = run({ ...pdp, oilOverride: { di: 0.4 }, forecast: { oil: "fit" } });
   assert.equal(Math.round(fit.eur.oil), Math.round(base.eur.oil));
 });
+
+test("moving a new well's first production moves its investments with it", async () => {
+  const { withStart } = await import("./wells.ts");
+  const c = { startMonth: "2027-05", history: [], capex: [{ month: "2027-03", usd: 5e6 }, { month: "2027-05-01", usd: 1e5 }] } as unknown as Parameters<typeof withStart>[0];
+  const p = withStart(c, "2027-09");
+  assert.equal(p.startMonth, "2027-09");
+  assert.deepEqual(p.capex?.map((x) => x.month), ["2027-07", "2027-09"]);
+  const producing = { ...c, history: [{ month: "2026-01", oil: 10, gas: 0 }] } as typeof c;
+  assert.equal(withStart(producing, "2027-09").capex, undefined);
+});

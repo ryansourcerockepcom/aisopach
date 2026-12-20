@@ -75,6 +75,7 @@ import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, Wellb
 import { fillTitle } from "../casedata.ts";
 import { intangibleFor, investCatsOf } from "../prefs.ts";
 import { gelRuns, membersOf, runsAsMembers, unitStatus } from "../units.ts";
+import { withStart } from "../wells.ts";
 import type { GraphAnnot } from "../charts.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
@@ -104,6 +105,9 @@ export function NumberField({
   step?: string;
   hint?: string;
 }) {
+  // While typing, the box shows what was typed: a value shown rounded (a percent to 2 places) would otherwise
+  // round the number under the cursor. The full value typed is what is saved.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="field">
       <span>{label}</span>
@@ -112,8 +116,12 @@ export function NumberField({
         step={step}
         placeholder={placeholder}
         title={hint}
-        value={value == null || Number.isNaN(value) ? "" : value}
-        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
+        value={draft ?? (value == null || Number.isNaN(value) ? "" : value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          onChange(e.target.value === "" ? null : Number(e.target.value));
+        }}
+        onBlur={() => setDraft(null)}
       />
     </label>
   );
@@ -591,6 +599,15 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
     <>
       <NumberField label={`Initial rate qi, ${unit}`} value={p?.qi != null ? r2(p.qi * k) : base ? r2(base.qi * k) : null} onChange={(v) => onSet("qi", v == null ? null : v / k)} />
       <NumberField label="Initial decline Di, % a year (nominal)" value={toPct(p?.di ?? base?.di)} onChange={(v) => onSet("di", fromPct(v))} />
+      <NumberField
+        label="or effective, % a year (tangent, as PHDWin)"
+        hint="1 − e^(−Di): the share of the rate lost in the first year. PHDWin's decline input."
+        value={(() => {
+          const di = p?.di ?? base?.di;
+          return di == null ? null : Math.round((1 - Math.exp(-di)) * 1e6) / 1e4;
+        })()}
+        onChange={(v) => onSet("di", v == null ? null : -Math.log(1 - Math.min(99.9999, Math.max(0, v)) / 100))}
+      />
       <NumberField label="b-factor (0 exponential, 1 harmonic)" value={p?.b ?? (base ? r4(base.b) : null)} onChange={(v) => onSet("b", v)} />
       <NumberField label="Terminal decline, % a year" value={toPct(p?.dmin ?? base?.dmin)} onChange={(v) => onSet("dmin", fromPct(v))} />
     </>
@@ -629,8 +646,11 @@ function StreamCard({ c, run, set, stream }: { c: WellCase; run: CaseRun | undef
               ) : (
                 <label className="field">
                   <span>First production</span>
-                  <input type="month" value={c.startMonth ?? ""} onChange={(e) => set({ startMonth: e.target.value })} />
+                  <input type="month" value={c.startMonth ?? ""} onChange={(e) => set(withStart(c, e.target.value))} />
                 </label>
+              )}
+              {!c.zone && c.capex.length > 0 && (
+                <p className="muted small">Its investments move with first production, keeping their spacing.</p>
               )}
             </>
           )}
