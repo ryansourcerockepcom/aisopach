@@ -36,6 +36,9 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
   const [paneHidden, setPaneHidden] = useState(() => localStorage.getItem("caselist-hidden") === "1");
   const searchRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<Set<string>>(() => new Set(startPicked ?? []));
+  // The bulk-change panel opens on request, so ticking a well never pushes the list down under the pointer.
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [groupName, setGroupName] = useState("");
   const c = book.cases.find((x) => x.id === open);
   const st = listState(book);
   const setSt = (p: Partial<CaseListState>) => setBook((b) => withListState(b, p));
@@ -363,17 +366,32 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
             </button>
           )}
           {picked.size > 0 && (
+            <button type="button" className={bulkOpen ? "on" : ""} aria-expanded={bulkOpen} onClick={() => setBulkOpen(!bulkOpen)}>
+              Change {picked.size} ticked…
+            </button>
+          )}
+          {picked.size > 0 && (
+            <input
+              type="text"
+              className="mini"
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder="Group name (optional)"
+              aria-label="Name for the new group case"
+            />
+          )}
+          {picked.size > 0 && (
             <select
               value=""
               aria-label="Make a group case from the selected wells"
               onChange={(e) => {
                 const t = e.target.value as UnitType;
                 if (!t) return;
-                const name = prompt(`Name the ${UNIT_SHORT[t]}`, `${UNIT_SHORT[t]} ${book.cases.filter((x) => x.unit).length + 1}`);
-                if (!name?.trim()) return;
-                const u = newUnit(book, t, [...picked], name.trim());
+                const name = groupName.trim() || `${UNIT_SHORT[t]} ${book.cases.filter((x) => x.unit).length + 1}`;
+                const u = newUnit(book, t, [...picked], name);
                 setBook((b) => ({ ...b, cases: [...b.cases, u] }));
                 setPicked(new Set());
+                setGroupName("");
                 setOpen(u.id);
               }}
             >
@@ -385,9 +403,9 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
               ))}
             </select>
           )}
-          <span className="muted small grow">Tick wells to change any of their inputs, one or many, across all of them at once.</span>
+          <span className="muted small grow">Tick wells, then "Change … ticked" to set any of their inputs across all of them at once.</span>
         </div>
-        {picked.size > 0 && (
+        {picked.size > 0 && bulkOpen && (
           <BulkEdit
             wells={book.cases.filter((x) => picked.has(x.id))}
             apply={(changes) => setBook((b) => bulkEditMany(b, [...picked], changes))}

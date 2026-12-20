@@ -74,7 +74,7 @@ import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 import { fillTitle } from "../casedata.ts";
 import { intangibleFor, investCatsOf } from "../prefs.ts";
-import { unitStatus } from "../units.ts";
+import { gelRuns, membersOf, runsAsMembers, unitStatus } from "../units.ts";
 import type { GraphAnnot } from "../charts.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
@@ -175,8 +175,17 @@ export function WellDetail({
   // A well with behind-pipe zones is drawn whole: the producing zone's history, then every zone's forecast added up.
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
-  const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
-  const edit = curveEdit(c, run, set, chain.length > 1);
+  // A group run as its members (GEL, income tax) has no curve of its own: draw its members added up.
+  const memberGroup = !!c.unit && runsAsMembers(c.unit.type);
+  const { history, forecast } = memberGroup
+    ? groupSeries(book, membersOf(book, c.unit!))
+    : chain.length > 1
+      ? wellSeries(book, chain)
+      : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
+  const edit = memberGroup
+    ? { ...curveEdit(c, run, set, false), off: "This group draws its members added up; open a member to adjust its forecast." }
+    : curveEdit(c, run, set, chain.length > 1);
+  const tabShown: Tab = memberGroup ? "facts" : tab;
   // What the graph shows besides the curves: titles, report date, economic limit, tests, notes and lines.
   const fill = { name: c.name, field: c.field, lease: c.lease, operator: c.operator, county: c.county, state: c.state, asOf: book.settings.asOf };
   const gTitles = c.graph?.titles ?? { top: ["{name}", "{field} · {county}, {state}"], bottom: [] };
@@ -301,8 +310,8 @@ export function WellDetail({
       <VersionBar book={book} well={well} editing={editing} setEditing={setEditing} save={save} />
 
       <nav className="subtabs" aria-label="Well sections">
-        {TABS.map(([k, label]) => (
-          <button key={k} type="button" className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>
+        {TABS.filter(([k]) => !memberGroup || k === "facts").map(([k, label]) => (
+          <button key={k} type="button" className={tabShown === k ? "on" : ""} aria-current={tabShown === k ? "page" : undefined} onClick={() => setTab(k)}>
             {label}
           </button>
         ))}
@@ -321,14 +330,20 @@ export function WellDetail({
         </button>
       </nav>
 
-      {tab === "forecast" && <ForecastTab c={c} run={run} set={set} />}
-      {tab === "facts" && <FactsTab book={book} c={c} set={set} />}
-      {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
-      {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
-      {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
-      {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}
-      {tab === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
-      {tab === "history" && (
+      {memberGroup && (
+        <p className="muted small panel">
+          This group runs as its members: their forecasts, costs and interests are set on each member, and the group panel above sets the
+          shared limit. Open a member to change it.
+        </p>
+      )}
+      {tabShown === "forecast" && <ForecastTab c={c} run={run} set={set} />}
+      {tabShown === "facts" && <FactsTab book={book} c={c} set={set} />}
+      {tabShown === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
+      {tabShown === "costs" && <CostsTab book={book} c={c} set={set} />}
+      {tabShown === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
+      {tabShown === "projects" && <ProjectsTab book={book} c={c} set={set} />}
+      {tabShown === "cashflow" && <CashFlowTab book={book} c={c} run={run} />}
+      {tabShown === "history" && (
         <>
           <HistoryTab c={c} set={set} />
           <TestsPanel c={c} set={set} />
@@ -1810,6 +1825,27 @@ function ZoneSettings({ book, c, set }: { book: Book; c: WellCase; set: (p: Part
 }
 
 /** History of the producing zone and the forecast of every zone of the well, added up month by month, whole life. */
+/** Members' history and forecast added up (as daily rates), each member's forecast cut where the group stops. */
+function groupSeries(book: Book, members: WellCase[]) {
+  const ready = zoneReady(book);
+  const runs = gelRuns(book, ready.runs).runs;
+  const add = (into: Map<string, { month: string; oil: number; gas: number; water: number }>, xs: { month: string; oil: number; gas: number; water: number }[]) => {
+    for (const r of xs) {
+      const a = into.get(r.month) ?? { month: r.month, oil: 0, gas: 0, water: 0 };
+      into.set(r.month, { month: r.month, oil: a.oil + r.oil, gas: a.gas + r.gas, water: a.water + r.water });
+    }
+  };
+  const hist = new Map<string, { month: string; oil: number; gas: number; water: number }>();
+  const fc = new Map<string, { month: string; oil: number; gas: number; water: number }>();
+  for (const m of members.filter((x) => !x.unit)) {
+    const s = declineSeries(m, runs.get(m.id), FORECAST_HORIZON_MONTHS);
+    add(hist, s.history);
+    add(fc, s.forecast);
+  }
+  const sorted = (x: typeof hist) => [...x.values()].sort((a, b) => a.month.localeCompare(b.month));
+  return { history: sorted(hist), forecast: sorted(fc) };
+}
+
 function wellSeries(book: Book, chain: WellCase[]) {
   const ready = zoneReady(book);
   const top = chain[0] as WellCase;
