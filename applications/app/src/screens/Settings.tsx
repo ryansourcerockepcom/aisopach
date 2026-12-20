@@ -464,7 +464,7 @@ export function SettingsScreen({
               <select value={personal.look} onChange={(e) => personal.setLook?.(e.target.value as "workstation" | "classic" | "ocean" | "dark")}>
                 <option value="workstation">Workstation: charcoal ribbon, four graphs to a well</option>
                 <option value="classic">Classic: light grey desktop</option>
-                <option value="ocean">Ocean: cool blues, navy ribbon</option>
+                <option value="ocean">Ocean: cool blues, pale blue ribbon</option>
                 <option value="dark">Dark</option>
               </select>
             </label>

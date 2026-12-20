@@ -148,6 +148,9 @@ export function childCase(parent: WellCase, linked: LinkKind[], name?: string, c
     name: name?.trim() || `${parent.name} - Incremental`,
     category,
     history: [],
+    // The incremental case carries its own capital (the parent's is already spent), unless costs are linked.
+    capex: linked.includes("costs") ? structuredClone(parent.capex) : [],
+    zone: null,
     daily: undefined,
     tests: undefined,
     memos: undefined,

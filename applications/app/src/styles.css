@@ -4069,7 +4069,7 @@ ul.checks { list-style: none; padding-left: 0; }
 .combograph .combopane { position: sticky; top: 8px; }
 @media (max-width: 1100px) { .combograph { grid-template-columns: 1fr; } }
 
-/* ---- Ocean look (a fourth theme, after PHDWin's four): the classic layout in cool blues with a navy ribbon. ---- */
+/* ---- Ocean look (a fourth theme, after PHDWin's four): the classic layout in cool blues with a pale blue ribbon. ---- */
 :root[data-look="classic"][data-skin="ocean"] {
   --ink-0: #d9e4ef;
   --ink-1: #ffffff;
@@ -4089,10 +4089,16 @@ ul.checks { list-style: none; padding-left: 0; }
   --btn-pri-edge: #083d6b;
 }
 [data-skin="ocean"] .top {
-  background: linear-gradient(#123a63, #0b2a4a);
-  color: #e8f0f8;
+  background: linear-gradient(#e6f0fa, #cddff1);
 }
-[data-skin="ocean"] .top .word,
-[data-skin="ocean"] .top .product {
-  color: #e8f0f8;
+
+/* Risk tree rows: name, how they combine or the chance, the result, then the buttons, on one line. */
+.risknode > .row {
+  align-items: center;
+  margin: 2px 0;
+}
+.risknode .field.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
 }

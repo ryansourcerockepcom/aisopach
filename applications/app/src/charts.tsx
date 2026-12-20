@@ -629,7 +629,7 @@ export function DeclineChart({
             </button>
           </>
         )}
-        {(view.zx !== 1 || view.zy !== 1 || view.px || view.py || view.cycles) && (
+        {(view.zx !== 1 || view.zy !== 1 || view.px !== 0 || view.py !== 0 || view.cycles !== 0) && (
           <button type="button" className="mini" title="Back to the whole graph (0)" onClick={() => setView({ zx: 1, zy: 1, px: 0, py: 0, cycles: 0 })}>
             Reset zoom
           </button>
