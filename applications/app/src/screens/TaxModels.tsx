@@ -2,7 +2,7 @@
 // models with percentages, dollar rates, local tax, sliding scales, tranches and a balance (credit) pool. A case picks
 // a state or a model on its Costs tab. Models can be exported to a file and read back in.
 import { useState } from "react";
-import type { SeveranceRates, TaxScale } from "../engine/engine.ts";
+import type { SeveranceRates, StreamBasis, Streams, TaxScale } from "../engine/engine.ts";
 import { STATE_SEVERANCE } from "../engine/severance.ts";
 import { type Settings, stateTaxTable, type TaxModel } from "../workbench.ts";
 import { download } from "./Reports.tsx";
@@ -235,6 +235,58 @@ export function TaxModelsPanel({ s, set }: { s: Settings; set: (p: Partial<Setti
           <RatesEditor r={stRow.base} set={(p) => set({ stateTaxes: { ...(s.stateTaxes ?? {}), [state]: { ...(s.stateTaxes?.[state] ?? {}), ...p } } })} />
         </>
       )}
+    </details>
+  );
+}
+
+const STREAM_ROWS: { k: keyof Streams; label: string; def: StreamBasis }[] = [
+  { k: "tax", label: "Severance and production taxes", def: "nri" },
+  { k: "adVal", label: "Ad valorem tax", def: "nri" },
+  { k: "opex", label: "Operating costs (LOE, water, overhead)", def: "wi" },
+  { k: "capex", label: "Capital", def: "wi" },
+];
+const BASIS_LABEL: Record<StreamBasis, string> = { nri: "Revenue interest (NRI)", wi: "Working interest (WI)", gross: "8/8 (gross)" };
+
+/** PHDWin's Streams settings: which interest each stream is figured on. `inherit` shows the project's choice as the default. */
+export function StreamsEditor({ v, set, inherit }: { v: Streams | null | undefined; set: (next: Streams | null) => void; inherit?: Streams | null }) {
+  const put = (k: keyof Streams, b: string) => {
+    const next: Streams = { ...(v ?? {}), [k]: b || null };
+    set(Object.values(next).some(Boolean) ? next : null);
+  };
+  return (
+    <table className="tests">
+      <tbody>
+        {STREAM_ROWS.map((r) => {
+          const fallback = inherit?.[r.k] ?? r.def;
+          return (
+            <tr key={r.k}>
+              <td>{r.label}</td>
+              <td>
+                <select value={v?.[r.k] ?? ""} onChange={(e) => put(r.k, e.target.value)} aria-label={`${r.label} figured on`}>
+                  <option value="">{inherit !== undefined ? "Project's" : "Standard"}: {BASIS_LABEL[fallback]}</option>
+                  {(Object.keys(BASIS_LABEL) as StreamBasis[]).map((b) => (
+                    <option key={b} value={b}>
+                      {BASIS_LABEL[b]}
+                    </option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+export function StreamsPanel({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
+  return (
+    <details className="panel more">
+      <summary>
+        <h2>Streams</h2>
+        <span className="muted small">Which interest taxes, operating costs and capital are figured on. A well can change these on its Costs tab.</span>
+      </summary>
+      <StreamsEditor v={s.streams} set={(next) => set({ streams: next })} />
     </details>
   );
 }

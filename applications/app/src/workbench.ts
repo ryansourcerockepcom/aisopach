@@ -27,6 +27,7 @@ import {
   type IncomeTaxParams,
   monthIndex,
   type OwnershipStep,
+  type Streams,
   type CostStep,
   type MarketStep,
   type PriceStep,
@@ -224,6 +225,8 @@ export interface WellEcon {
   severance?: { state: string; incentive?: string | null; until?: string | null } | null;
   /** A tax model of the project's (Settings.taxModels) instead of a state's or the book's rates. */
   taxModelId?: string | null;
+  /** Streams settings for this well (which interest taxes and costs are figured on), over the project's. */
+  streams?: Streams | null;
   /** Income tax on for this well, with its rates. */
   tax?: Partial<IncomeTaxParams> | null;
   /** Operating cost per gross bbl of oil and per mcf of gas, on top of fixed and per-BOE LOE. */
@@ -332,6 +335,8 @@ export interface Settings {
   subcategories?: string[] | null;
   /** Tax models the project made (PHDWin's custom fiscal models), picked per case. */
   taxModels?: TaxModel[] | null;
+  /** PHDWin's Streams settings: which interest taxes and costs are figured on (missing: taxes on NRI, costs on WI). */
+  streams?: Streams | null;
   /** The project's own changes to a state's rates (by state code), on top of the shipped table. */
   stateTaxes?: Record<string, Partial<SeveranceRates>> | null;
 }
@@ -689,6 +694,7 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
         : null;
     })(),
     severanceTable: stateTaxTable(s),
+    ...(s.streams || e.streams ? { streams: { ...(s.streams ?? {}), ...(e.streams ?? {}) } } : {}),
     tax: e.tax ? { ...DEFAULT_INCOME_TAX, ...e.tax, enabled: e.tax.enabled ?? true } : null,
     costEscPct: basis.costEscPct ?? s.costEscPct,
     cumOil: c.history.reduce((a, h) => a + h.oil, 0),

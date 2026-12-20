@@ -32,6 +32,7 @@ import {
   FORECAST_HORIZON_MONTHS,
 } from "../engine/engine.ts";
 import { STATE_SEVERANCE } from "../engine/severance.ts";
+import { StreamsEditor } from "./TaxModels.tsx";
 import {
   boe,
   boeUnit,
@@ -1408,6 +1409,10 @@ function CostsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
             );
           })}
         </div>
+        <details>
+          <summary>Streams: which interest taxes and costs are figured on{e.streams ? " (set for this well)" : ""}</summary>
+          <StreamsEditor v={e.streams} set={(next) => setE({ streams: next })} inherit={book.settings.streams ?? null} />
+        </details>
         <div className="row">
           <label className="field inline">
             <span>Severance from a state's table</span>

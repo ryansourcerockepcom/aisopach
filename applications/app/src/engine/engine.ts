@@ -1446,6 +1446,17 @@ export const nriOf = (
       );
 /** The triggers that move the interest on a result of the run (not on a date). */
 export const isHurdle = (t: OwnershipStep["trigger"]) => t === "payout" || t === "irr" || t === "volume";
+/** Which interest a stream is figured on: the revenue interest, the working interest, or 8/8 (gross). */
+export type StreamBasis = "nri" | "wi" | "gross";
+export interface Streams {
+  /** Severance and production taxes (and a tax model's dollar rates and local tax). */
+  tax?: StreamBasis | null;
+  adVal?: StreamBasis | null;
+  /** Operating costs: lease operating, water, overhead. */
+  opex?: StreamBasis | null;
+  capex?: StreamBasis | null;
+}
+
 export const simpleOwnership = (wi: number, nri: number): Ownership => ({
   steps: [{ trigger: "start", wi, nri }],
 });
@@ -1999,6 +2010,8 @@ export interface CaseEconInput {
   adValPct?: number | null;
   severance?: SeveranceChoice | null;
   severanceTable?: Record<string, StateSeverance>;
+  /** PHDWin's Streams settings: which interest each stream is figured on. Missing: taxes on NRI, costs on WI. */
+  streams?: Streams | null;
   tax?: IncomeTaxParams | null;
   adjust?: Adjust | null;
   startMonth?: string | null;
@@ -2544,14 +2557,16 @@ export function runCase(input: CaseEconInput): CaseEcon {
     const eOf = (k: keyof CostsAt["since"]) =>
       cs.since[k] === escFrom ? e : escSince(cs.since[k], m);
     // Ruling 58, defect 22: a cost-free interest never bears capital.
+    const st = c.streams;
+    const capShare = (k: { wi: number | null }) => (st?.capex === "nri" ? nri : st?.capex === "gross" ? 1 : (k.wi ?? capWi));
     const capex = isWI
-      ? (capexBy.get(m) ?? []).reduce((a, k) => a + k.usd * (k.escalate ? eCap : 1) * (k.wi ?? capWi), 0)
+      ? (capexBy.get(m) ?? []).reduce((a, k) => a + k.usd * (k.escalate ? eCap : 1) * capShare(k), 0)
       : 0;
     let capexSplit: { capex: number; idc: number } | undefined;
     let capexLater: { usd: number; months: number }[] | undefined;
     for (const k of capexBy.get(m) ?? []) {
       if (!isWI) continue;
-      const amt = k.usd * (k.escalate ? eCap : 1) * (k.wi ?? capWi);
+      const amt = k.usd * (k.escalate ? eCap : 1) * capShare(k);
       if (k.svc > 0) (capexLater ??= []).push({ usd: amt, months: k.svc });
       if (k.idc == null) continue;
       capexSplit = { capex: (capexSplit?.capex ?? 0) + amt, idc: (capexSplit?.idc ?? 0) + amt * k.idc };
@@ -2679,23 +2694,25 @@ export function runCase(input: CaseEconInput): CaseEcon {
     if (sev.nglNote && ngl > 0) nglNote = sev.nglNote;
     const adv = c.adValPct ?? mk.ad_val_pct;
     // Ruling 60, defect 23: NGL at its own severance rate.
+    // Streams settings: taxes on another interest than the revenue interest.
+    const onBasis = (b: StreamBasis | null | undefined, n: number) => (b === "wi" ? wi : b === "gross" ? 1 : n);
+    const taxB = st?.tax ?? "nri";
+    const advB = st?.adVal ?? "nri";
     let taxes =
-      (oneNri
-        ? (oil * oilPrice * sev.oil +
-            gas * gasPrice * sev.gas +
-            ngl * nglPrice * sev.ngl) *
-          nri
-        : oil * oilPrice * sev.oil * nriO +
-          gas * gasPrice * sev.gas * nriG +
-          ngl * nglPrice * sev.ngl * nriN) +
-      grossRev * adv;
+      (taxB === "nri"
+        ? oneNri
+          ? (oil * oilPrice * sev.oil + gas * gasPrice * sev.gas + ngl * nglPrice * sev.ngl) * nri
+          : oil * oilPrice * sev.oil * nriO + gas * gasPrice * sev.gas * nriG + ngl * nglPrice * sev.ngl * nriN
+        : (oil * oilPrice * sev.oil + gas * gasPrice * sev.gas + ngl * nglPrice * sev.ngl) * onBasis(taxB, nri)) +
+      (advB === "nri" ? grossRev * adv : (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * onBasis(advB, nri) * adv);
     // A tax model's dollar rates, local tax, sliding scales and tranches, and its balance (credit) pool.
     if (sev.extra) {
       const x = sev.extra;
-      const nO = oneNri ? nri : nriO;
-      const nG = oneNri ? nri : nriG;
-      const nN = oneNri ? nri : nriN;
-      taxes += (oil * nO + ngl * nN) * (x.oilPerBbl ?? 0) + gas * nG * (x.gasPerMcf ?? 0) + grossRev * (x.local ?? 0);
+      const nO = onBasis(taxB, oneNri ? nri : nriO);
+      const nG = onBasis(taxB, oneNri ? nri : nriG);
+      const nN = onBasis(taxB, oneNri ? nri : nriN);
+      const localBase = taxB === "nri" ? grossRev : (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * onBasis(taxB, nri);
+      taxes += (oil * nO + ngl * nN) * (x.oilPerBbl ?? 0) + gas * nG * (x.gasPerMcf ?? 0) + localBase * (x.local ?? 0);
       for (const sc of x.scales ?? []) {
         const vol = sc.stream === "oil" ? oil : gas;
         const price = sc.stream === "oil" ? oilPrice : gasPrice;
@@ -2733,6 +2750,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
     }
     const boe8 = oil + gas / knobs.boeGas + ngl;
     const producing = !dead && t >= 0;
+    const opW = st?.opex === "nri" ? nri : st?.opex === "gross" ? 1 : wi;
     const unitLoe = cs.loeOilBbl * oil + cs.loeGasMcf * gas;
     let loe =
       producing && isWI
@@ -2743,13 +2761,13 @@ export function runCase(input: CaseEconInput): CaseEcon {
               cs.loeGasMcf * gas * eOf("loeGasMcf") +
               addLoe * e) *
             loeMult *
-            wi
-          : (cs.loeFixed + cs.loeVarBoe * boe8 + unitLoe + addLoe) * loeMult * e * wi
+            opW
+          : (cs.loeFixed + cs.loeVarBoe * boe8 + unitLoe + addLoe) * loeMult * e * opW
         : 0;
     let wCost =
-      producing && isWI ? water * cs.waterPerBbl * loeMult * eOf("waterPerBbl") * wi : 0;
+      producing && isWI ? water * cs.waterPerBbl * loeMult * eOf("waterPerBbl") * opW : 0;
     let overhead =
-      producing && isWI ? cs.overheadPerMonth * ohMult * eOf("overheadPerMonth") * wi : 0;
+      producing && isWI ? cs.overheadPerMonth * ohMult * eOf("overheadPerMonth") * opW : 0;
     let aro = 0;
     let salvage = 0;
     let opCf = grossRev - taxes - loe - wCost - overhead;
