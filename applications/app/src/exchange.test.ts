@@ -368,7 +368,8 @@ test("the blank template reads back as a valid (empty of errors) project", async
 
 test("docs/forecast/PROJECT-WORKBOOK.md is the guide the layout writes (regenerate it when the layout changes)", () => {
   const path = new URL("../../../docs/forecast/PROJECT-WORKBOOK.md", import.meta.url);
-  assert.equal(readFileSync(path, "utf8"), guideMarkdown());
+  // A Windows checkout may turn the line endings into CRLF; the text is what matters.
+  assert.equal(readFileSync(path, "utf8").replace(/\r\n/g, "\n"), guideMarkdown());
 });
 
 test("what a project holds that the workbook does not carry is said, not dropped silently", () => {
