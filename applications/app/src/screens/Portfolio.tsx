@@ -1,6 +1,7 @@
 // The first page: every project at once. What the whole portfolio is worth, each project's settings side by side,
 // the biggest fields across all of them, and the settings that differ, which can be copied from one project to
 // others in one go. Click a project (or a field) to go into it.
+import { LIVE } from "../live/api.ts";
 import { useEffect, useMemo, useState } from "react";
 import { checkBook } from "../checks.ts";
 import { boe, usd } from "../format.ts";
@@ -380,7 +381,11 @@ export function PortfolioScreen({
           </section>
         )}
       </div>
-      <p className="muted small">Projects are kept in this browser. Download a backup from a project's Reports to move it to another computer.</p>
+      <p className="muted small">
+        {LIVE
+          ? "Every project is saved to your account on the server as you work, so it opens on any computer you sign in on."
+          : "Projects are kept in this browser. Download a backup from a project's Reports to move it to another computer."}
+      </p>
     </>
   );
 }

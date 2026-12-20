@@ -52,8 +52,8 @@ export interface ProjectIndex {
 
 /** Where the single book was kept before projects. */
 export const LEGACY_STORE = "aisopach-forecast/book/v1";
-const INDEX = "aisopach-forecast/projects/v1";
-const bookKey = (id: string) => `aisopach-forecast/project/${id}/book`;
+export const INDEX = "aisopach-forecast/projects/v1";
+export const bookKey = (id: string) => `aisopach-forecast/project/${id}/book`;
 
 /** The few storage calls used, so tests can pass a Map. */
 export interface KV {
@@ -63,7 +63,15 @@ export interface KV {
 }
 
 let seq = 0;
-const projectId = () => `p${Date.now().toString(36)}${(seq++).toString(36)}`;
+// Ids are unique across computers too, now that projects are saved on the server.
+export const projectId = () => `p${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Told after every change to the project list or a book, so the server copy can follow (live/cloud.ts). */
+const listeners = new Set<() => void>();
+export function onProjectsChanged(f: () => void): () => void {
+  listeners.add(f);
+  return () => listeners.delete(f);
+}
 const now = () => new Date().toISOString();
 
 /** The project list, made on first use: the old single book (if any) becomes "My project". */
@@ -93,7 +101,10 @@ export function loadIndex(kv: KV): ProjectIndex {
   return ix;
 }
 
-export const saveIndex = (kv: KV, ix: ProjectIndex) => kv.setItem(INDEX, JSON.stringify(ix));
+export function saveIndex(kv: KV, ix: ProjectIndex): void {
+  kv.setItem(INDEX, JSON.stringify(ix));
+  for (const f of listeners) f();
+}
 
 /** A project's book as stored, or null for a new, empty project. */
 export function readBook(kv: KV, id: string): Book | null {

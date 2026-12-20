@@ -1,3 +1,4 @@
+import { LIVE } from "../live/api.ts";
 import { EconLimitFields } from "./EconLimitFields.tsx";
 import { useState } from "react";
 import type { ProjectLook } from "../projecticons.ts";
@@ -474,7 +475,8 @@ export function SettingsScreen({
         <section className="panel">
           <h2>This project's wells</h2>
           <p className="muted small">
-            Projects are kept in this browser. Clearing the wells cannot be undone (download a backup from Reports first).
+            {LIVE ? "Projects are saved to your account on the server." : "Projects are kept in this browser."} Clearing the wells cannot
+            be undone (download a backup from Reports first).
           </p>
           <button
             type="button"

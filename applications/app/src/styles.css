@@ -4053,3 +4053,41 @@ ul.checks { list-style: none; padding-left: 0; }
   display: flex;
   align-items: center;
 }
+
+/* Saved to the server: a small status button in the top bar (screens/CloudChip.tsx). */
+.cloudchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cloudchip .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2fa560;
+}
+.cloudchip.saving .dot {
+  background: #d9a400;
+}
+.cloudchip.offline .dot,
+.cloudchip.error .dot {
+  background: #d23c3c;
+}
+.cloudchip.offline,
+.cloudchip.error {
+  border-color: #d23c3c;
+}
+[data-skin="workstation"] .top .cloudchip {
+  background: linear-gradient(#5a5a5a, #3c3c3c);
+  color: var(--char-ink);
+  border: 1px solid #1f1f1f;
+  border-radius: 2px;
+}

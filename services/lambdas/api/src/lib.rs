@@ -27,6 +27,7 @@ pub mod admin;
 pub mod assist;
 pub mod aws;
 pub mod feedback;
+pub mod myprojects;
 pub mod routes;
 pub mod teams;
 
@@ -224,6 +225,8 @@ pub trait Objects {
     ) -> impl Future<Output = Result<Option<Vec<u8>>, String>> + Send;
     /// A short-lived link to download one object.
     fn presign_get(&self, key: &str) -> impl Future<Output = Result<String, String>> + Send;
+    /// Deletes one object (an old save of a person's project); a missing object is not an error.
+    fn delete(&self, key: &str) -> impl Future<Output = Result<(), String>> + Send;
 }
 
 pub struct CheckoutItem {

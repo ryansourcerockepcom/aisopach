@@ -162,6 +162,13 @@ impl Objects for Bucket {
     async fn presign_get(&self, key: &str) -> Result<String, String> {
         Ok(format!("https://uploads.example/{key}?get"))
     }
+    async fn delete(&self, key: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(format!("deleted:{key}"), vec![]);
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -1569,4 +1576,125 @@ async fn a_team_shares_projects_by_invite_and_refuses_a_save_over_someone_elses(
         .status,
         404
     );
+}
+
+#[tokio::test]
+async fn a_persons_projects_save_on_the_server_by_version_and_stay_their_own() {
+    let (c, s, o, p) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let go = |r: Req| {
+        let (c, s, o, p) = (&c, &s, &o, &p);
+        async move { route(c, s, o, p, s, &r).await }
+    };
+    let save = |base: u64, who: &'static str| {
+        let go = &go;
+        async move {
+            let up = go(team_req(
+                "POST",
+                "/v1/projects/p1/upload",
+                &format!(r#"{{"bytes":100,"baseVersion":{base}}}"#),
+                who,
+            ))
+            .await;
+            if up.status != 200 {
+                return up;
+            }
+            let key = up.body["key"].as_str().unwrap().to_string();
+            assert!(key.starts_with(&format!("projects/users/{who}/p1/v{}-", base + 1)));
+            go(team_req(
+                "POST",
+                "/v1/projects/p1/commit",
+                &format!(
+                    r#"{{"name":"Midland","key":"{key}","bytes":100,"baseVersion":{base},"wells":4,"info":{{"icon":"rig"}}}}"#
+                ),
+                who,
+            ))
+            .await
+        }
+    };
+    // Nothing saved yet; the first save is version 1, with the app's details kept as given.
+    let r = go(team_req("GET", "/v1/projects", "", "ann")).await;
+    assert_eq!(r.body["projects"].as_array().unwrap().len(), 0);
+    let r = save(0, "ann").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body["project"]["version"], 1);
+    assert_eq!(r.body["project"]["info"]["icon"], "rig");
+    assert!(r.body["project"].get("history").is_none());
+    // Another computer, still on version 0, is refused and told the version now saved.
+    let r = save(0, "ann").await;
+    assert_eq!(r.status, 409);
+    assert_eq!(r.body["project"]["version"], 1);
+    // Bob has none of Ann's projects, and cannot open hers.
+    let r = go(team_req("GET", "/v1/projects", "", "bob")).await;
+    assert_eq!(r.body["projects"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        go(team_req("GET", "/v1/projects/p1", "", "bob"))
+            .await
+            .status,
+        404
+    );
+    // A commit naming someone else's key is refused.
+    let r = go(team_req(
+        "POST",
+        "/v1/projects/p1/commit",
+        r#"{"name":"x","key":"projects/users/ann/p1/v2-aa.json","bytes":1,"baseVersion":1}"#,
+        "bob",
+    ))
+    .await;
+    assert_eq!(r.status, 400);
+    // Twelve more saves: only the last ten objects are kept.
+    for v in 1..13 {
+        assert_eq!(save(v, "ann").await.status, 200);
+    }
+    let deleted =
+        o.0.lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.starts_with("deleted:"))
+            .count();
+    assert_eq!(deleted, 3);
+    let r = go(team_req("GET", "/v1/projects/p1", "", "ann")).await;
+    assert!(r.body["url"].as_str().unwrap().contains("/v13-"));
+    // Deleting marks it deleted (other computers drop it); it no longer opens; saving again brings it back.
+    let r = go(team_req(
+        "DELETE",
+        "/v1/projects/p1",
+        r#"{"baseVersion":12}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 409);
+    let r = go(team_req(
+        "DELETE",
+        "/v1/projects/p1",
+        r#"{"baseVersion":13}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 200);
+    let r = go(team_req("GET", "/v1/projects", "", "ann")).await;
+    assert_eq!(r.body["projects"][0]["deleted"], true);
+    assert_eq!(r.body["projects"][0]["version"], 14);
+    assert_eq!(
+        go(team_req("GET", "/v1/projects/p1", "", "ann"))
+            .await
+            .status,
+        404
+    );
+    let r = save(14, "ann").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body["project"]["deleted"], false);
+    // Ids that cannot be keys are refused.
+    let r = go(team_req(
+        "POST",
+        "/v1/projects/a..b/upload",
+        r#"{"bytes":1,"baseVersion":0}"#,
+        "ann",
+    ))
+    .await;
+    assert_eq!(r.status, 400);
 }
