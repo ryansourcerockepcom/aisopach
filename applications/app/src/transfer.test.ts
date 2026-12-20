@@ -94,3 +94,11 @@ test("merge brings chosen scenarios with their wells mapped and decks, and new d
   assert.ok(r.book.settings.priceDecks!.some((d) => d.id === "d1"));
   assert.equal(r.book.cases.find((c) => c.id === book.cases[1]!.id)!.subcategory, "Infill");
 });
+
+test("text encodings: UTF-8, Windows fallback, UTF-16 by its mark; folder files skip hidden ones", async () => {
+  const { decodeText, folderFiles } = await import("./importplus.ts");
+  assert.equal(decodeText(new TextEncoder().encode("Ñandú,1")), "Ñandú,1");
+  assert.equal(decodeText(new Uint8Array([0x4e, 0xe9, 0x2c, 0x31])), "Né,1");
+  assert.equal(decodeText(new Uint8Array([0xff, 0xfe, 0x41, 0x00])), "A");
+  assert.deepEqual(folderFiles([{ name: "a.csv" }, { name: ".DS_Store" }, { name: "~$b.xlsx" }, { name: "Thumbs.db" }]).map((f) => f.name), ["a.csv"]);
+});

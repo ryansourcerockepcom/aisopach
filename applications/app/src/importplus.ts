@@ -59,3 +59,29 @@ export const OVERWRITE_LABEL: Record<Overwrite, string> = {
   keep: "Keep months already there, add only new ones",
   all: "Replace each well's whole history with the file's",
 };
+
+// ---------- text encoding and whole folders ----------
+
+export type TextEncoding = "auto" | "utf-8" | "windows-1252" | "utf-16le";
+export const ENCODING_LABEL: Record<TextEncoding, string> = {
+  auto: "Find out (UTF-8, else Windows)",
+  "utf-8": "UTF-8",
+  "windows-1252": "Windows (ANSI, 1252)",
+  "utf-16le": "Unicode (UTF-16)",
+};
+
+/** A text file's bytes as text. "auto" reads a byte-order mark, then UTF-8, and falls back to Windows-1252. */
+export function decodeText(bytes: Uint8Array, enc: TextEncoding = "auto"): string {
+  if (enc !== "auto") return new TextDecoder(enc).decode(bytes);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+/** Files in a folder worth reading: no hidden files, Office lock files or system files. */
+export function folderFiles<T extends { name: string }>(files: T[]): T[] {
+  return files.filter((f) => !/^(\.|~\$)/.test(f.name) && !/^(thumbs\.db|desktop\.ini)$/i.test(f.name));
+}
