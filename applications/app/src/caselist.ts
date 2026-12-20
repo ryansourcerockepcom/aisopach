@@ -356,3 +356,15 @@ export function nextBookmark(order: string[], marks: string[], from: string | nu
 
 /** PHDWin's Duplicate: an instant copy named "<name> - Dup". */
 export const dupName = (name: string) => `${name} - Dup`;
+
+/** The case list as shown (its order), every list field as a column: PHDWin's case list export. */
+export function caseListCsv(cases: WellCase[], runs: Map<string, CaseRun>): string {
+  const q = (v: string | number | null) => {
+    const s = v == null ? "" : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = ["id", ...LIST_FIELDS.map((f) => f.label)];
+  const lines = [head.map(q).join(",")];
+  for (const c of cases) lines.push([c.id, ...LIST_FIELDS.map((f) => f.get(c, runs.get(c.id)))].map(q).join(","));
+  return lines.join("\n") + "\n";
+}

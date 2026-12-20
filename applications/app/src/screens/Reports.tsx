@@ -33,6 +33,10 @@ import {
 } from "../reports.ts";
 import { type Book, type CaseRun, declineSeries, newId, withDefaults } from "../workbench.ts";
 import { xlsx } from "../xlsx.ts";
+import { buildMore, MORE_REPORTS, type MoreId, type MoreOpts, type ReportBatch } from "../morereports.ts";
+import { deckPoints } from "../decks.ts";
+import { addMonths } from "../engine/engine.ts";
+import { runOne } from "../workbench.ts";
 
 type Props = {
   book: Book;
@@ -176,6 +180,8 @@ export function ReportsScreen({ book, setBook, runs, onOpen }: Props) {
       ) : (
         readyTable && <ReportView book={book} table={readyTable} onOpen={onOpen} />
       )}
+
+      <MoreReports book={book} setBook={setBook} runs={runs} onOpen={onOpen} />
 
       <Builder book={book} setBook={setBook} runs={runs} onOpen={onOpen} />
 
@@ -686,5 +692,268 @@ function Builder({ book, setBook, runs, onOpen }: Props) {
         </>
       )}
     </section>
+  );
+}
+
+// ---------- PHDWin's other reports, and report batches ----------
+
+const READY_IDS: Record<string, string> = {
+  "ready:summary": "Reserves summary",
+  "ready:oneline": "One line per well",
+  "ready:annual": "Cash flow by year",
+  "ready:stdmeasure": "Standardized measure",
+  "ready:assumptions": "Assumptions",
+};
+const itemLabel = (id: string) => READY_IDS[id] ?? MORE_REPORTS.find((m) => `more:${m.id}` === id)?.label ?? id;
+
+/** Runs per scenario for the Scenario report: the book as it runs, then each price deck. */
+function deckRuns(book: Book, runs: Map<string, CaseRun>) {
+  const start = addMonths(book.settings.asOf, 1);
+  const sets = [{ name: "As run", runs }];
+  for (const deck of book.settings.priceDecks ?? []) {
+    const pts = deckPoints(deck, start);
+    const m = new Map<string, CaseRun>();
+    for (const c of book.cases) m.set(c.id, runOne(c, book.settings, { deck: pts }));
+    sets.push({ name: deck.name, runs: m });
+  }
+  return sets;
+}
+
+function tableFor(id: string, book: Book, runs: Map<string, CaseRun>, o: MoreOpts): ReportTable | null {
+  switch (id) {
+    case "ready:summary":
+      return reservesSummary(book, runs);
+    case "ready:oneline":
+      return oneLinePerWell(book, runs);
+    case "ready:annual":
+      return annualCashFlow(book, runs, { by: "year" });
+    case "ready:stdmeasure":
+      return standardizedMeasure(book);
+    case "ready:assumptions":
+      return assumptions(book);
+  }
+  const m = id.startsWith("more:") ? (id.slice(5) as MoreId) : null;
+  if (!m) return null;
+  return buildMore(m, book, runs, m === "scenarios" ? { ...o, scenarioRuns: deckRuns(book, runs) } : o);
+}
+
+const PIE_COLORS = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)", "#8a8f98", "#b0b4ba"];
+function Pie({ t }: { t: ReportTable }) {
+  const rows = t.rows.filter((r) => Number(r.pvShare) > 0);
+  if (!rows.length) return null;
+  let a = -Math.PI / 2;
+  const R = 90;
+  return (
+    <figure className="chart pie">
+      <svg viewBox="0 0 420 200" role="img" aria-label="Share of PV10">
+        {rows.map((r, i) => {
+          const f = Number(r.pvShare);
+          const a2 = a + f * Math.PI * 2;
+          const big = f > 0.5 ? 1 : 0;
+          const d =
+            f >= 0.9999
+              ? `M100,${100 - R}A${R},${R} 0 1 1 99.99,${100 - R}Z`
+              : `M100,100L${100 + R * Math.cos(a)},${100 + R * Math.sin(a)}A${R},${R} 0 ${big} 1 ${100 + R * Math.cos(a2)},${100 + R * Math.sin(a2)}Z`;
+          a = a2;
+          return (
+            <path key={i} d={d} fill={PIE_COLORS[i % PIE_COLORS.length]} stroke="var(--panel, #fff)" strokeWidth={1}>
+              <title>{`${r.slice}: ${(f * 100).toFixed(1)}%`}</title>
+            </path>
+          );
+        })}
+        {rows.slice(0, 8).map((r, i) => (
+          <g key={`l${i}`}>
+            <rect x={215} y={20 + i * 20} width={12} height={12} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+            <text x={233} y={30 + i * 20} className="tick">
+              {`${r.slice} ${(Number(r.pvShare) * 100).toFixed(1)}%`}
+            </text>
+          </g>
+        ))}
+      </svg>
+      <figcaption className="muted small">Share of PV10</figcaption>
+    </figure>
+  );
+}
+
+function MoreReports({ book, setBook, runs, onOpen }: Props) {
+  const d = getDisplay();
+  const [id, setId] = useState<MoreId>("waterfall");
+  const [o, setO] = useState<MoreOpts>({ by: "category", capitalBy: "year", bins: 10, loan: { principal: 1_000_000, ratePct: 8, share: 0.7 }, basis: null });
+  const t = useMemo(() => tableFor(`more:${id}`, book, runs, o), [id, book, runs, o]);
+  const batches = book.reportBatches ?? [];
+  const [batchId, setBatchId] = useState<string>(batches[0]?.id ?? "");
+  const batch = batches.find((b) => b.id === batchId) ?? null;
+  const [printAll, setPrintAll] = useState<ReportTable[] | null>(null);
+  const bookings = book.bookings ?? [];
+  const putBatch = (b: ReportBatch) => setBook((x) => ({ ...x, reportBatches: [...(x.reportBatches ?? []).filter((y) => y.id !== b.id), b] }));
+  const allItems = [...Object.keys(READY_IDS), ...MORE_REPORTS.map((m) => `more:${m.id}`)];
+  const runBatch = (b: ReportBatch, how: "xlsx" | "print") => {
+    const tables = b.items.map((i) => tableFor(i, book, runs, o)).filter((x): x is ReportTable => !!x);
+    if (how === "print") return setPrintAll(tables);
+    download(`${slug(b.name)}-${book.settings.asOf}.xlsx`, xlsx(tables.map((x) => tableSheet(x, d, brandLines(book)))), XLSX_MIME);
+  };
+  const lo = o.loan ?? { principal: 1_000_000, ratePct: 8, share: 0.7 };
+  return (
+    <>
+      <section className="panel noprint">
+        <h2>More reports</h2>
+        <div className="cards">
+          {MORE_REPORTS.map((m) => (
+            <button key={m.id} type="button" className={`card${id === m.id ? " on" : ""}`} onClick={() => setId(m.id)} aria-pressed={id === m.id}>
+              <b>{m.label}</b>
+              <small>{m.what}</small>
+            </button>
+          ))}
+        </div>
+        <div className="row">
+          {id === "shares" && (
+            <label className="field inline">
+              <span>Split by</span>
+              <select value={o.by} onChange={(e) => setO({ ...o, by: e.target.value as MoreOpts["by"] })}>
+                {GROUP_FIELDS.map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {id === "capital" && (
+            <label className="field inline">
+              <span>By</span>
+              <select value={o.capitalBy} onChange={(e) => setO({ ...o, capitalBy: e.target.value as "year" | "month" })}>
+                <option value="year">Year</option>
+                <option value="month">Month</option>
+              </select>
+            </label>
+          )}
+          {id === "histogram" && (
+            <label className="field inline">
+              <span>Ranges</span>
+              <input type="number" min={3} max={30} value={o.bins} onChange={(e) => setO({ ...o, bins: Math.max(3, Math.min(30, Number(e.target.value) || 10)) })} />
+            </label>
+          )}
+          {id === "loan" && (
+            <>
+              <label className="field inline">
+                <span>Loan amount</span>
+                <input type="number" value={lo.principal} onChange={(e) => setO({ ...o, loan: { ...lo, principal: Number(e.target.value) || 0 } })} />
+              </label>
+              <label className="field inline">
+                <span>Interest, %/yr</span>
+                <input type="number" step={0.25} value={lo.ratePct} onChange={(e) => setO({ ...o, loan: { ...lo, ratePct: Number(e.target.value) || 0 } })} />
+              </label>
+              <label className="field inline">
+                <span>Share of cash flow paid, %</span>
+                <input type="number" value={Math.round(lo.share * 100)} onChange={(e) => setO({ ...o, loan: { ...lo, share: Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100 } })} />
+              </label>
+            </>
+          )}
+          {id === "depletion" && (
+            <label className="field inline">
+              <span>Cost basis (blank: each well's tangible capital)</span>
+              <input type="number" value={o.basis ?? ""} onChange={(e) => setO({ ...o, basis: e.target.value === "" ? null : Number(e.target.value) })} />
+            </label>
+          )}
+          {(id === "variance" || id === "migration") && (
+            <label className="field inline">
+              <span>Compared with booking</span>
+              <select value={o.bookingId ?? ""} onChange={(e) => setO({ ...o, bookingId: e.target.value || null })}>
+                <option value="">The latest</option>
+                {bookings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.asOf})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      </section>
+      {id === "shares" && t && <Pie t={t} />}
+      {t && <ReportView book={book} table={t} onOpen={onOpen} />}
+
+      <section className="panel noprint">
+        <h2>Report batches</h2>
+        <p className="muted small">A batch runs a saved set of reports together: one Excel workbook with a sheet each, or all of them on screen to print.</p>
+        <div className="row">
+          <select value={batchId} onChange={(e) => setBatchId(e.target.value)} aria-label="Batch">
+            <option value="">Pick a batch…</option>
+            {batches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} ({b.items.length})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => {
+              const name = prompt("Name of the new batch", "Year-end package");
+              if (!name?.trim()) return;
+              const b = { id: newId(), name: name.trim(), items: ["ready:summary", "ready:oneline", "more:waterfall", "more:capital"] };
+              putBatch(b);
+              setBatchId(b.id);
+            }}
+          >
+            New batch
+          </button>
+          {batch && (
+            <>
+              <button type="button" className="primary" onClick={() => runBatch(batch, "xlsx")} disabled={!batch.items.length}>
+                Run to Excel
+              </button>
+              <button type="button" onClick={() => runBatch(batch, "print")} disabled={!batch.items.length}>
+                Show all to print
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  if (!confirm(`Delete the batch ${batch.name}?`)) return;
+                  setBook((x) => ({ ...x, reportBatches: (x.reportBatches ?? []).filter((y) => y.id !== batch.id) }));
+                  setBatchId("");
+                }}
+              >
+                Delete
+              </button>
+            </>
+          )}
+        </div>
+        {batch && (
+          <ul className="checks cols3">
+            {allItems.map((i) => (
+              <li key={i}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={batch.items.includes(i)}
+                    onChange={(e) => putBatch({ ...batch, items: e.target.checked ? [...batch.items, i] : batch.items.filter((x) => x !== i) })}
+                  />
+                  {itemLabel(i)}
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {printAll && (
+        <section className="printall">
+          <div className="row noprint">
+            <b>{printAll.length} reports</b>
+            <button type="button" onClick={() => window.print()}>
+              Print or save as PDF
+            </button>
+            <button type="button" className="link" onClick={() => setPrintAll(null)}>
+              Close
+            </button>
+          </div>
+          {printAll.map((x, i) => (
+            <div key={i} className="pagebreak">
+              <ReportView book={book} table={x} onOpen={onOpen} />
+            </div>
+          ))}
+        </section>
+      )}
+    </>
   );
 }

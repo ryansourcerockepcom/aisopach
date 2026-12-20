@@ -7,6 +7,7 @@ import { type QualifierUse, resolveWell, type Versions } from "./qualifiers.ts";
 import { addsOf, type WellProject } from "./wellprojects.ts";
 import type { DrillSchedule } from "./schedule.ts";
 import type { Lookup } from "./massedit.ts";
+import type { ReportBatch } from "./morereports.ts";
 import { fromVendor } from "./vendors.ts";
 import {
   type CaseClassMeta,
@@ -404,6 +405,8 @@ export interface Book {
   /** Export formats the evaluator saved (Export screen), groups of wells to report on, and runs kept with their numbers. */
   exportFormats?: ExportSpec[];
   reportGroups?: ReportGroup[];
+  /** Saved sets of reports run together (morereports.ts). */
+  reportBatches?: ReportBatch[];
   exportRuns?: SavedRun[];
   /** The drilling schedule: rigs, pace and the order undeveloped wells are drilled (schedule.ts). */
   schedule?: DrillSchedule | null;

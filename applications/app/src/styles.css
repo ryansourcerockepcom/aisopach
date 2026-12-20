@@ -3624,3 +3624,6 @@ svg.picking { cursor: crosshair; user-select: none; -webkit-user-select: none; }
 details.gnotes summary { cursor: pointer; font-weight: 600; }
 details.gnotes .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
 details.gnotes textarea { width: 100%; }
+ul.checks.cols3 { columns: 3; list-style: none; padding: 0; }
+.printall .pagebreak { break-before: page; }
+figure.pie svg { max-width: 460px; }

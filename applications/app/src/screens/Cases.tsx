@@ -9,6 +9,9 @@ import { BULK_FIELDS, BULK_GROUPS, type BulkField, bulkEditMany, copyWell, newWe
 import { type Book, type CaseRun, isCostFree, type WellCase } from "../workbench.ts";
 import { addZone, removeZone, wellOf } from "../zones.ts";
 import { WellDetail } from "./WellDetail.tsx";
+import { download } from "./Reports.tsx";
+import { applyProjection, projectionCsv, readProjectionCsv } from "../projcsv.ts";
+import { caseListCsv } from "../caselist.ts";
 
 type Props = {
   book: Book;
@@ -305,6 +308,42 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
           <button type="button" onClick={() => setPicked((p) => new Set(shown.filter((x) => !p.has(x.id)).map((x) => x.id)))}>
             Invert selection
           </button>
+          <span className="sep" />
+          <button type="button" onClick={() => download(`case-list-${book.settings.asOf}.csv`, caseListCsv(shown, runs), "text/csv")} title="The list as shown, every column, for Excel">
+            List to CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => download(`projections-${book.settings.asOf}.csv`, projectionCsv(picked.size ? shown.filter((x) => picked.has(x.id)) : shown, runs, (x) => x.startMonth ?? ""), "text/csv")}
+            title="Each well's qi, Di, b and Dmin by stream (ticked wells, or all shown), to change in Excel and read back"
+          >
+            Projections to CSV
+          </button>
+          <label className="button" title="Read a projections CSV back: changed rows are saved as set by hand">
+            Read projections
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="sr"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (!f) return;
+                try {
+                  const r = readProjectionCsv(await f.text(), book.cases, runs);
+                  const msg = `${r.changes.length} stream${r.changes.length === 1 ? "" : "s"} changed${r.skipped.length ? `, ${r.skipped.length} lines skipped:\n${r.skipped.slice(0, 8).join("\n")}` : ""}.`;
+                  if (!r.changes.length) return void alert(`Nothing to change. ${msg}`);
+                  if (!confirm(`${msg}\n\nSave these as set by hand?`)) return;
+                  setBook((b) => ({
+                    ...b,
+                    cases: b.cases.map((x) => r.changes.filter((ch) => ch.id === x.id).reduce((w, ch) => applyProjection(w, ch), x)),
+                  }));
+                } catch (err) {
+                  alert(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            />
+          </label>
           {picked.size > 0 && (
             <button type="button" className="link" onClick={() => setPicked(new Set())}>
               Clear selection
