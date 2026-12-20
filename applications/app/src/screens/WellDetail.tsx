@@ -184,7 +184,7 @@ export function WellDetail({
   const top = wellOf(book, c);
   const chain = [top, ...zonesBelow(book, top.id)];
   // A group run as its members (GEL, income tax) has no curve of its own: draw its members added up.
-  const memberGroup = !!c.unit && runsAsMembers(c.unit.type);
+  const memberGroup = !!c.unit && (runsAsMembers(c.unit.type) || c.unit.type === "sumPlot");
   const { history, forecast } = memberGroup
     ? groupSeries(book, membersOf(book, c.unit!))
     : chain.length > 1
@@ -340,8 +340,9 @@ export function WellDetail({
 
       {memberGroup && (
         <p className="muted small panel">
-          This group runs as its members: their forecasts, costs and interests are set on each member, and the group panel above sets the
-          shared limit. Open a member to change it.
+          {c.unit?.type === "sumPlot"
+            ? "A sum plot draws its members added up. Their forecasts, costs and interests are set on each member: open one to change it."
+            : "This group runs as its members: their forecasts, costs and interests are set on each member, and the group panel above sets the shared limit. Open a member to change it."}
         </p>
       )}
       {tabShown === "forecast" && <ForecastTab c={c} run={run} set={set} />}

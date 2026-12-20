@@ -684,7 +684,9 @@ export function evaluate(book: Book): Evaluation {
   const leased = leaseLimits(book, runs);
   // Group cases that run as their members (GEL units, income tax groups) have no run of their own.
   const own = new Map(leased);
-  for (const c of book.cases) if (c.unit && runsAsMembers(c.unit.type)) own.set(c.id, { forecast: null, econ: null, error: null });
+  // Groups run as their members, and sum plots (graphs only), have no economics of their own.
+  for (const c of book.cases)
+    if (c.unit && (runsAsMembers(c.unit.type) || c.unit.type === "sumPlot")) own.set(c.id, { forecast: null, econ: null, error: null });
   const { runs: out } = gelRuns(book, own);
   return { runs: out, dashboard: dashboardOf(book, out) };
 }

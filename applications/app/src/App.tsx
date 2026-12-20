@@ -937,7 +937,7 @@ function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
       <span className="cell strong" title="Active case">{c.name}</span>
       <span className="cell">{kind}</span>
       {unres !== "compiled" && <span className="cell warn">Unresolved</span>}
-      {e && c.unit?.type === "sumPlot" ? (
+      {c.unit?.type === "sumPlot" ? (
         <span className="cell" title="A sum plot adds its members up for the graph only; it is not counted in any total">Graph only, not in totals</span>
       ) : e ? (
         <>
