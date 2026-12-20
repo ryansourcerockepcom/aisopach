@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   dailyToMonthly,
   type DailyProd,
+  type GraphNotes,
   idCodesOf,
   memoId,
   memosNewestFirst,
@@ -335,5 +336,123 @@ export function TestsPanel({ c, set }: { c: WellCase; set: Set }) {
         </div>
       )}
     </section>
+  );
+}
+
+/** PHDWin's Graph Properties for one well: title lines above and below the graph, notes and reference lines. */
+export function GraphNotesPanel({ c, set }: { c: WellCase; set: Set }) {
+  const g: GraphNotes = c.graph ?? {};
+  const put = (patch: Partial<GraphNotes>) => set({ graph: { ...g, ...patch } });
+  const titles = g.titles ?? { top: ["{name}", "{field} · {county}, {state}"], bottom: [] };
+  const notes = g.notes ?? [];
+  const refs = g.refs ?? [];
+  const streams = ["oil", "gas", "water"] as const;
+  return (
+    <details className="panel gnotes">
+      <summary>
+        Graph titles, notes and lines
+        <span className="muted small">
+          {" "}
+          {notes.length} notes · {refs.length} lines
+        </span>
+      </summary>
+      <div className="cols2">
+        <label>
+          Title lines above the graph (one per line)
+          <textarea rows={3} value={titles.top.join("\n")} onChange={(e) => put({ titles: { ...titles, top: e.target.value.split("\n") } })} />
+        </label>
+        <label>
+          Title lines below the graph
+          <textarea rows={3} value={titles.bottom.join("\n")} onChange={(e) => put({ titles: { ...titles, bottom: e.target.value.split("\n") } })} />
+        </label>
+      </div>
+      <p className="muted small">Fill-ins: {"{name} {field} {lease} {operator} {county} {state} {asOf}"}. Tests, the report date and the economic limit are drawn on their own.</p>
+      <h4>Notes on the graph</h4>
+      <table className="tests">
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th>Rate /d</th>
+            <th>Stream</th>
+            <th>Text</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {notes.map((n0, i) => {
+            const upd = (p: Partial<typeof n0>) => put({ notes: notes.map((q, k) => (k === i ? { ...q, ...p } : q)) });
+            return (
+              <tr key={i}>
+                <td>
+                  <input type="month" value={n0.month} onChange={(e) => upd({ month: e.target.value })} />
+                </td>
+                <td>
+                  <input type="number" value={n0.rate} onChange={(e) => upd({ rate: Number(e.target.value) })} />
+                </td>
+                <td>
+                  <select value={n0.stream ?? "oil"} onChange={(e) => upd({ stream: e.target.value as (typeof streams)[number] })}>
+                    {streams.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  <input value={n0.text} onChange={(e) => upd({ text: e.target.value })} />
+                </td>
+                <td>
+                  <button type="button" className="mini" onClick={() => put({ notes: notes.filter((_, k) => k !== i) })} aria-label="Remove note">
+                    ×
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <button type="button" className="mini" onClick={() => put({ notes: [...notes, { month: new Date().toISOString().slice(0, 7), rate: 100, text: "Note", stream: "oil" }] })}>
+        Add note
+      </button>
+      <h4>Reference lines</h4>
+      <table className="tests">
+        <thead>
+          <tr>
+            <th>Rate /d</th>
+            <th>Stream</th>
+            <th>Label</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {refs.map((r, i) => {
+            const upd = (p: Partial<typeof r>) => put({ refs: refs.map((q, k) => (k === i ? { ...q, ...p } : q)) });
+            return (
+              <tr key={i}>
+                <td>
+                  <input type="number" value={r.rate} onChange={(e) => upd({ rate: Number(e.target.value) })} />
+                </td>
+                <td>
+                  <select value={r.stream ?? "oil"} onChange={(e) => upd({ stream: e.target.value as (typeof streams)[number] })}>
+                    {streams.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  <input value={r.label} onChange={(e) => upd({ label: e.target.value })} />
+                </td>
+                <td>
+                  <button type="button" className="mini" onClick={() => put({ refs: refs.filter((_, k) => k !== i) })} aria-label="Remove line">
+                    ×
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <button type="button" className="mini" onClick={() => put({ refs: [...refs, { rate: 10, label: "Economic rate", stream: "oil" }] })}>
+        Add line
+      </button>
+    </details>
   );
 }

@@ -72,7 +72,10 @@ import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
 import { LocationPanel } from "./WellLocation.tsx";
 import { UnitPanel } from "./UnitPanel.tsx";
-import { DailyPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
+import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
+import { fillTitle } from "../casedata.ts";
+import { unitStatus } from "../units.ts";
+import type { GraphAnnot } from "../charts.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
 const TABS: [Tab, string][] = [
@@ -174,6 +177,18 @@ export function WellDetail({
   const chain = [top, ...zonesBelow(book, top.id)];
   const { history, forecast } = chain.length > 1 ? wellSeries(book, chain) : declineSeries(c, run, FORECAST_HORIZON_MONTHS);
   const edit = curveEdit(c, run, set, chain.length > 1);
+  // What the graph shows besides the curves: titles, report date, economic limit, tests, notes and lines.
+  const fill = { name: c.name, field: c.field, lease: c.lease, operator: c.operator, county: c.county, state: c.state, asOf: book.settings.asOf };
+  const gTitles = c.graph?.titles ?? { top: ["{name}", "{field} · {county}, {state}"], bottom: [] };
+  const annot: GraphAnnot = {
+    titles: { top: gTitles.top.map((t) => fillTitle(t, fill).replace(/^[\s·,]+|[\s·,]+$/g, "")), bottom: gTitles.bottom.map((t) => fillTitle(t, fill)) },
+    reportMonth: book.settings.asOf,
+    eclMonth: econ?.lastMonth ?? null,
+    tests: (c.tests ?? []).map((t) => ({ month: t.date.slice(0, 7), oil: t.oil, gas: t.gas, water: t.water })),
+    notes: c.graph?.notes,
+    refs: c.graph?.refs,
+    watermark: c.unit && unitStatus(book, c) !== "compiled" ? "Unresolved" : null,
+  };
   // A gas well's first graph runs along cumulative gas; an oil well's along cumulative oil.
   const gasWell = econ ? econ.eur.gas / 6 > econ.eur.oil : (c.forecast?.gas ?? null) != null && !(c.forecast?.oil ?? null);
   // [ and ] step through the wells, Esc goes back to the list (not while typing in a field).
@@ -268,7 +283,7 @@ export function WellDetail({
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">
-        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} />
+        <WellGraphs name={c.name} series={{ history, forecast }} edit={edit} gasWell={gasWell} annot={annot} />
         {run?.forecast?.notes.length ? (
           <ul className="notes">
             {run.forecast.notes.map((n) => (
@@ -280,6 +295,8 @@ export function WellDetail({
           </ul>
         ) : null}
       </section>
+
+      <GraphNotesPanel c={c} set={set} />
 
       <VersionBar book={book} well={well} editing={editing} setEditing={setEditing} save={save} />
 

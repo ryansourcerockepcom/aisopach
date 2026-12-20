@@ -59,7 +59,7 @@ import type { ReportSpec } from "./reports.ts";
 import { syncOrg } from "./org.ts";
 import type { WellLocation } from "./coords.ts";
 import type { CaseListState } from "./caselist.ts";
-import type { DailyProd, Memo, ProdTest, Wellbore } from "./casedata.ts";
+import type { DailyProd, GraphNotes, Memo, ProdTest, Wellbore } from "./casedata.ts";
 import { gelRuns, leftOutOfTotals, runsAsMembers, type UnitSpec } from "./units.ts";
 
 export interface WellCase {
@@ -148,6 +148,8 @@ export interface WellCase {
   daily?: DailyProd[];
   /** Production tests (well tests): rates over a test period. */
   tests?: ProdTest[];
+  /** Graph titles, notes and reference lines (casedata.ts GraphNotes). */
+  graph?: GraphNotes | null;
   /** Wellbore and completion: well number, status, dates and depths (PHDWin's Wellbore Completion form). */
   wellbore?: Wellbore | null;
   /** A group case (GEL, projection, aggregate, waterflood unit, sum plot, income tax group): units.ts. */

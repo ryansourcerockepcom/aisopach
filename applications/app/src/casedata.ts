@@ -118,3 +118,15 @@ export function dailyToMonthly(d: DailyProd[]): { month: string; oil: number; ga
 /** Gas-oil ratio (scf/bbl) and water cut of a test: PHDWin's formula products. */
 export const testGor = (t: ProdTest) => (t.oil > 0 ? (t.gas * 1000) / t.oil : null);
 export const testWaterCut = (t: ProdTest) => (t.oil + t.water > 0 ? t.water / (t.oil + t.water) : null);
+
+/** What a well's graph carries besides its curves (PHDWin's Graph Properties): title lines above and below, notes
+ * pinned to a month and rate, and horizontal reference lines. Rates per day (bbl, mcf). */
+export interface GraphNotes {
+  titles?: { top: string[]; bottom: string[] };
+  notes?: { month: string; rate: number; text: string; stream?: "oil" | "gas" | "water" }[];
+  refs?: { rate: number; label: string; stream?: "oil" | "gas" | "water" }[];
+}
+/** Title lines with the case's own words filled in: {name}, {field}, {lease}, {operator}, {county}, {state}, {asOf}. */
+export function fillTitle(t: string, vals: Record<string, string | null | undefined>): string {
+  return t.replace(/\{(\w+)\}/g, (_, k: string) => vals[k] ?? "");
+}
