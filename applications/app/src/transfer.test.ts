@@ -71,3 +71,26 @@ test("merge from another project matches on id, ID code, API, name and logs it",
   assert.equal(r.book.cases.find((c) => c.id === book.cases[1]!.id)!.wi, 0.123);
   assert.ok(r.log.lines.some((l) => l.includes("matched on AFE")));
 });
+
+test("merge brings chosen scenarios with their wells mapped and decks, and new data kinds", () => {
+  const src = {
+    ...book,
+    cases: [{ ...book.cases[1]!, id: "other", subcategory: "Infill" }],
+    settings: { ...book.settings, priceDecks: [{ id: "d1", name: "Strip", created: "2026-01-01", points: [] }] },
+    scenarios: [
+      { id: "s1", name: "Default", caseIds: ["other", "gone"], deckId: "d1" },
+      { id: "s2", name: "Low", linkSettings: "s1" },
+    ],
+  };
+  const tgt = { ...book, scenarios: [{ id: "s1", name: "Default" }] };
+  const r = mergeProject(tgt as never, src as never, { kinds: ["category"], addUnmatched: false, scenarioIds: ["s1", "s2"] });
+  assert.equal(r.log.scenarios, 2);
+  const got = r.book.scenarios!;
+  assert.equal(got.length, 3);
+  const merged = got.find((x) => x.name === "Default (merged)")!;
+  assert.notEqual(merged.id, "s1");
+  assert.deepEqual(merged.caseIds, [book.cases[1]!.id]);
+  assert.equal(got.find((x) => x.name === "Low")!.linkSettings, merged.id);
+  assert.ok(r.book.settings.priceDecks!.some((d) => d.id === "d1"));
+  assert.equal(r.book.cases.find((c) => c.id === book.cases[1]!.id)!.subcategory, "Infill");
+});

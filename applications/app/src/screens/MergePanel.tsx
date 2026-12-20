@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { idCodesOf } from "../casedata.ts";
 import { type MergeKind, MERGE_KIND_LABEL, type MergeLog, mergeProject } from "../projectmerge.ts";
-import { loadIndex, readBook } from "../projects.ts";
+import { backupProject, loadIndex, readBook } from "../projects.ts";
 import { NeedsPassword, unpackProject } from "../transfer.ts";
 import { type Book, withDefaults } from "../workbench.ts";
 
@@ -14,12 +14,18 @@ export function MergePanel({ book, setBook }: { book: Book; setBook: (b: Book) =
   const [kinds, setKinds] = useState<MergeKind[]>(["history"]);
   const [idCode, setIdCode] = useState<string>("");
   const [addUnmatched, setAddUnmatched] = useState(false);
+  const [backup, setBackup] = useState(true);
+  const [scenIds, setScenIds] = useState<string[]>([]);
   const [log, setLog] = useState<MergeLog | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const source = file?.book ?? (from ? withDefaults(readBook(localStorage, from) ?? { cases: [], settings: undefined as never }) : null);
   const run = () => {
     if (!source) return;
-    const r = mergeProject(book, source, { kinds, idCode: idCode || null, addUnmatched });
+    if (backup) {
+      const ix = loadIndex(localStorage);
+      backupProject(localStorage, ix.active ?? "", book, `before merge ${new Date().toISOString().slice(0, 16).replace("T", " ")}`);
+    }
+    const r = mergeProject(book, source, { kinds, idCode: idCode || null, addUnmatched, scenarioIds: scenIds });
     setBook(r.book);
     setLog(r.log);
   };
@@ -90,6 +96,22 @@ export function MergePanel({ book, setBook }: { book: Book; setBook: (b: Book) =
           ))}
         </ul>
       </fieldset>
+      {(source?.scenarios?.length ?? 0) > 0 && (
+        <fieldset>
+          <legend>Scenarios to bring over</legend>
+          <ul className="checks">
+            {source!.scenarios!.map((x) => (
+              <li key={x.id}>
+                <label>
+                  <input type="checkbox" checked={scenIds.includes(x.id)} onChange={(e) => setScenIds(e.target.checked ? [...scenIds, x.id] : scenIds.filter((y) => y !== x.id))} />
+                  {x.name}
+                  {x.caseIds ? <span className="muted small"> ({x.caseIds.length} wells)</span> : null}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
       <div className="row">
         <label className="field inline">
           <span>Match wells on the unique id, then</span>
@@ -106,7 +128,11 @@ export function MergePanel({ book, setBook }: { book: Book; setBook: (b: Book) =
           <input type="checkbox" checked={addUnmatched} onChange={(e) => setAddUnmatched(e.target.checked)} />
           Add wells that match nothing here
         </label>
-        <button type="button" className="primary" disabled={!source || (!kinds.length && !addUnmatched)} onClick={run}>
+        <label className="check" title="Keeps a copy of this project as it is now, under Projects, before the merge changes it">
+          <input type="checkbox" checked={backup} onChange={(e) => setBackup(e.target.checked)} />
+          Back up this project first
+        </label>
+        <button type="button" className="primary" disabled={!source || (!kinds.length && !addUnmatched && !scenIds.length)} onClick={run}>
           Merge
         </button>
       </div>
@@ -114,7 +140,8 @@ export function MergePanel({ book, setBook }: { book: Book; setBook: (b: Book) =
       {log && (
         <div className="notes" role="status">
           <p>
-            {log.matched} matched, {log.added} added, {log.skipped} skipped.
+            {log.matched} matched, {log.added} added, {log.skipped} skipped{log.scenarios ? `, ${log.scenarios} scenarios` : ""}.
+            {backup ? " A copy from before the merge is under Projects." : ""}
           </p>
           <details>
             <summary>Merge log ({log.lines.length} lines)</summary>

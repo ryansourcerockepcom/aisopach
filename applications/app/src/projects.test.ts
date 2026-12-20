@@ -71,3 +71,14 @@ test("each project keeps its own settings; a new one can start from another's", 
   assert.equal(sectionState({ ...checked, settings: { ...checked.settings, display: { ...checked.settings.display, units: "metric" } } }, "units"), "changed");
   assert.equal(sectionState(checked, "market"), "open");
 });
+
+test("backup before a merge keeps the open project open", async () => {
+  const { backupProject } = await import("./projects.ts");
+  const kv = store();
+  const ix = createProject(kv, "Main", demoBook());
+  const after = backupProject(kv, ix.active, demoBook(), "before merge");
+  assert.equal(after.active, ix.active);
+  assert.equal(after.list.length, ix.list.length + 1);
+  assert.ok(after.list.some((p) => p.name === "Main (before merge)"));
+  assert.equal(loadIndex(kv).active, ix.active);
+});
