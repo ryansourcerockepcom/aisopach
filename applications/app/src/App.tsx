@@ -25,6 +25,7 @@ import { CapitalScreen } from "./screens/Capital.tsx";
 import { ReviewScreen } from "./screens/Review.tsx";
 import { SECTION_LABEL, SECTIONS, useLabel, versionFor } from "./qualifiers.ts";
 import { isCommercial } from "./caselist.ts";
+import { UNIT_SHORT, unitStatus } from "./units.ts";
 import { usd as usdText } from "./format.ts";
 import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
@@ -924,12 +925,14 @@ function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
   if (!c) return null;
   const r = runs.get(id);
   const e = r?.econ;
-  const kind = c.zone ? "Behind-pipe zone" : c.history.length ? "Producing" : "Undeveloped";
+  const kind = c.unit ? UNIT_SHORT[c.unit.type] : c.zone ? "Behind-pipe zone" : c.history.length ? "Producing" : "Undeveloped";
+  const unres = c.unit ? unitStatus(book, c) : "compiled";
   const used = SECTIONS.map((s) => [s, versionFor(c, s, book.settings.qualifiers)] as const).filter(([, v]) => !!v);
   return (
     <>
       <span className="cell strong" title="Active case">{c.name}</span>
       <span className="cell">{kind}</span>
+      {unres !== "compiled" && <span className="cell warn">Unresolved</span>}
       {e ? (
         <>
           <span className="cell" title="Discounted at 10%">PV10 {usdText(e.pv["10"] ?? 0)}</span>
@@ -937,6 +940,8 @@ function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
           <span className="cell" title="Economic limit: the last month the case produces">ECL {e.lastMonth ?? "none"}</span>
           <span className="cell">Life {(e.lifeMonths / 12).toFixed(1)} yr</span>
         </>
+      ) : c.unit ? (
+        <span className="cell">Members run as a group</span>
       ) : (
         <span className="cell warn">{r?.error ?? "Not run"}</span>
       )}

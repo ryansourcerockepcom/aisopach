@@ -3,6 +3,7 @@
 // saved sorts, filters and views a project keeps. Pure functions here; Cases.tsx draws them.
 import { PROVED } from "./engine/engine.ts";
 import { type Book, type CaseRun, isCostFree, type WellCase } from "./workbench.ts";
+import { UNIT_SHORT } from "./units.ts";
 
 export type FieldKind = "text" | "num" | "money" | "pct" | "month";
 export interface ListField {
@@ -30,7 +31,7 @@ export const LIST_FIELDS: ListField[] = [
   { key: "proved", label: "Proved or not", kind: "text", get: (c) => (PROVED.includes(c.category as never) ? "Proved" : "Not proved") },
   { key: "interest", label: "Interest type", kind: "text", get: (c) => (isCostFree(c) ? (c.interest === "orri" ? "ORRI" : "Royalty") : "Working interest") },
   { key: "status", label: "Commercial or not", kind: "text", get: (_c, r) => (r?.error ? "Not run" : isCommercial(r) ? "Commercial" : "Non-economic") },
-  { key: "type", label: "Case type", kind: "text", get: (c) => (c.zone ? "Behind-pipe zone" : c.history.length ? "Producing" : "Undeveloped") },
+  { key: "type", label: "Case type", kind: "text", get: (c) => (c.unit ? UNIT_SHORT[c.unit.type] : c.zone ? "Behind-pipe zone" : c.history.length ? "Producing" : "Undeveloped") },
   { key: "typeCurve", label: "Type curve", kind: "text", get: (c) => c.typeCurveName || null },
   { key: "wi", label: "Working interest", kind: "pct", get: (c) => c.wi },
   { key: "nri", label: "Revenue interest", kind: "pct", get: (c) => c.nri },

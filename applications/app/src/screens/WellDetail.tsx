@@ -71,6 +71,7 @@ import { ReportView } from "./Reports.tsx";
 import { ProjectsTab } from "./WellProjects.tsx";
 import { MARKET_BLANK, MARKET_FIELDS } from "./Settings.tsx";
 import { LocationPanel } from "./WellLocation.tsx";
+import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 
 type Tab = "forecast" | "facts" | "interest" | "costs" | "overtime" | "projects" | "cashflow" | "history";
@@ -262,7 +263,8 @@ export function WellDetail({
 
       {run?.error && <p className="warn panel">{run.error}</p>}
 
-      <ZoneStrip book={book} c={c} openWell={openWell} addZoneHere={addZoneHere} />
+      {c.unit && <UnitPanel book={book} c={c} set={set} openWell={openWell} />}
+      {!c.unit && <ZoneStrip book={book} c={c} openWell={openWell} addZoneHere={addZoneHere} />}
       {c.zone && <ZoneSettings book={book} c={c} set={set} />}
 
       <section className="panel">

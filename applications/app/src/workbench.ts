@@ -60,6 +60,7 @@ import { syncOrg } from "./org.ts";
 import type { WellLocation } from "./coords.ts";
 import type { CaseListState } from "./caselist.ts";
 import type { DailyProd, Memo, ProdTest, Wellbore } from "./casedata.ts";
+import { gelRuns, leftOutOfTotals, runsAsMembers, type UnitSpec } from "./units.ts";
 
 export interface WellCase {
   id: string;
@@ -149,6 +150,8 @@ export interface WellCase {
   tests?: ProdTest[];
   /** Wellbore and completion: well number, status, dates and depths (PHDWin's Wellbore Completion form). */
   wellbore?: Wellbore | null;
+  /** A group case (GEL, projection, aggregate, waterflood unit, sum plot, income tax group): units.ts. */
+  unit?: UnitSpec | null;
   /** Main product: decides which stream leads the graphs and the type (missing: from the forecast). */
   majorPhase?: "oil" | "gas" | null;
   loeFixed: number;
@@ -660,7 +663,11 @@ export interface Evaluation {
 export function evaluate(book: Book): Evaluation {
   // Behind-pipe zones start when the zone above stops, so cases run in that order (zones.ts).
   const { runs } = zoneReady(book);
-  const out = leaseLimits(book, runs);
+  const leased = leaseLimits(book, runs);
+  // Group cases that run as their members (GEL units, income tax groups) have no run of their own.
+  const own = new Map(leased);
+  for (const c of book.cases) if (c.unit && runsAsMembers(c.unit.type)) own.set(c.id, { forecast: null, econ: null, error: null });
+  const { runs: out } = gelRuns(book, own);
   return { runs: out, dashboard: dashboardOf(book, out) };
 }
 
@@ -701,8 +708,11 @@ export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string,
 export function dashboardOf(book: Book, runs: Map<string, CaseRun>, ids?: Iterable<string>): Dashboard {
   const s = book.settings;
   const only = ids ? new Set(ids) : null;
+  // Members a group reports instead, and graph-only groups, stay out of the totals.
+  const out = leftOutOfTotals(book);
   const inputs = book.cases.flatMap((c) => {
     if (only && !only.has(c.id)) return [];
+    if (out.has(c.id) && !(only && only.size === 1)) return [];
     const econ = runs.get(c.id)?.econ;
     return econ ? [{ case: econ, meta: c.meta }] : [];
   });

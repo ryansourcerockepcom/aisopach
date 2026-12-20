@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type CaseListState, dupName, flatten, type GroupNode, listOf, listState, nextBookmark, type SearchOpts, toggleBookmark, withListState } from "../caselist.ts";
+import { newUnit, UNIT_LABEL, UNIT_SHORT, type UnitType } from "../units.ts";
 import { CaseTree, ListTools, RowMenu, type RowMenuAction } from "./CaseList.tsx";
 import { IRR_CEILING, RESOURCE_CATEGORIES, RESOURCE_CATEGORY_LABEL } from "../engine/engine.ts";
 import { boe, boeUnit, currencySymbol, getDisplay, pct, priceFromDisplay, priceText, priceUnit, usd } from "../format.ts";
@@ -308,6 +309,29 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
             <button type="button" className="link" onClick={() => setPicked(new Set())}>
               Clear selection
             </button>
+          )}
+          {picked.size > 0 && (
+            <select
+              value=""
+              aria-label="Make a group case from the selected wells"
+              onChange={(e) => {
+                const t = e.target.value as UnitType;
+                if (!t) return;
+                const name = prompt(`Name the ${UNIT_SHORT[t]}`, `${UNIT_SHORT[t]} ${book.cases.filter((x) => x.unit).length + 1}`);
+                if (!name?.trim()) return;
+                const u = newUnit(book, t, [...picked], name.trim());
+                setBook((b) => ({ ...b, cases: [...b.cases, u] }));
+                setPicked(new Set());
+                setOpen(u.id);
+              }}
+            >
+              <option value="">Make a group case from {picked.size}…</option>
+              {(Object.keys(UNIT_LABEL) as UnitType[]).map((t) => (
+                <option key={t} value={t}>
+                  {UNIT_LABEL[t]}
+                </option>
+              ))}
+            </select>
           )}
           <span className="muted small grow">Tick wells to change any of their inputs, one or many, across all of them at once.</span>
         </div>
