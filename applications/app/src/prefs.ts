@@ -21,9 +21,15 @@ export type KeyAction =
   | "graph.exponential"
   | "graph.walk"
   | "graph.clear"
-  | "graph.useFit";
+  | "graph.useFit"
+  | "list.prevBookmark"
+  | "app.newCase"
+  | "app.import"
+  | "app.scenarios"
+  | "app.reports"
+  | "app.versions";
 
-export const KEY_ACTIONS: { id: KeyAction; label: string; group: "Case list" | "Graph"; def: string }[] = [
+export const KEY_ACTIONS: { id: KeyAction; label: string; group: "Case list" | "Graph" | "Project"; def: string }[] = [
   { id: "list.next", label: "Next case", group: "Case list", def: "PageDown" },
   { id: "list.prev", label: "Previous case", group: "Case list", def: "PageUp" },
   { id: "list.bookmark", label: "Bookmark the case", group: "Case list", def: "F9" },
@@ -40,6 +46,26 @@ export const KEY_ACTIONS: { id: KeyAction; label: string; group: "Case list" | "
   { id: "graph.walk", label: "Walk mode", group: "Graph", def: "W" },
   { id: "graph.clear", label: "Clear points and fits", group: "Graph", def: "Escape" },
   { id: "graph.useFit", label: "Use the fit", group: "Graph", def: "Enter" },
+  { id: "list.prevBookmark", label: "Previous bookmark", group: "Case list", def: "Ctrl+Shift+F9" },
+  { id: "app.newCase", label: "New case", group: "Project", def: "Alt+N" },
+  { id: "app.import", label: "Import", group: "Project", def: "Ctrl+I" },
+  { id: "app.scenarios", label: "Scenarios", group: "Project", def: "Alt+S" },
+  { id: "app.reports", label: "Reports", group: "Project", def: "Alt+R" },
+  { id: "app.versions", label: "Versions (qualifiers)", group: "Project", def: "Alt+Q" },
+];
+/** Keys that work as in PHDWin but are fixed (shown in the shortcut list for reference). */
+export const FIXED_KEYS: [string, string][] = [
+  ["Plus / Minus", "Zoom a graph in or out (Shift: time only, Ctrl: rate only); 0 resets"],
+  ["Ctrl+Shift+Plus / Minus", "Add or take away a log cycle"],
+  ["Ctrl+Shift+arrows", "Scroll a zoomed graph"],
+  ["Ctrl+[ / Ctrl+]", "Previous or next segment (segment graph)"],
+  ["Ctrl+A / Ctrl+Shift+A", "Add a segment, or one of the kind picked (segment graph)"],
+  ["Ctrl+E", "Force the segment exponential (segment graph)"],
+  ["Ctrl+W", "Walk along the segments (segment graph)"],
+  ["Ctrl+M", "Padlock: end a minor product with the major product (segment graph)"],
+  ["Delete", "Remove the segment (segment graph)"],
+  ["Shift+F9", "Remove every bookmark"],
+  ["F1", "Help for the screen in hand"],
 ];
 
 const KEY_STORE = "aisopach-keymap";
@@ -219,3 +245,13 @@ export function hurdleFails(run: CaseRun | undefined, h: Hurdles | null | undefi
   return out;
 }
 export const hurdlesSet = (h: Hurdles | null | undefined) => !!h && Object.values(h).some((v) => v != null);
+
+/** The hurdles a case is held to: its subcategory's, else the project's. */
+export function hurdlesFor(c: { subcategory?: string | null }, s: Pick<Settings, "hurdles" | "hurdlesBySub">): Hurdles | null {
+  const own = c.subcategory ? s.hurdlesBySub?.[c.subcategory] : null;
+  return own && hurdlesSet(own) ? own : (s.hurdles ?? null);
+}
+/** Every subcategory in the project: the list in settings and any a case carries. */
+export function subcategoriesOf(b: { settings: Pick<Settings, "subcategories">; cases: { subcategory?: string | null }[] }): string[] {
+  return [...new Set([...(b.settings.subcategories ?? []), ...b.cases.map((c) => c.subcategory ?? "").filter(Boolean)])].sort();
+}

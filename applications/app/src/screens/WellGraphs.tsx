@@ -29,6 +29,7 @@ export function WellGraphs({
   // A pane blown up to fill the space; the other three come back with "All four".
   const [big, setBig] = useState<number | null>(null);
   const shared: CurveEdit = { ...edit, preview, onPreview: setPreview };
+  if (layout === "none") return <p className="muted small noprint">Graphs are off in this view. Pick 1 or 4 graphs above to show them.</p>;
   if (layout === "one") {
     return (
       <GraphSaver name={`${name} graph`}>
@@ -76,6 +77,7 @@ export function LayoutSwitch() {
   const opts: [Layout, string, string][] = [
     ["four", "4 graphs", "Four graphs side by side, each with its own template"],
     ["one", "1 graph", "One large graph with the template bar and curve styles"],
+    ["none", "No graph", "Forms only, full width (PHDWin's Laptop and Blank views)"],
   ];
   return (
     <fieldset className="seg layoutswitch" aria-label="Graphs shown">

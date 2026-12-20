@@ -69,6 +69,8 @@ import type { DailyProd, GraphNotes, Memo, ProdTest, Wellbore } from "./casedata
 import { gelRuns, leftOutOfTotals, runsAsMembers, type UnitSpec } from "./units.ts";
 
 export interface WellCase {
+  /** A subcategory under the reserve category (PHDWin's Classifications & Categories); hurdles can be set by it. */
+  subcategory?: string | null;
   /** The lease's net revenue interest (8/8), so the NRI can be checked as WI × lease NRI (PHDWin warns when not). */
   leaseNri?: number | null;
   id: string;
@@ -324,6 +326,10 @@ export interface Settings {
   investCats?: InvestCat[] | null;
   /** Hurdles for case selection: cases that miss them are marked in the list and the status bar. */
   hurdles?: Hurdles | null;
+  /** Hurdles for one subcategory, in place of the project's (PHDWin applies hurdles by subcategory). */
+  hurdlesBySub?: Record<string, Hurdles> | null;
+  /** The subcategories offered (cases may also carry others). */
+  subcategories?: string[] | null;
   /** Tax models the project made (PHDWin's custom fiscal models), picked per case. */
   taxModels?: TaxModel[] | null;
   /** The project's own changes to a state's rates (by state code), on top of the shipped table. */

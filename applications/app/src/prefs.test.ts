@@ -57,3 +57,23 @@ test("key combos", () => {
   assert.ok(pressed(ev("F9"), "list.bookmark"));
   assert.ok(pressed(ev("F9", { ctrlKey: true }), "list.nextBookmark"));
 });
+
+test("hurdles by subcategory replace the project's, and subcategories gather from cases", async () => {
+  const { hurdlesFor, subcategoriesOf } = await import("./prefs.ts");
+  const s = { hurdles: { minIrr: 10 }, hurdlesBySub: { PUD: { minIrr: 25 }, Empty: {} } } as never;
+  assert.deepEqual(hurdlesFor({ subcategory: "PUD" }, s), { minIrr: 25 });
+  assert.deepEqual(hurdlesFor({ subcategory: "Empty" }, s), { minIrr: 10 });
+  assert.deepEqual(hurdlesFor({}, s), { minIrr: 10 });
+  assert.deepEqual(subcategoriesOf({ settings: { subcategories: ["B"] }, cases: [{ subcategory: "A" }, {}, { subcategory: "B" }] }), ["A", "B"]);
+});
+
+test("views file round trip renames clashes and drops built-in flags", async () => {
+  const { BUILTIN_VIEWS, readViews } = await import("./caselist.ts");
+  const text = JSON.stringify({ kind: "aisopach-views", views: [{ ...BUILTIN_VIEWS[0] }, { id: "x", name: "Mine", sortId: null, filterId: null }] });
+  const got = readViews(text, BUILTIN_VIEWS);
+  assert.equal(got.length, 2);
+  assert.ok(got[0].name.endsWith("(imported)"));
+  assert.equal(got[0].builtIn, false);
+  assert.equal(got[1].name, "Mine");
+  assert.throws(() => readViews("{}", []));
+});

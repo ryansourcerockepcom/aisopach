@@ -75,6 +75,7 @@ import { UnitPanel } from "./UnitPanel.tsx";
 import { DailyPanel, GraphNotesPanel, IdCodesPanel, MemoPanel, TestsPanel, WellborePanel } from "./CaseForms.tsx";
 import { fillTitle } from "../casedata.ts";
 import { nriWarning } from "../casedata.ts";
+import { subcategoriesOf } from "../prefs.ts";
 import { graphPrefs, intangibleFor, investCatsOf, subscribeGraphPrefs } from "../prefs.ts";
 import { unitStatus } from "../units.ts";
 import type { GraphAnnot } from "../charts.tsx";
@@ -347,7 +348,7 @@ export function WellDetail({
 
       {tab === "forecast" && <ForecastTab c={c} run={run} set={set} />}
       {tab === "facts" && <FactsTab book={book} c={c} set={set} />}
-      {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} />}
+      {tab === "interest" && <InterestTab c={c} set={set} mode={book.settings.mode} subs={subcategoriesOf(book)} />}
       {tab === "costs" && <CostsTab book={book} c={c} set={set} />}
       {tab === "overtime" && <OverTimeTab book={book} c={c} set={set} />}
       {tab === "projects" && <ProjectsTab book={book} c={c} set={set} />}
@@ -1016,7 +1017,7 @@ function FactsTab({ book, c, set }: { book: Book; c: WellCase; set: (p: Partial<
 
 // ---------- interest ----------
 
-function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>) => void; mode: string }) {
+function InterestTab({ c, set, mode, subs = [] }: { c: WellCase; set: (p: Partial<WellCase>) => void; mode: string; subs?: string[] }) {
   const rc = resourceClass(c.category);
   const r = c.reversion;
   return (
@@ -1032,6 +1033,15 @@ function InterestTab({ c, set, mode }: { c: WellCase; set: (p: Partial<WellCase>
               </option>
             ))}
           </select>
+        </label>
+        <label className="field">
+          <span>Subcategory</span>
+          <input list="subcats" value={c.subcategory ?? ""} placeholder="e.g. Horizontal, Infill, Waterflood" onChange={(e) => set({ subcategory: e.target.value || null })} />
+          <datalist id="subcats">
+            {subs.map((x) => (
+              <option key={x} value={x} />
+            ))}
+          </datalist>
         </label>
         {c.category === "PUD" && (
           <label className="field">

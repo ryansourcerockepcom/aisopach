@@ -221,7 +221,7 @@ export function axisRange(values: number[], log: boolean): [number, number] {
 // cumulative volume, rate against time on semi-log, log-log rate against months, and rate against time on a
 // Cartesian scale. Each pane keeps its own template; the choice and the layout are kept in this browser.
 
-export type Layout = "four" | "one";
+export type Layout = "four" | "one" | "none";
 const KEY_PANES = "aisopach-forecast/graph-panes";
 const KEY_LAYOUT = "aisopach-forecast/graph-layout";
 /** "cum" in the first pane means cumulative of the well's main stream (gas for a gas well, oil otherwise). */
@@ -231,7 +231,10 @@ let panes: string[] = (() => {
   const v = read<unknown>(KEY_PANES, null);
   return Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === "string") ? (v as string[]) : DEFAULT_PANES;
 })();
-let layout: Layout = read<Layout>(KEY_LAYOUT, "four") === "one" ? "one" : "four";
+let layout: Layout = (() => {
+  const v = read<Layout>(KEY_LAYOUT, "four");
+  return v === "one" || v === "none" ? v : "four";
+})();
 
 export const paneIds = () => panes;
 export const currentLayout = () => layout;

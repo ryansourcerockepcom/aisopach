@@ -1,5 +1,5 @@
-import { fxAt, hurdleFails } from "./prefs.ts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { fxAt, hurdleFails, hurdlesFor, pressed } from "./prefs.ts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
 import { LIVE, intake, me, proposeExtraction, proposeMapping } from "./live/api.ts";
@@ -635,6 +635,37 @@ function Workbench({
     </li>
   );
 
+  // Project shortcuts (Project settings > Keyboard shortcuts): new case, import, scenarios, reports, versions.
+  const keyGo = useRef({ go, openCase, book, setBook });
+  keyGo.current = { go, openCase, book, setBook };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (typing) return;
+      const k = keyGo.current;
+      const hit = (a: Parameters<typeof pressed>[1]) => pressed(e, a);
+      if (hit("app.newCase")) {
+        e.preventDefault();
+        const w = newWell(k.book, `NEW WELL ${k.book.cases.length + 1}`);
+        k.setBook((b: Book) => ({ ...b, cases: [...b.cases, w] }));
+        k.openCase(w.id);
+      } else if (hit("app.import")) {
+        e.preventDefault();
+        k.go("import");
+      } else if (hit("app.scenarios")) {
+        e.preventDefault();
+        k.go("scensets");
+      } else if (hit("app.reports")) {
+        e.preventDefault();
+        k.go("reports");
+      } else if (hit("app.versions")) {
+        e.preventDefault();
+        k.go("versions");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div className={`shell${large ? " large" : ""}`}>
       <Palette open={finding} onClose={() => setFinding(false)} items={findItems} />
@@ -952,8 +983,8 @@ function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
           <span className={`cell ${isCommercial(r) ? "ok" : "warn"}`}>{isCommercial(r) ? "Commercial" : "Non-economic"}</span>
           <span className="cell" title="Economic limit: the last month the case produces">ECL {e.lastMonth ?? "none"}</span>
           <span className="cell">Life {(e.lifeMonths / 12).toFixed(1)} yr</span>
-          {hurdleFails(r, book.settings.hurdles).length > 0 && (
-            <span className="cell warn" title="Project hurdles (Project settings)">Below hurdle: {hurdleFails(r, book.settings.hurdles).join(", ")}</span>
+          {hurdleFails(r, hurdlesFor(c, book.settings)).length > 0 && (
+            <span className="cell warn" title="Project hurdles (Project settings)">Below hurdle: {hurdleFails(r, hurdlesFor(c, book.settings)).join(", ")}</span>
           )}
         </>
       ) : c.unit ? (

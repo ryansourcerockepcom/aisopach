@@ -11,6 +11,7 @@ import {
   type GraphPrefs,
   type Hurdles,
   investCatsOf,
+  FIXED_KEYS,
   KEY_ACTIONS,
   type KeyAction,
   keyOf,
@@ -153,6 +154,7 @@ export function ProjectLists({ s, set }: { s: Settings; set: (p: Partial<Setting
           <input type="number" value={h.minPv10 ?? ""} onChange={(e) => set({ hurdles: { ...h, minPv10: num(e.target.value) } })} />
         </label>
       </div>
+      <SubcategoryHurdles s={s} set={set} />
     </section>
   );
 }
@@ -230,7 +232,64 @@ export function PersonalPrefs() {
             ))}
           </tbody>
         </table>
+        <p className="muted small">These keys are fixed:</p>
+        <table className="tests">
+          <tbody>
+            {FIXED_KEYS.map(([keys, what]) => (
+              <tr key={keys}>
+                <td>
+                  <kbd>{keys}</kbd>
+                </td>
+                <td>{what}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </details>
+    </>
+  );
+}
+
+/** Subcategories under the reserve categories, and hurdles set by subcategory (they replace the project's). */
+function SubcategoryHurdles({ s, set }: { s: Settings; set: (p: Partial<Settings>) => void }) {
+  const subs = s.subcategories ?? [];
+  const [pick, setPick] = useState(subs[0] ?? "");
+  const by = s.hurdlesBySub ?? {};
+  const h: Hurdles = (pick && by[pick]) || {};
+  const put = (next: Hurdles) => set({ hurdlesBySub: { ...by, [pick]: next } });
+  return (
+    <>
+      <h3>Subcategories and their hurdles</h3>
+      <p className="muted small">Subcategories sit under the reserve categories (a case picks one on its Interest tab). Hurdles set for a subcategory replace the project's for its cases.</p>
+      <label className="field">
+        <span>Subcategories, one a line</span>
+        <textarea rows={3} defaultValue={subs.join("\n")} onBlur={(e) => set({ subcategories: e.target.value.split(/\n|,/).map((x) => x.trim()).filter(Boolean) })} />
+      </label>
+      {subs.length > 0 && (
+        <div className="row">
+          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Subcategory">
+            {subs.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <label className="field inline">
+            <span>Least return, %</span>
+            <input type="number" value={h.minIrr == null ? "" : Math.round(h.minIrr * 1000) / 10} onChange={(e) => put({ ...h, minIrr: num(e.target.value) == null ? null : num(e.target.value)! / 100 })} />
+          </label>
+          <label className="field inline">
+            <span>Least PV10 / capital</span>
+            <input type="number" step="0.1" value={h.minPvRatio ?? ""} onChange={(e) => put({ ...h, minPvRatio: num(e.target.value) })} />
+          </label>
+          <label className="field inline">
+            <span>Longest payout, years</span>
+            <input type="number" step="0.5" value={h.maxPayoutYears ?? ""} onChange={(e) => put({ ...h, maxPayoutYears: num(e.target.value) })} />
+          </label>
+          <label className="field inline">
+            <span>Least PV10, US$</span>
+            <input type="number" value={h.minPv10 ?? ""} onChange={(e) => put({ ...h, minPv10: num(e.target.value) })} />
+          </label>
+        </div>
+      )}
     </>
   );
 }
