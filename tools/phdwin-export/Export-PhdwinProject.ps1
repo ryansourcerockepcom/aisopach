@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Reads one PHDWin 3 project database and writes it to a single JSON file that AIsopach Forecast imports
-  (Add data > drop the file). Read-only: it runs SELECT statements only and changes nothing in SQL Server or PHDWin.
+  (Portfolio > From PHDWin). Read-only: it runs SELECT statements only and changes nothing in SQL Server or PHDWin.
 
 .DESCRIPTION
   PHDWin's .phz3 transfer files are encrypted, but PHDWin keeps every project in an ordinary SQL Server database on

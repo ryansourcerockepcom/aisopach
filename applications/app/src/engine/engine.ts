@@ -1473,6 +1473,8 @@ export interface SeveranceRates {
   gasPerMcf?: number | null;
   /** Local (county, school, ad valorem) tax, a fraction of revenue, on top. */
   local?: number | null;
+  /** Local tax on revenue less the severance tax paid (PHDWin's Texas local tax), not on the whole revenue. */
+  localAfterSev?: boolean | null;
   /** Sliding scales and tranches: the oil or gas rate set by price or by daily rate (see scaledRate). */
   scales?: TaxScale[] | null;
   /** A balance pool: dollars of tax credit used up month by month before any of these taxes is paid. */
@@ -1535,7 +1537,7 @@ export interface SeveranceResult {
   ngl: number;
   basis: string;
   /** The rest of the model, when it has them. */
-  extra?: Pick<SeveranceRates, "oilPerBbl" | "gasPerMcf" | "local" | "scales" | "creditPool"> | null;
+  extra?: Pick<SeveranceRates, "oilPerBbl" | "gasPerMcf" | "local" | "localAfterSev" | "scales" | "creditPool"> | null;
   /** Ruling 60, defect 23: said when NGL falls back to the oil rate. */
   nglNote: string | null;
 }
@@ -2373,6 +2375,11 @@ function runToLastProfit(c: CaseEconInput, lim: EconLimit): CaseEcon {
     } else producedAfter = true;
   });
   const isWI = free.rows.some((r) => r.wi > 0);
+  // PHDWin: a case that never produces has no economic life, so it carries no costs either.
+  if (lim.cut === "max" && last < 0 && isWI && free.rows.length && !free.rows.some((r) => r.oil > 0 || r.gas > 0) && !c.capex.length) {
+    const none = runCase({ ...c, econLimit: { ...rest, maxLifeMonths: 0 }, months: 0 });
+    return { ...none, limitReason: "it never produces" };
+  }
   if (!isWI || !producedAfter || last < 0) return free;
   const stop = at(free.rows, last + 1).month;
   if (lim.stopMonth && lim.stopMonth <= stop) return free;
@@ -2698,12 +2705,14 @@ export function runCase(input: CaseEconInput): CaseEcon {
     const onBasis = (b: StreamBasis | null | undefined, n: number) => (b === "wi" ? wi : b === "gross" ? 1 : n);
     const taxB = st?.tax ?? "nri";
     const advB = st?.adVal ?? "nri";
-    let taxes =
-      (taxB === "nri"
+    const sevTax =
+      taxB === "nri"
         ? oneNri
           ? (oil * oilPrice * sev.oil + gas * gasPrice * sev.gas + ngl * nglPrice * sev.ngl) * nri
           : oil * oilPrice * sev.oil * nriO + gas * gasPrice * sev.gas * nriG + ngl * nglPrice * sev.ngl * nriN
-        : (oil * oilPrice * sev.oil + gas * gasPrice * sev.gas + ngl * nglPrice * sev.ngl) * onBasis(taxB, nri)) +
+        : (oil * oilPrice * sev.oil + gas * gasPrice * sev.gas + ngl * nglPrice * sev.ngl) * onBasis(taxB, nri);
+    let taxes =
+      sevTax +
       (advB === "nri" ? grossRev * adv : (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * onBasis(advB, nri) * adv);
     // A tax model's dollar rates, local tax, sliding scales and tranches, and its balance (credit) pool.
     if (sev.extra) {
@@ -2711,7 +2720,7 @@ export function runCase(input: CaseEconInput): CaseEcon {
       const nO = onBasis(taxB, oneNri ? nri : nriO);
       const nG = onBasis(taxB, oneNri ? nri : nriG);
       const nN = onBasis(taxB, oneNri ? nri : nriN);
-      const localBase = taxB === "nri" ? grossRev : (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * onBasis(taxB, nri);
+      const localBase = (taxB === "nri" ? grossRev : (oil * oilPrice + gas * gasPrice + ngl * nglPrice) * onBasis(taxB, nri)) - (x.localAfterSev ? sevTax : 0);
       taxes += (oil * nO + ngl * nN) * (x.oilPerBbl ?? 0) + gas * nG * (x.gasPerMcf ?? 0) + localBase * (x.local ?? 0);
       for (const sc of x.scales ?? []) {
         const vol = sc.stream === "oil" ? oil : gas;
@@ -3088,6 +3097,8 @@ export interface GroupSpec {
   consecutiveMonths: number;
   aroUsd: number;
   costEscPct?: number | null;
+  /** "max": the group stops where its cumulative operating cash flow peaks (PHDWin's Max Cum Cash Flow). TS only. */
+  cut?: "first" | "max" | null;
 }
 export interface GroupEcon {
   group: GroupSpec;
@@ -3167,6 +3178,19 @@ export function runGroup(
           limitIndex = i - group.consecutiveMonths + 1;
       } else negRun = 0;
     }
+  }
+  if (group.cut === "max") {
+    let cum = 0;
+    let best = 0;
+    let at: number | null = null;
+    for (let i = 0; i < combined.length; i++) {
+      cum += combined[i]!.opCf;
+      if (cum > best + 1e-9) {
+        best = cum;
+        at = i;
+      }
+    }
+    limitIndex = at != null && at + 1 < n ? at + 1 : at == null ? 0 : null;
   }
   let sharedCostTotal = 0;
   const limit = limitIndex;

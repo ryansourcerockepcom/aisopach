@@ -265,6 +265,7 @@ export function gelRuns(book: Book, runs: Map<string, CaseRun>): { runs: Map<str
         consecutiveMonths: Math.max(1, u.consecutiveMonths ?? book.settings.econLimit?.consecutiveMonths ?? 3),
         aroUsd: u.type === "allocGel" ? (u.aroUsd ?? 0) : 0,
         costEscPct: book.settings.costEscPct,
+        ...(book.settings.econLimit?.cut === "max" ? { cut: "max" as const } : {}),
       });
       members.forEach((c, i) => {
         const econ = g.members[i];
