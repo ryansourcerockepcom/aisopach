@@ -3627,3 +3627,7 @@ details.gnotes textarea { width: 100%; }
 ul.checks.cols3 { columns: 3; list-style: none; padding: 0; }
 .printall .pagebreak { break-before: page; }
 figure.pie svg { max-width: 460px; }
+.handmap .mapgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 14px; margin: 8px 0; }
+.handmap .mapgrid select { width: 100%; }
+ul.checks { list-style: none; padding-left: 0; }
+.importopts { margin: 8px 0; align-items: flex-end; }

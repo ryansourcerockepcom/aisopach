@@ -8,6 +8,7 @@ import { addsOf, type WellProject } from "./wellprojects.ts";
 import type { DrillSchedule } from "./schedule.ts";
 import type { Lookup } from "./massedit.ts";
 import type { ReportBatch } from "./morereports.ts";
+import type { ImportLayout, Overwrite } from "./importplus.ts";
 import { type FxPoint, type Hurdles, type InvestCat, intangibleFor } from "./prefs.ts";
 import { fromVendor } from "./vendors.ts";
 import {
@@ -417,6 +418,8 @@ export interface Book {
   reportGroups?: ReportGroup[];
   /** Saved sets of reports run together (morereports.ts). */
   reportBatches?: ReportBatch[];
+  /** Saved import layouts: column maps by header name (importplus.ts). */
+  importLayouts?: ImportLayout[];
   exportRuns?: SavedRun[];
   /** The drilling schedule: rigs, pace and the order undeveloped wells are drilled (schedule.ts). */
   schedule?: DrillSchedule | null;
@@ -774,6 +777,7 @@ export function importText(
   text: string,
   book: Book,
   confirmed?: ConfirmedMapping,
+  opts: { overwrite?: Overwrite } = {},
 ): { book: Book; result: ImportResult } {
   // A vendor's or regulator's download is put into plain columns first (vendors.ts).
   const v = confirmed ? null : fromVendor(text);
@@ -791,7 +795,7 @@ export function importText(
           "The columns were not recognised with enough confidence. AI-assisted mapping will propose one for you to confirm.",
       },
     };
-  return mergeProduction(file, a.extracted.production, a.extracted.warnings.length, base, book);
+  return mergeProduction(file, a.extracted.production, a.extracted.warnings.length, base, book, opts);
 }
 
 /** Production rows into the book: one case per API (or well and lease), months summed, existing cases extended. */
@@ -801,7 +805,9 @@ export function mergeProduction(
   warnings: number,
   base: Omit<ImportResult, "status" | "message">,
   book: Book,
+  opts: { overwrite?: Overwrite } = {},
 ): { book: Book; result: ImportResult } {
+  const overwrite = opts.overwrite ?? "months";
   const byKey = new Map<string, ProdRec[]>();
   for (const r of production) {
     const k = keyOf(r);
@@ -827,8 +833,8 @@ export function mergeProduction(
     const at = cases.findIndex((c) => keyOf({ api: c.api, well: c.name, lease: c.lease }) === k);
     if (at >= 0) {
       const c = cases[at] as WellCase;
-      const hist = new Map(c.history.map((h) => [h.month, h]));
-      for (const [m, v] of monthly) hist.set(m, v);
+      const hist = new Map(overwrite === "all" ? [] : c.history.map((h) => [h.month, h]));
+      for (const [m, v] of monthly) if (overwrite !== "keep" || !hist.has(m)) hist.set(m, v);
       cases[at] = {
         ...c,
         // A location in the file fills one the well does not have yet.
