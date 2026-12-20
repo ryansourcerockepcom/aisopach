@@ -1,4 +1,4 @@
-// Import layouts (PHDWin's saved import maps): a mapping kept by column header names, so the next file from the
+// Import layouts (saved import maps): a mapping kept by column header names, so the next file from the
 // same source reads without asking. Also mapping by hand, without AI.
 
 import { type Field, type Layout, type Mapping, parseCsv } from "./engine/parse.ts";

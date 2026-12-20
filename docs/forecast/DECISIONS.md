@@ -7,7 +7,7 @@ bottom. Open questions sit at the end until he answers them.
 
 - "I want to use the AIsopach website as a new tool. I want to take the forecast work that you did when you
   built Fifth Meridian, pull that out and make it its own standalone application. I want it to be better than
-  PhD Win."
+  [the incumbent desktop tools]."
 - "The only thing that we're going to pull from Fifth Meridian is the forecasting tools part of the app."
 - "I want people to be able to just dump files. Everything at once: Excel files, PDFs, Word documents, PHZ
   files, Aries files, etc."

@@ -1,4 +1,4 @@
-// The case list as PHDWin keeps it: sorts that group the wells into a tree with counts and totals, nested
+// The case list: sorts that group the wells into a tree with counts and totals, nested
 // "all of" / "any of" filters (with built-in ones such as Proved Only), search with options, bookmarks, and the
 // saved sorts, filters and views a project keeps. Pure functions here; Cases.tsx draws them.
 import { PROVED } from "./engine/engine.ts";
@@ -14,7 +14,7 @@ export interface ListField {
 }
 
 const lastMonth = (r: CaseRun | undefined) => r?.econ?.lastMonth ?? null;
-/** Commercial when the well earns money over its life, as PHDWin's status bar has it. */
+/** Commercial when the well earns money over its life, as the status bar shows it. */
 export const isCommercial = (r: CaseRun | undefined) => !!r?.econ && r.econ.netCf > 0 && r.econ.lifeMonths > 0;
 
 export const LIST_FIELDS: ListField[] = [
@@ -272,14 +272,14 @@ export function searchHit(c: WellCase, run: CaseRun | undefined, q: string, o: S
 
 // ---------- what the project keeps ----------
 
-/** A saved view of the case list: the sort, filter and search it opens with (PHDWin's Save View). */
+/** A saved view of the case list: the sort, filter and search it opens with (Save View). */
 export interface SavedView {
   id: string;
   name: string;
   sortId: string | null;
   filterId: string | null;
   favorite?: boolean;
-  /** The screen layout (PHDWin's views): how many graphs, and whether the case list shows. */
+  /** The screen layout (views): how many graphs, and whether the case list shows. */
   layout?: ViewLayout | null;
   builtIn?: boolean;
 }
@@ -287,7 +287,7 @@ export interface ViewLayout {
   graphs: "four" | "one" | "none";
   list: boolean;
 }
-/** PHDWin's four built-in views, which can't be changed: Standard, A & D, Laptop and Blank. */
+/** The four built-in views, which can't be changed: Standard, A & D, Laptop and Blank. */
 export const BUILTIN_VIEWS: SavedView[] = [
   { id: "v:standard", name: "Standard (list, forms, four graphs)", sortId: null, filterId: null, builtIn: true, layout: { graphs: "four", list: true } },
   { id: "v:ad", name: "A & D (list, forms, one graph)", sortId: null, filterId: null, builtIn: true, layout: { graphs: "one", list: true } },
@@ -379,10 +379,10 @@ export function nextBookmark(order: string[], marks: string[], from: string | nu
   return [...ids].reverse().find((x) => order.indexOf(x) < at) ?? ids[ids.length - 1]!;
 }
 
-/** PHDWin's Duplicate: an instant copy named "<name> - Dup". */
+/** Duplicate: an instant copy named "<name> - Dup". */
 export const dupName = (name: string) => `${name} - Dup`;
 
-/** The case list as shown (its order), every list field as a column: PHDWin's case list export. */
+/** The case list as shown (its order), every list field as a column: the case list export. */
 export function caseListCsv(cases: WellCase[], runs: Map<string, CaseRun>): string {
   const q = (v: string | number | null) => {
     const s = v == null ? "" : String(v);

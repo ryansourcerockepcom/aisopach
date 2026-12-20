@@ -83,8 +83,8 @@ const cases: Record<string, object> = {
   sedm: base({ months: 360, forecast: { ...fc(100), oil: { segments: [{ kind: "sedm", qi: 400, tau: 8, n: 0.45, dmin: 0.07 }], shift: 0 } } }),
   duong: base({ months: 360, forecast: { ...fc(100), gas: { segments: [{ kind: "duong", qi: 2500, a: 1.3, m: 1.15, dmin: 0.06, t0: 3 }], shift: 0 } } }),
   table_then_arps: base({ months: 240, forecast: { ...fc(100), oil: { segments: [{ kind: "table", rates: [50, 180, 320, 300, 280] }, { kind: "sedm", tau: 10, n: 0.5, dmin: 0.06, months: 60, t0: 7 }, { kind: "arps", di: 0.2, b: 0.5, dmin: 0.06 }], shift: 0 } } }),
-  // PHDWin conventions: calendar-day volumes, continuous discounting, Max Cum Cash Flow limit, case multipliers.
-  phdwin_calendar: base({ forecast: fc(120, 0.4, 0.8), conventions: { volumes: "calendar", discount: "continuous", discountDate: "2026-10-01" }, econLimit: { cut: "max" }, capex: [{ month: "2026-10", usd: 300_000 }] }),
+  // Calendar conventions: calendar-day volumes, continuous discounting, Max Cum Cash Flow limit, case multipliers.
+  calendar_continuous: base({ forecast: fc(120, 0.4, 0.8), conventions: { volumes: "calendar", discount: "continuous", discountDate: "2026-10-01" }, econLimit: { cut: "max" }, capex: [{ month: "2026-10", usd: 300_000 }] }),
   end_month_disc: base({ forecast: fc(120, 0.4, 0.8), months: 120, conventions: { discount: "endMonth", discountDate: "2026-09-15" }, capex: [{ month: "2027-02", usd: 200_000 }] }),
   calendar_adds: base({ forecast: fc(100, 0.5, 0.5), months: 180, adds: [job], conventions: { volumes: "calendar" } }),
   case_multiplier: base({ forecast: fc(100, 0.4, 0.8), months: 120, multipliers: { case: 3, gas: 0.5, water: 2 }, capex: [{ month: "2026-12", usd: 100_000 }] }),

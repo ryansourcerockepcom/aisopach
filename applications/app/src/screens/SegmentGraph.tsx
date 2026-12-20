@@ -1,4 +1,4 @@
-// A forecast made of segments, edited on its graph as in PHDWin: drag a segment's start or end (sideways changes how
+// A forecast made of segments, edited on its graph: drag a segment's start or end (sideways changes how
 // long it runs), Lock X / Lock Y, Lock Segs, walk along the curve and split there, add, remove and pick segments, force
 // exponential, and the minor product's padlock (end with the major product). The keys work when the graph has focus.
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
@@ -142,7 +142,7 @@ export function SegmentGraph({
     else if (ctrl && (e.key === "m" || e.key === "M") && minor) togglePad();
     else if (e.key === "ArrowUp" && walkT == null) onChange(nudgeStart(value, i, step, lockSegs));
     else if (e.key === "ArrowDown" && walkT == null) onChange(nudgeStart(value, i, -step, lockSegs));
-    // As in PHDWin, Left raises the end rate and Right lowers it.
+    // Left raises the end rate and Right lowers it.
     else if (e.key === "ArrowLeft" && walkT == null) onChange(nudgeEnd(value, i, step, lockSegs));
     else if (e.key === "ArrowRight" && walkT == null) onChange(nudgeEnd(value, i, -step, lockSegs));
     else if (e.key === "ArrowLeft" && walkT != null) setWalkT(Math.max(0, walkT - 1));

@@ -1,4 +1,4 @@
-// Versions of well inputs (PHDWin qualifiers): which versions exist, how many wells have each section in them,
+// Versions of well inputs (qualifiers): which versions exist, how many wells have each section in them,
 // and which version each section of the project runs on, with a fallback order.
 import { useState } from "react";
 import {
@@ -35,7 +35,7 @@ export function VersionsScreen({ book, setBook }: { book: Book; setBook: (f: (b:
           <h1>Versions of your inputs</h1>
           <p className="muted">
             Keep more than one set of inputs on a well, such as last year's forecast, an upside, or the bank's costs, and choose which one the
-            project runs. A version holds only the sections you changed in it; everything else falls back. PHDWin calls these qualifiers.
+            project runs. A version holds only the sections you changed in it; everything else falls back. Some programs call these qualifiers.
           </p>
         </div>
       </section>

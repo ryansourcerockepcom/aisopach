@@ -1,6 +1,6 @@
 // Forecast tools beyond Arps (release 4): fits of the stretched exponential (SEDM) and Duong models to a well's
 // history, flow-regime slopes for the log-log diagnostic, and the rate history the fits and diagnostics read.
-// The engine evaluates the fitted curves (engine.ts sedmRate, duongRate); fitting is a screen tool, like PHDWin's
+// The engine evaluates the fitted curves (engine.ts sedmRate, duongRate); fitting is a screen tool, like desktop programs'
 // and ARIES's autofit, so it lives here.
 import { daysInMonth, duongRate, monthIndex, type ProdMonth, type Segment, sedmRate } from "./engine/engine.ts";
 

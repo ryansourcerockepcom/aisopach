@@ -376,7 +376,7 @@ export function lookupFromPaste(name: string, text: string, d: Display, id: stri
 
 // ---------- Global Editor extras: copy from a case or a version, find and replace, text case, formula columns ----------
 
-/** Each well takes another case's values for the columns given (PHDWin's Copy From Case). */
+/** Each well takes another case's values for the columns given (Copy From Case). */
 export function copyFromCase(wells: WellCase[], source: WellCase, keys: string[]): Edits {
   const out: Edits = {};
   for (const c of wells) {
@@ -389,7 +389,7 @@ export function copyFromCase(wells: WellCase[], source: WellCase, keys: string[]
   return out;
 }
 
-/** Each well takes its own version's values for the columns given (copy a qualifier into the base, F3 to F5 in PHDWin). */
+/** Each well takes its own version's values for the columns given (copy a version into the base). */
 export function copyFromVersion(wells: WellCase[], version: string, keys: string[]): Edits {
   const use: QualifierUse = { names: [version], use: Object.fromEntries(SECTIONS.map((s) => [s, [version]])) };
   const out: Edits = {};
@@ -439,7 +439,7 @@ export function findReplaceEdits(wells: WellCase[], keys: string[], find: string
 export type TextCase = "upper" | "lower" | "title";
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s\-/#(])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase());
 
-/** Change the case of a text column (PHDWin's Text Case: upper, lower, title). */
+/** Change the case of a text column (Text Case: upper, lower, title). */
 export function textCaseEdits(wells: WellCase[], key: string, mode: TextCase, pending: Edits = {}): Edits {
   const f = fieldOf(key);
   if (!f?.get || isNumeric(f)) return {};

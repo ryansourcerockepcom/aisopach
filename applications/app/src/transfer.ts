@@ -1,4 +1,4 @@
-// Transfer a project out and back in (PHDWin's Transfer Out / Transfer In): one zipped file holding the whole
+// Transfer a project out and back in: one zipped file holding the whole
 // project, optionally locked with a password (AES-GCM, key from the password by PBKDF2-SHA256). Reading one in never
 // overwrites: a name already in use gets _1, _2 and so on.
 

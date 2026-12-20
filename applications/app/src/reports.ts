@@ -267,7 +267,7 @@ export function reservesSummary(book: Book, runs: Map<string, CaseRun>): ReportT
   };
 }
 
-/** One line per well, the PHDWin and ARIES staple. */
+/** One line per well, the reserves report staple. */
 export function oneLinePerWell(book: Book, runs: Map<string, CaseRun>, cats?: ResourceCategory[] | null): ReportTable {
   const rows: Row[] = ran(book, runs, cats ?? reportedCategories(book)).map(({ c, e }) => ({
     _id: c.id,

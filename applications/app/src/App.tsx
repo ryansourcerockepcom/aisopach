@@ -132,7 +132,7 @@ const NAV: { group: string; items: [Tab, string, string][] }[] = [
       ["typecurves", "Type curves", "Build a type curve from your wells and apply it to new locations"],
       ["review", "Review forecasts", "Walk through the wells one at a time: mark each forecast right, refit it, or flag it"],
       ["versions", "Versions", "Keep more than one set of inputs on a well (qualifiers) and choose which the project runs"],
-      ["scensets", "Scenarios", "Named sets of dates, discounting, prices, versions and cases, as in PHDWin; run several side by side"],
+      ["scensets", "Scenarios", "Named sets of dates, discounting, prices, versions and cases; run several side by side"],
     ],
   },
   {
@@ -1056,7 +1056,7 @@ function Workbench({
   );
 }
 
-/** PHDWin's status bar for the active case: name, type, discounted value, Commercial or not, economic limit, life,
+/** The status bar for the active case: name, type, discounted value, Commercial or not, economic limit, life,
  * and the version (qualifier) each section runs on. It recalculates as inputs change, before anything is saved. */
 function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
   const c = book.cases.find((x) => x.id === id);

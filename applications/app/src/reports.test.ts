@@ -140,7 +140,7 @@ test("a backup reads back to the same book, and anything else is refused", () =>
   assert.throws(() => readBackup("not json"));
 });
 
-test("cash flow tables discount the way PV10 does, under PHDWin conventions too", () => {
+test("cash flow tables discount the way PV10 does, under calendar conventions too", () => {
   for (const conventions of [null, { volumes: "calendar" as const, discount: "continuous" as const, discountDate: "2026-12-01" }]) {
     const b = { ...book, settings: { ...book.settings, conventions } };
     const r = evaluate(b).runs;

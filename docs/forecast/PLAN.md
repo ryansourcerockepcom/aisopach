@@ -1,6 +1,6 @@
 # AIsopach Forecast: build plan
 
-A web resource-evaluation tool that replaces PHDWin. A user signs in at aisopach.com, buys a licence, drops in
+A web resource-evaluation tool. A user signs in at aisopach.com, buys a licence, drops in
 whatever they have (Excel, CSV, PDF, Word, ARIES and PHDWin files) and gets decline-curve forecasts,
 economics, and reserves and resources in every category, with a dashboard, reported under SEC or SPE-PRMS at
 the flip of a switch. Claude reads the messy inputs and explains results; the deterministic engine computes

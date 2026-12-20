@@ -1,4 +1,4 @@
-// Projects, as in PHDWin: separate books (an acquisition, a year-end, a client) that each hold their own fields,
+// Projects: separate books (an acquisition, a year-end, a client) that each hold their own fields,
 // leases, wells, prices and reports. Each project's book is stored on its own; a short list of the projects
 // says which one is open. A book from before projects becomes the first project, unchanged.
 import { type Book, emptyBook } from "./workbench.ts";

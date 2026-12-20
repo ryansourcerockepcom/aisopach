@@ -1,4 +1,4 @@
-// PHDWin's Prospect Case Creator and Project Manager (Capital plan), incremental child cases and the Risk Tree
+// The Prospect Case Creator and Project Manager (Capital plan), incremental child cases and the Risk Tree
 // (a case's Interest tab). The logic is in prospects.ts.
 import { useState } from "react";
 import { RESOURCE_CATEGORIES, RESOURCE_CATEGORY_LABEL } from "../engine/engine.ts";
@@ -138,7 +138,7 @@ export function ProspectCreator({ book, setBook, onOpen }: { book: Book; setBook
   );
 }
 
-/** PHDWin's Project Manager: each project's start, and each case's days from it. */
+/** Project Manager: each project's start, and each case's days from it. */
 function DevProjects({ book, setBook, onOpen }: { book: Book; setBook: SetBook; onOpen: (id: string) => void }) {
   const projects = book.devProjects ?? [];
   return (
@@ -298,7 +298,7 @@ export function ChildPanel({
   );
 }
 
-/** PHDWin's Risk Tree: nested chance factors; the result can set the case's chance of discovery or development. */
+/** Risk Tree: nested chance factors; the result can set the case's chance of discovery or development. */
 export function RiskTreePanel({ c, set }: { c: WellCase; set: (p: Partial<WellCase>) => void }) {
   const tree = c.riskTree ?? null;
   const put = (id: string, next: RiskNode | null) => tree && set({ riskTree: putNode(tree, id, next) });

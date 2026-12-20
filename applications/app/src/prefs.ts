@@ -55,7 +55,7 @@ export const KEY_ACTIONS: { id: KeyAction; label: string; group: "Case list" | "
   { id: "app.versions", label: "Versions (qualifiers)", group: "Project", def: "Alt+Q" },
   { id: "graph.print", label: "Print the graph", group: "Graph", def: "Alt+P" },
 ];
-/** Keys that work as in PHDWin but are fixed (shown in the shortcut list for reference). */
+/** Keys that are fixed (shown in the shortcut list for reference). */
 export const FIXED_KEYS: [string, string][] = [
   ["Plus / Minus", "Zoom a graph in or out (Shift: time only, Ctrl: rate only); 0 resets"],
   ["Ctrl+Shift+Plus / Minus", "Add or take away a log cycle"],
@@ -223,7 +223,7 @@ export function intangibleFor(line: { category?: string | null; intangiblePct?: 
   return s.investCats.find((c) => c.name === line.category)?.intangiblePct ?? null;
 }
 
-/** Hurdles a case must clear to be selected (PHDWin's scenario hurdles and case selection). */
+/** Hurdles a case must clear to be selected (scenario hurdles and case selection). */
 export interface Hurdles {
   /** Minimum return, a fraction (0.15 = 15%). */
   minIrr?: number | null;

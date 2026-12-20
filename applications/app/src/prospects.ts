@@ -1,4 +1,4 @@
-// PHDWin's Prospect Case Creator and Project Manager, incremental child cases, and the Risk Tree.
+// The Prospect Case Creator and Project Manager, incremental child cases, and the Risk Tree.
 //
 // Prospect cases: copy an undrilled template case N times, each starting a number of days after the one before,
 // all tied to a development project with a start date. Each case keeps its offset in days from the project start,
@@ -99,7 +99,7 @@ export function createProspects(book: Book, s: ProspectSpec): { book: Book; ids:
   return { book: { ...book, devProjects: projects, cases: [...book.cases, ...added] }, ids: added.map((c) => c.id) };
 }
 
-/** Move a project's start: every case tied to it moves by the same days (PHDWin's Project Manager). */
+/** Move a project's start: every case tied to it moves by the same days (Project Manager). */
 export function moveProject(book: Book, projectId: string, start: string): Book {
   const p = (book.devProjects ?? []).find((x) => x.id === projectId);
   if (!p) return book;

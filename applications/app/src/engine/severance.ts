@@ -18,7 +18,7 @@ export const STATE_SEVERANCE: Record<string, StateSeverance> = {
       gas: 0.075,
       oilPerBbl: 0.0014375,
       gasPerMcf: 0.000667,
-      note: "4.6% oil, 7.5% gas, on market value, plus the regulatory fees PHDWin ships ($0.0014375/bbl, $0.000667/mcf).",
+      note: "4.6% oil, 7.5% gas, on market value, plus regulatory fees ($0.0014375/bbl, $0.000667/mcf).",
     },
     {
       low_producing_oil: {
@@ -247,7 +247,7 @@ export const STATE_SEVERANCE: Record<string, StateSeverance> = {
     gas: 0.35,
     note: "Production tax on net value; do not rely on this default.",
   }),
-  // The rest of the 33 states PHDWin ships, from NCSL's table of taxes on oil and gas production (unverified).
+  // The other states, from NCSL's table of taxes on oil and gas production (unverified).
   AZ: st("AZ", "Arizona", { oil: 0.03125, gas: 0.03125, note: "Transaction privilege tax, 3.125% of production." }),
   FL: st("FL", "Florida", { oil: 0.08, gas: 0, gasPerMcf: 0.219, note: "8% on oil; gas by the cents-per-mcf rate set each year." }, {
     small_well: { label: "Small well oil (under 100 bopd)", oil: 0.05, gas: 0 },

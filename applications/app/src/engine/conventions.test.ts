@@ -1,9 +1,9 @@
-// PHDWin conventions, checked against PHDWin 3.1's own output for its "Test Oil Well 1" practice case
+// Calendar conventions, checked against reference output for the "Test Oil Well 1" practice case
 // (December 2026 tour): 1,000 bbl a month, 22.196538% effective (tangent) decline, b 0.8, 100% WI, 75% NRI,
 // $65 flat, $4,000 a month, report and discount date 2026-12-01, Max Cum Cash Flow limit.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addMonths, type CaseEconInput, daysToMonthStart, discountFactors, integrate, type Market, PHDWIN_CONVENTIONS, runCase } from "./engine.ts";
+import { addMonths, type CaseEconInput, daysToMonthStart, discountFactors, integrate, type Market, CALENDAR_CONVENTIONS, runCase } from "./engine.ts";
 
 const near = (a: number, b: number, tol: number, msg?: string) =>
   assert.ok(Math.abs(a - b) <= tol, msg ?? `${a} not within ${tol} of ${b}`);
@@ -23,7 +23,7 @@ const phd = (over: Partial<CaseEconInput> = {}): CaseEconInput => ({
   startMonth: "2026-12",
   market: flat, deck, asOf: "2026-11-30", loeFixed: 4000, loeVarBoe: 0, overheadPerMonth: 0, capex: [], aroUsd: 0,
   econLimitUsd: 0, econLimit: { cut: "max", consecutiveMonths: 1 },
-  conventions: { ...PHDWIN_CONVENTIONS, discountDate: "2026-12-01" },
+  conventions: { ...CALENDAR_CONVENTIONS, discountDate: "2026-12-01" },
   ...over,
 });
 
@@ -32,14 +32,14 @@ test("integrate is exact enough for a decline curve over a month", () => {
   near(integrate((x) => Math.exp(-x), 0, 1), 1 - Math.exp(-1), 1e-14);
 });
 
-test("PHDWin monthly volumes: the exact integral over the calendar days", () => {
+test("Calendar monthly volumes: the exact integral over the calendar days", () => {
   const e = runCase(phd());
-  // PHDWin's monthly report for Test Oil Well 1, December 2026 to March 2027 (bbl).
+  // The reference monthly report for Test Oil Well 1, December 2026 to March 2027 (bbl).
   const want = [1007.769472224, 986.879735961, 874.058649393, 949.206803259];
   want.forEach((w, i) => near(e.rows[i]!.oil, w, 1e-6, `month ${i}: ${e.rows[i]!.oil} vs ${w}`));
 });
 
-test("PHDWin Test Oil Well 1: volumes, cash flow, PV10 and economic limit match", () => {
+test("Test Oil Well 1: volumes, cash flow, PV10 and economic limit match", () => {
   const e = runCase(phd());
   near(e.gross.oil / 1000, 94.404787068634, 1e-6);
   near(e.netCf / 1000, 3058.23336959591, 1e-5);
@@ -48,7 +48,7 @@ test("PHDWin Test Oil Well 1: volumes, cash flow, PV10 and economic limit match"
   near(e.revenue / 1000, 4602.23, 0.01);
 });
 
-test("PHDWin Practice Prospect 1: capital at the economic start is not discounted", () => {
+test("Practice Prospect 1: capital at the economic start is not discounted", () => {
   const e = runCase(phd({ capex: [{ month: "2026-12", usd: 400_000 }] }));
   near(e.netCf / 1000, 2658.23336959591, 1e-5);
   near(e.pv["10"]! / 1000, 1428.94387615943, 1e-5);

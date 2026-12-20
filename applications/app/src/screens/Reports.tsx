@@ -706,7 +706,7 @@ function Builder({ book, setBook, runs, onOpen }: Props) {
   );
 }
 
-// ---------- PHDWin's other reports, and report batches ----------
+// ---------- More reports, and report batches ----------
 
 const READY_IDS: Record<string, string> = {
   "ready:summary": "Reserves summary",

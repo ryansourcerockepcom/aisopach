@@ -73,7 +73,7 @@ export const BUILT_IN: GraphSetup[] = [
   { id: "rate-cumoil-semilog", name: "Rate vs cumulative oil, semi-log", builtIn: true, scale: "semilog", x: "cumOil", curves: DEFAULT_CURVES },
   { id: "rate-cumgas-semilog", name: "Rate vs cumulative gas, semi-log", builtIn: true, scale: "semilog", x: "cumGas", curves: DEFAULT_CURVES },
   { id: "rate-months-loglog", name: "Log-log rate vs months on production", builtIn: true, scale: "loglog", x: "months", curves: DEFAULT_CURVES },
-  // PHDWin's standard graphs: 30- and 70-year rate-time, and single-product plots.
+  // Standard graphs: 30- and 70-year rate-time, and single-product plots.
   { id: "rate-time-30y", name: "Rate vs time, 30 years", builtIn: true, scale: "semilog", x: "date", curves: DEFAULT_CURVES, years: 30 },
   { id: "rate-time-70y", name: "Rate vs time, 70 years", builtIn: true, scale: "semilog", x: "date", curves: DEFAULT_CURVES, years: 70 },
   { id: "oil-time-semilog", name: "Oil only, semi-log", builtIn: true, scale: "semilog", x: "date", curves: only("oil") },

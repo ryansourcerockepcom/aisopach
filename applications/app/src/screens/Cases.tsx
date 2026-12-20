@@ -73,7 +73,7 @@ export function Cases({ book, setBook, runs, open, setOpen, startPicked, scope, 
   };
   const keyRef = useRef({ c, step, st, order, setSt });
   keyRef.current = { c, step, st, order, setSt };
-  // PHDWin's keys: Page Up/Down step through the list, F9 bookmarks, Ctrl+F searches, Ctrl+Shift+L hides the list.
+  // Keys: Page Up/Down step through the list, F9 bookmarks, Ctrl+F searches, Ctrl+Shift+L hides the list.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = keyRef.current;
