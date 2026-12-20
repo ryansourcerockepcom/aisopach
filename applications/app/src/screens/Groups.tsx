@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { boe, boeUnit, getDisplay, usd } from "../format.ts";
 import { Answer, Term } from "../help.tsx";
 import { type CaseFigures, GROUP_FIELDS, type GroupField, type GroupRow, groupRows } from "../operators.ts";
-import type { Book, CaseRun } from "../workbench.ts";
+import { type Book, type CaseRun, outOfTotals } from "../workbench.ts";
 import { resourceClass, type ResourceClass } from "../engine/engine.ts";
 
 const TOTAL_CLASS: Record<ResourceClass, string> = { reserves: "3P", contingent: "3C", prospective: "3U" };
@@ -34,8 +34,11 @@ export function GroupsScreen({
     return m;
   }, [runs]);
   const cases = useMemo(
-    () => book.cases.filter((c) => resourceClass(c.category) === shownClass),
-    [book.cases, shownClass],
+    () => {
+      const out = outOfTotals(book, runs);
+      return book.cases.filter((c) => resourceClass(c.category) === shownClass && !out.has(c.id));
+    },
+    [book, runs, shownClass],
   );
   const rows = useMemo(() => groupRows(cases, figures, fields), [cases, figures, fields]);
   const byId = new Map(book.cases.map((c) => [c.id, c]));

@@ -116,6 +116,8 @@ export function bookCases(book: Book, set: CaseSet): { cases: BookCase[]; skippe
   const skipped: { name: string; why: string }[] = [];
   for (const c of zoneReady(book).book.cases) {
     if (!cats.includes(c.category)) continue;
+    // Group cases (sum plots, GELs, units) have no forecast of their own; their members run instead.
+    if (c.unit) continue;
     try {
       cases.push({
         id: c.id,
@@ -175,7 +177,9 @@ const sum = (xs: CaseEcon[], f: (e: CaseEcon) => number) => xs.reduce((a, e) => 
 
 export function runScenario(cases: BookCase[], sc: Scenario): ScenarioResult {
   const prepared = sc.stress ? cases.map((c) => ({ ...c, input: { ...c.input, deck: stressDeck(c.input.deck) } })) : cases;
-  const econ = [...evaluateBook(prepared, [], sc.adjust ? () => sc.adjust : undefined).values()];
+  const all = [...evaluateBook(prepared, [], sc.adjust ? () => sc.adjust : undefined).values()];
+  // A case that loses money counts as zero, as it does in the reserves totals.
+  const econ = all.filter((e) => e.netCf > 0 && e.lifeMonths > 0);
   return {
     key: sc.key,
     label: sc.label,
@@ -185,7 +189,7 @@ export function runScenario(cases: BookCase[], sc: Scenario): ScenarioResult {
     netCf: sum(econ, (e) => e.netCf),
     capex: sum(econ, (e) => e.capex),
     economic: econ.filter((e) => (e.pv["10"] ?? 0) > 0).length,
-    cases: econ.length,
+    cases: all.length,
   };
 }
 

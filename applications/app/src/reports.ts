@@ -29,7 +29,7 @@ import {
 import { attrOf, bookCases, GROUP_FIELDS, type GroupField } from "./operators.ts";
 import { deckFor, deckYears } from "./decks.ts";
 import { zoneReady } from "./zones.ts";
-import { type Book, type CaseRun, inputFor, INTEREST_LABEL, type WellCase } from "./workbench.ts";
+import { type Book, type CaseRun, inputFor, INTEREST_LABEL, outOfTotals, type WellCase } from "./workbench.ts";
 import type { XCell, XSheet } from "./xlsx.ts";
 
 // ---------- tables ----------
@@ -181,11 +181,14 @@ export function tableSheet(t: ReportTable, d: Display, preamble: string[] = []):
 export const reportedCategories = (book: Book): ResourceCategory[] =>
   RESOURCE_CATEGORIES.filter((k) => (book.settings.mode !== "sec" && !book.settings.ni51) || resourceClass(k) === "reserves");
 
-const ran = (book: Book, runs: Map<string, CaseRun>, cats?: ResourceCategory[] | null) =>
-  book.cases.flatMap((c) => {
+/** Cases with a run, in the categories; sum plots, replaced members and non-economic cases left out unless `all`. */
+const ran = (book: Book, runs: Map<string, CaseRun>, cats?: ResourceCategory[] | null, all = false) => {
+  const out = all ? new Set<string>() : outOfTotals(book, runs);
+  return book.cases.flatMap((c) => {
     const e = runs.get(c.id)?.econ;
-    return e && (!cats || cats.includes(c.category)) ? [{ c, e }] : [];
+    return e && !out.has(c.id) && (!cats || cats.includes(c.category)) ? [{ c, e }] : [];
   });
+};
 
 /** The book's basis in one line, printed under every report title. */
 export function basisLine(book: Book): string {
@@ -384,7 +387,7 @@ export function annualCashFlow(
   o: { cats?: ResourceCategory[] | null; caseId?: string | null; by?: "year" | "month" } = {},
 ): ReportTable {
   const by = o.by ?? "year";
-  const picked = ran(book, runs, o.cats ?? reportedCategories(book)).filter((x) => !o.caseId || x.c.id === o.caseId);
+  const picked = ran(book, runs, o.cats ?? reportedCategories(book), !!o.caseId).filter((x) => !o.caseId || x.c.id === o.caseId);
   const one = o.caseId ? picked[0]?.c : null;
   const what = one ? one.name : o.cats?.length === 1 ? `${o.cats[0]} (${RESOURCE_CATEGORY_LABEL[o.cats[0] as ResourceCategory]})` : o.cats ? o.cats.join(", ") : "All reported categories";
   return {
@@ -742,7 +745,7 @@ export function buildReport(book: Book, runs: Map<string, CaseRun>, spec: Report
 export function exportCases(book: Book, runs: Map<string, CaseRun>): ExportCase[] {
   // Behind-pipe zones export with their settled start and recompletion cost.
   const settled = new Map(zoneReady(book).book.cases.map((c) => [c.id, c]));
-  return ran(book, runs, reportedCategories(book)).flatMap(({ c, e }, i) => {
+  return ran(book, runs, reportedCategories(book), true).flatMap(({ c, e }, i) => {
     try {
       return [
         {

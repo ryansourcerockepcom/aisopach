@@ -11,7 +11,7 @@ import { attrOf, type GroupField } from "./operators.ts";
 import { SECTIONS, SECTION_LABEL, useLabel, versionFor } from "./qualifiers.ts";
 import type { ReportTable, Row } from "./reports.ts";
 import { UNIT_LABEL } from "./units.ts";
-import type { Book, CaseRun, WellCase } from "./workbench.ts";
+import { type Book, type CaseRun, outOfTotals, type WellCase } from "./workbench.ts";
 
 export type MoreId =
   | "waterfall"
@@ -63,7 +63,10 @@ export const MORE_REPORTS: { id: MoreId; label: string; what: string }[] = [
   { id: "membership", label: "Scenario membership", what: "Which version of each section every well runs on" },
 ];
 
-const live = (book: Book, runs: Map<string, CaseRun>) => book.cases.filter((c) => runs.get(c.id)?.econ && !c.report?.skip);
+const live = (book: Book, runs: Map<string, CaseRun>) => {
+  const out = outOfTotals(book, runs);
+  return book.cases.filter((c) => runs.get(c.id)?.econ && !c.report?.skip && !out.has(c.id));
+};
 const catIdx = (k: string) => (RESOURCE_CATEGORIES as readonly string[]).indexOf(k);
 const byCat = (a: WellCase, b: WellCase) => catIdx(a.category) - catIdx(b.category) || a.name.localeCompare(b.name);
 const yearOf = (m: string) => m.slice(0, 4);

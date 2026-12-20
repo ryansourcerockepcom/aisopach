@@ -722,12 +722,25 @@ export function leaseLimits(book: Book, runs: Map<string, CaseRun>): Map<string,
   return out;
 }
 
+/**
+ * Cases kept out of every total: members a group reports instead, graph-only groups (sum plots),
+ * and non-economic cases, which PHDWin and reserves practice count as zero, not as a loss.
+ */
+export function outOfTotals(book: Book, runs: Map<string, CaseRun>): Set<string> {
+  const out = leftOutOfTotals(book);
+  for (const c of book.cases) {
+    const e = runs.get(c.id)?.econ;
+    if (e && !(e.netCf > 0 && e.lifeMonths > 0)) out.add(c.id);
+  }
+  return out;
+}
+
 /** The dashboard for some of the book's wells (a field, a lease, one well), or all of them. */
 export function dashboardOf(book: Book, runs: Map<string, CaseRun>, ids?: Iterable<string>): Dashboard {
   const s = book.settings;
   const only = ids ? new Set(ids) : null;
   // Members a group reports instead, and graph-only groups, stay out of the totals.
-  const out = leftOutOfTotals(book);
+  const out = outOfTotals(book, runs);
   const inputs = book.cases.flatMap((c) => {
     if (only && !only.has(c.id)) return [];
     if (out.has(c.id) && !(only && only.size === 1)) return [];
