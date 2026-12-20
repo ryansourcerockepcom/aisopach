@@ -3393,3 +3393,169 @@ table.invest td.num input {
 table.invest tfoot td {
   font-weight: 600;
 }
+
+/* Case list tools (PHDWin's Sorts, Filters, Search, bookmarks and views) */
+.listtools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.listtools.compact {
+  margin: 6px 6px 4px;
+}
+.listtools .lt-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.listtools .lt-pick {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--fog);
+}
+.listtools .lt-pick select {
+  max-width: 150px;
+}
+.listtools.compact .lt-pick select {
+  max-width: 95px;
+}
+.listtools .search {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}
+.listtools .lt-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fog);
+}
+.listtools .lt-opts {
+  font-size: 12px;
+}
+button.mini,
+select.mini {
+  padding: 2px 7px;
+  font-size: 12px;
+  min-height: 0;
+}
+button.mini.on {
+  background: var(--phos-g);
+  font-weight: 600;
+}
+.wellsplit.nopane {
+  grid-template-columns: minmax(0, 1fr);
+}
+.wellpane tr.grp td,
+table.grid tr.grp td {
+  background: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+.caret {
+  display: inline-block;
+  width: 1em;
+  color: var(--fog);
+}
+.star {
+  color: #d29a00;
+  margin-right: 3px;
+}
+.wellpane tr.on td.n {
+  box-shadow: inset 3px 0 0 #2e9d4a;
+}
+.wellpane .count kbd,
+.rowmenu kbd {
+  font-size: 10.5px;
+  padding: 0 3px;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: #fff;
+}
+.rowmenu {
+  position: fixed;
+  z-index: 60;
+  min-width: 230px;
+  background: #fff;
+  border: 1px solid #9aa5b1;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  padding: 3px 0;
+  display: flex;
+  flex-direction: column;
+}
+.rowmenu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 5px 12px;
+  font-size: 13px;
+  border-radius: 0;
+}
+.rowmenu button:hover {
+  background: var(--phos-g);
+}
+.rowmenu button.danger {
+  color: #b3261e;
+}
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(20, 26, 33, 0.35);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8vh;
+}
+.modal-box {
+  background: #fff;
+  border: 1px solid #9aa5b1;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  padding: 16px 20px;
+  width: min(720px, 94vw);
+  max-height: 80vh;
+  overflow: auto;
+}
+.modal-box h2 {
+  margin-top: 0;
+}
+.row.end {
+  justify-content: flex-end;
+}
+.rulegroup {
+  border-left: 3px solid var(--rule);
+  padding: 4px 0 4px 10px;
+  margin: 4px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.rulegroup.d1 {
+  border-left-color: #8fb3d9;
+}
+.rulegroup.d2 {
+  border-left-color: #d9b38f;
+}
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.foot .cell.strong {
+  font-weight: 700;
+  color: var(--ink, #1b232b);
+}
+.foot .cell.ok {
+  color: #1d7a37;
+}

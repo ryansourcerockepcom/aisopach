@@ -58,6 +58,7 @@ import { type Zone, zoneReady } from "./zones.ts";
 import type { ReportSpec } from "./reports.ts";
 import { syncOrg } from "./org.ts";
 import type { WellLocation } from "./coords.ts";
+import type { CaseListState } from "./caselist.ts";
 
 export interface WellCase {
   id: string;
@@ -398,6 +399,8 @@ export interface Book {
   progress?: Record<string, boolean>;
   /** The job this project is for (workflow.ts), so Home's guide opens on it. */
   job?: string;
+  /** The case list's saved sorts, filters and views, the ones in use, and bookmarks (caselist.ts). */
+  caseList?: CaseListState;
 }
 
 export const DEFAULT_MARKET: Market = {

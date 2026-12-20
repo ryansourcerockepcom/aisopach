@@ -23,7 +23,9 @@ import { MassEditScreen } from "./screens/MassEdit.tsx";
 import { TeamScreen } from "./screens/Team.tsx";
 import { CapitalScreen } from "./screens/Capital.tsx";
 import { ReviewScreen } from "./screens/Review.tsx";
-import { useLabel } from "./qualifiers.ts";
+import { SECTION_LABEL, SECTIONS, useLabel, versionFor } from "./qualifiers.ts";
+import { isCommercial } from "./caselist.ts";
+import { usd as usdText } from "./format.ts";
 import { CanadaScreen } from "./screens/Canada.tsx";
 import { RiskScreen } from "./screens/Risk.tsx";
 import { ScenariosScreen } from "./screens/Scenarios.tsx";
@@ -38,7 +40,7 @@ import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
 import { SignIn } from "./screens/SignIn.tsx";
 import { TypeCurvesScreen } from "./screens/TypeCurves.tsx";
-import { type Book, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
+import { type Book, type CaseRun, demoBook, emptyBook, evaluate, withDefaults } from "./workbench.ts";
 import { syncOrg } from "./org.ts";
 import { projectLook } from "./projecticons.ts";
 import { createProject, loadIndex, openProject, type ProjectIndex, readBook, renameProject, setProjectLook, writeBook } from "./projects.ts";
@@ -891,6 +893,7 @@ function Workbench({
         {tab === "requests" && session && isAdmin && <FeedbackAdmin session={session} />}
       </main>
       <footer className="foot">
+        {tab === "cases" && open && caseFoot(book, open, ev.runs)}
         <span className="cell">{book.cases.length} wells</span>
         <span className="cell">Effective {book.settings.asOf}</span>
         <span className="cell">{book.settings.ni51 ? "NI 51-101" : book.settings.mode === "sec" ? "SEC" : "SPE-PRMS"}</span>
@@ -911,5 +914,33 @@ function Workbench({
         </div>
       </div>
     </div>
+  );
+}
+
+/** PHDWin's status bar for the active case: name, type, discounted value, Commercial or not, economic limit, life,
+ * and the version (qualifier) each section runs on. It recalculates as inputs change, before anything is saved. */
+function caseFoot(book: Book, id: string, runs: Map<string, CaseRun>) {
+  const c = book.cases.find((x) => x.id === id);
+  if (!c) return null;
+  const r = runs.get(id);
+  const e = r?.econ;
+  const kind = c.zone ? "Behind-pipe zone" : c.history.length ? "Producing" : "Undeveloped";
+  const used = SECTIONS.map((s) => [s, versionFor(c, s, book.settings.qualifiers)] as const).filter(([, v]) => !!v);
+  return (
+    <>
+      <span className="cell strong" title="Active case">{c.name}</span>
+      <span className="cell">{kind}</span>
+      {e ? (
+        <>
+          <span className="cell" title="Discounted at 10%">PV10 {usdText(e.pv["10"] ?? 0)}</span>
+          <span className={`cell ${isCommercial(r) ? "ok" : "warn"}`}>{isCommercial(r) ? "Commercial" : "Non-economic"}</span>
+          <span className="cell" title="Economic limit: the last month the case produces">ECL {e.lastMonth ?? "none"}</span>
+          <span className="cell">Life {(e.lifeMonths / 12).toFixed(1)} yr</span>
+        </>
+      ) : (
+        <span className="cell warn">{r?.error ?? "Not run"}</span>
+      )}
+      {used.length ? <span className="cell" title="Versions this case runs on">{used.map(([s, v]) => `${SECTION_LABEL[s]}: ${v}`).join(" · ")}</span> : null}
+    </>
   );
 }
