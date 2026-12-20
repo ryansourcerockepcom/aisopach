@@ -2094,6 +2094,12 @@ pub struct TaxRow {
     pub income_tax: f64,
     pub carryforward_used: f64,
 }
+fn idc_of(r: &EconRow, p: &IncomeTaxParams) -> f64 {
+    match r.capex_split {
+        Some((cap, idc)) => idc + (r.capex - cap) * p.idc_pct,
+        None => r.capex * p.idc_pct,
+    }
+}
 pub fn income_tax_rows(
     rows: &[EconRow],
     p: &IncomeTaxParams,
@@ -2114,8 +2120,8 @@ pub fn income_tax_rows(
         if capex <= 0.0 {
             continue;
         }
-        let tangible = capex * (1.0 - p.idc_pct);
-        let idc = capex * p.idc_pct;
+        let idc = idc_of(row, p);
+        let tangible = capex - idc;
         let deferred_idc = idc * (1.0 - p.idc_expense_pct);
         for k in 0..60 {
             if i + k < rows.len() {
@@ -2139,7 +2145,7 @@ pub fn income_tax_rows(
         .enumerate()
         .map(|(i, r)| {
             let idc_expense = if r.capex > 0.0 {
-                r.capex * p.idc_pct * p.idc_expense_pct
+                idc_of(r, p) * p.idc_expense_pct
             } else {
                 0.0
             };
@@ -2249,6 +2255,8 @@ pub enum LimitCut {
     #[default]
     First,
     Last,
+    /// Stop where cumulative cash flow peaks (PHDWin's Max Cum Cash Flow).
+    Max,
 }
 /// Ruling 63: all fifteen knobs, each neutral by default. Scenarios never touch the case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -2451,6 +2459,191 @@ pub struct CapexEntry {
     pub note: Option<String>,
     /// `escalate !== false`.
     pub escalate: bool,
+    /// The intangible (IDC) share of this investment for income tax; `None` uses the tax's IDC share.
+    pub intangible_pct: Option<f64>,
+}
+/// How volumes and discounting are figured (see the TypeScript `Conventions`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VolumeConv {
+    #[default]
+    Midpoint,
+    Calendar,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DiscountConv {
+    #[default]
+    MidMonth,
+    EndMonth,
+    Continuous,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Conventions {
+    pub volumes: VolumeConv,
+    pub discount: DiscountConv,
+    /// Days since 1970-01-01 of the discount date; `None`: the first day of the first forecast month.
+    pub discount_day: Option<i64>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Multipliers {
+    pub case: f64,
+    pub oil: f64,
+    pub gas: f64,
+    pub water: f64,
+}
+impl Default for Multipliers {
+    fn default() -> Self {
+        Self {
+            case: 1.0,
+            oil: 1.0,
+            gas: 1.0,
+            water: 1.0,
+        }
+    }
+}
+/// Days since 1970-01-01 of a civil date.
+pub fn day_number(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+/// Days since 1970-01-01 of the first day of month index `i` (see `to_index`).
+pub fn month_day(i: i32) -> i64 {
+    day_number(
+        i64::from(i.div_euclid(12)),
+        i64::from(i.rem_euclid(12) + 1),
+        1,
+    )
+}
+/// Days since 1970-01-01 of a date "YYYY-MM-DD".
+pub fn date_day(d: &str) -> i64 {
+    let y: i64 = d.get(..4).and_then(|s| s.parse().ok()).unwrap_or(1970);
+    let m: i64 = d.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let dd: i64 = d.get(8..10).and_then(|s| s.parse().ok()).unwrap_or(1);
+    day_number(y, m, dd)
+}
+const GL_X: [f64; 5] = [
+    -0.906179845938664,
+    -0.5384693101056831,
+    0.0,
+    0.5384693101056831,
+    0.906179845938664,
+];
+const GL_W: [f64; 5] = [
+    0.23692688505618908,
+    0.47862867049936647,
+    0.5688888888888889,
+    0.47862867049936647,
+    0.23692688505618908,
+];
+/// Integral of f from a to b (five-point Gauss-Legendre in two halves), as the TypeScript `integrate`.
+pub fn integrate(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
+    let mut out = 0.0;
+    let half = (b - a) / 2.0;
+    for (lo, hi) in [(a, a + half), (a + half, b)] {
+        let c = (lo + hi) / 2.0;
+        let h = (hi - lo) / 2.0;
+        for k in 0..5 {
+            out += GL_W[k] * f(c + h * GL_X[k]) * h;
+        }
+    }
+    out
+}
+/// Discount factors for cash at the end of each row's month and capital at its start (TypeScript `discountFactors`).
+pub fn discount_factors(months: &[i32], rate: f64, conv: &Conventions) -> (Vec<f64>, Vec<f64>) {
+    if conv.discount == DiscountConv::MidMonth {
+        let mr = (1.0 + rate).powf(1.0 / 12.0) - 1.0;
+        let f: Vec<f64> = (0..months.len())
+            .map(|i| 1.0 / (1.0 + mr).powf(i as f64 + 0.5))
+            .collect();
+        return (f.clone(), f);
+    }
+    let d0 = conv
+        .discount_day
+        .unwrap_or_else(|| months.first().map_or(0, |m| month_day(*m)));
+    let fac = |days: i64| {
+        let d = days as f64;
+        if conv.discount == DiscountConv::Continuous {
+            (-rate * d / 365.25).exp()
+        } else {
+            (1.0 + rate).powf(-d / 365.25)
+        }
+    };
+    (
+        months.iter().map(|m| fac(month_day(m + 1) - d0)).collect(),
+        months.iter().map(|m| fac(month_day(*m) - d0)).collect(),
+    )
+}
+/// Present value of rows' flows, capital split out to sit at the start of its month (TypeScript `pvRows`).
+pub fn pv_rows(months: &[i32], capex: &[f64], flow: &[f64], rate: f64, conv: &Conventions) -> f64 {
+    if conv.discount == DiscountConv::MidMonth {
+        return pv_of(flow, rate);
+    }
+    let (cash, cap) = discount_factors(months, rate, conv);
+    let mut out = 0.0;
+    for i in 0..flow.len() {
+        out += (flow[i] + capex[i]) * cash[i] - capex[i] * cap[i];
+    }
+    out
+}
+fn irr_rows(months: &[i32], capex: &[f64], flow: &[f64], conv: &Conventions) -> Option<f64> {
+    if !flow.iter().any(|x| *x < 0.0) || !flow.iter().any(|x| *x > 0.0) {
+        return None;
+    }
+    let f = |r: f64| pv_rows(months, capex, flow, r, conv);
+    let (mut lo, mut hi) = (-0.99, IRR_CEILING);
+    if f(hi) > 0.0 {
+        return Some(IRR_CEILING);
+    }
+    if f(lo) < 0.0 {
+        return None;
+    }
+    for _ in 0..200 {
+        let m = (lo + hi) / 2.0;
+        if f(m) > 0.0 {
+            lo = m;
+        } else {
+            hi = m;
+        }
+    }
+    Some(((lo + hi) / 2.0).min(IRR_CEILING).max(-0.9999))
+}
+/// Scale a case by its case multiplier: costs and capital here, volumes (folded into the product multipliers) in
+/// the monthly loop. As the TypeScript `scaleCase`.
+fn scale_case(c: &CaseEconInput) -> Option<CaseEconInput> {
+    let k = c.multipliers.case;
+    if k == 1.0 || k.is_nan() || k < 0.0 {
+        return None;
+    }
+    let mut o = c.clone();
+    o.loe_fixed *= k;
+    o.overhead_per_month *= k;
+    o.aro_usd *= k;
+    o.salvage_usd *= k;
+    for x in &mut o.capex {
+        x.usd *= k;
+    }
+    for x in &mut o.cost_steps {
+        x.loe_fixed = x.loe_fixed.map(|v| v * k);
+        x.overhead_per_month = x.overhead_per_month.map(|v| v * k);
+    }
+    for a in &mut o.adds {
+        for x in &mut a.capex {
+            x.1 *= k;
+        }
+        a.loe_delta_month *= k;
+        a.aro_delta_usd *= k;
+    }
+    o.multipliers = Multipliers {
+        case: 1.0,
+        oil: c.multipliers.oil * k,
+        gas: c.multipliers.gas * k,
+        water: c.multipliers.water * k,
+    };
+    Some(o)
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProjectAdd {
@@ -2520,6 +2713,8 @@ pub struct CaseEconInput {
     pub esc_start: Option<String>,
     /// A net profits interest this working interest pays.
     pub npi: Option<NpiBurden>,
+    pub conventions: Conventions,
+    pub multipliers: Multipliers,
 }
 
 // ---------- economics over time (release 2) ----------
@@ -2697,6 +2892,8 @@ pub struct EconRow {
     pub crown: f64,
     /// The net profits interest paid this month, US dollars, included in `taxes`.
     pub npi: f64,
+    /// Capital this month that carries its own intangible share, and that intangible amount (income tax).
+    pub capex_split: Option<(f64, f64)>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gross {
@@ -2940,7 +3137,24 @@ fn run_to_last_profit(
     let excl = over.exclude_overhead.unwrap_or(false);
     let mut last: Option<usize> = None;
     let mut produced_after = false;
+    let max_cut = over.cut == Some(LimitCut::Max);
+    let mut cum_cf = 0.0;
+    let mut best = f64::NEG_INFINITY;
     for (i, r) in free.rows.iter().enumerate() {
+        if max_cut {
+            cum_cf += r.net_cf + if excl { r.overhead } else { 0.0 } + r.aro - r.salvage + loss;
+            if !(r.oil > 0.0 || r.gas > 0.0) {
+                continue;
+            }
+            if cum_cf >= best || i < min_life {
+                best = best.max(cum_cf);
+                last = Some(i);
+                produced_after = false;
+            } else {
+                produced_after = true;
+            }
+            continue;
+        }
         if !(r.oil > 0.0 || r.gas > 0.0) {
             continue;
         }
@@ -2968,20 +3182,27 @@ fn run_to_last_profit(
         ..rest
     });
     let mut out = run_case(&again)?;
-    out.limit_reason = Some(format!(
-        "the last month that clears the cash-flow limit is {}",
-        free.rows[last].month
-    ));
+    out.limit_reason = Some(if max_cut {
+        format!("cumulative cash flow peaks in {}", free.rows[last].month)
+    } else {
+        format!(
+            "the last month that clears the cash-flow limit is {}",
+            free.rows[last].month
+        )
+    });
     Ok(out)
 }
 
-pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
+pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
+    let scaled = scale_case(input);
+    let c = scaled.as_ref().unwrap_or(input);
     let knobs = c.knobs.unwrap_or(DEFAULT_KNOBS);
     validate_streams(c, &knobs)?;
     let over = c.econ_limit.unwrap_or_default();
     let lim_mode = over.mode.unwrap_or(LimitMode::Cashflow);
     let lim_loss = over.loss_usd.unwrap_or(c.econ_limit_usd);
-    if over.cut == Some(LimitCut::Last) && matches!(lim_mode, LimitMode::Cashflow | LimitMode::Both)
+    if matches!(over.cut, Some(LimitCut::Last | LimitCut::Max))
+        && matches!(lim_mode, LimitMode::Cashflow | LimitMode::Both)
     {
         return run_to_last_profit(c, over, lim_mode, lim_loss);
     }
@@ -3064,26 +3285,36 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
     let price = DeckReader::new(&c.deck, c.deck_extend)?;
     let mut warnings: Vec<String> = Vec::new();
 
-    let mut capex_by: HashMap<i32, Vec<(f64, bool)>> = HashMap::new();
-    let mut push_cap = |month: &str, usd: f64, escalate: bool| {
+    let mut capex_by: HashMap<i32, Vec<(f64, bool, Option<f64>)>> = HashMap::new();
+    let mut push_cap = |month: &str, usd: f64, escalate: bool, idc: Option<f64>| {
         let k = to_index(ym(month)) + delay;
         capex_by
             .entry(k)
             .or_default()
-            .push((usd * cap_mult, escalate));
+            .push((usd * cap_mult, escalate, idc));
     };
     for k in &c.capex {
         if !k.month.is_empty() {
-            push_cap(&k.month, k.usd, k.escalate);
+            push_cap(&k.month, k.usd, k.escalate, k.intangible_pct);
         }
     }
     for a in &c.adds {
         for (month, usd) in &a.capex {
             if !month.is_empty() {
-                push_cap(month, *usd, true);
+                push_cap(month, *usd, true, None);
             }
         }
     }
+    let calendar = c.conventions.volumes == VolumeConv::Calendar;
+    let (k_oil, k_gas, k_water) = (c.multipliers.oil, c.multipliers.gas, c.multipliers.water);
+    // A month's volume of a stream whose clock starts at month index `clock`, t months in.
+    let vol_of = |rate: &dyn Fn(f64) -> f64, clock: i32, t: f64, mi: i32, days: f64| -> f64 {
+        if !calendar {
+            return rate(t + 0.5) * days;
+        }
+        let a = (month_day(mi) - month_day(clock)) as f64 / DAYS_PER_MONTH;
+        integrate(rate, a, a + days / DAYS_PER_MONTH) * DAYS_PER_MONTH
+    };
     let capex_last = capex_by.keys().copied().max();
 
     // Ruling 63: decline knobs reach a segmented stream's arps segments, not its flat, ramp or linear
@@ -3247,9 +3478,19 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
         // Ruling 58, defect 22: a cost-free interest never bears capital.
         let capex = capex_by.get(&mi).map_or(0.0, |list| {
             list.iter()
-                .map(|(usd, escalate)| usd * if *escalate { e_cap } else { 1.0 })
+                .map(|(usd, escalate, _)| usd * if *escalate { e_cap } else { 1.0 })
                 .sum::<f64>()
         }) * if is_wi { cap_wi } else { 0.0 };
+        let mut capex_split: Option<(f64, f64)> = None;
+        if is_wi {
+            for (usd, escalate, idc) in capex_by.get(&mi).into_iter().flatten() {
+                if let Some(share) = idc {
+                    let amt = usd * if *escalate { e_cap } else { 1.0 } * cap_wi;
+                    let (c0, i0) = capex_split.unwrap_or((0.0, 0.0));
+                    capex_split = Some((c0 + amt, i0 + amt * share));
+                }
+            }
+        }
 
         // Ruling 59: lease_end. Revenue stops from that month; a working interest books ARO there.
         let mut book_aro = false;
@@ -3276,17 +3517,21 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
         let mut gas = 0.0;
         let mut water = 0.0;
         if !dead && t >= 0 {
-            oil = model_rate(&oil_s, tf + 0.5) * days * vol_mult;
+            oil = vol_of(&|x| model_rate(&oil_s, x), clock_start, tf, mi, days) * vol_mult * k_oil;
             gas = match trend_at(ratios.gor.as_ref(), tf) {
                 Some(gor) => (oil * gor) / 1000.0,
-                None => model_rate(&gas_s, tf + 0.5) * days * vol_mult,
+                None => {
+                    vol_of(&|x| model_rate(&gas_s, x), clock_start, tf, mi, days) * vol_mult * k_gas
+                }
             };
             let wor = trend_at(ratios.wor.as_ref(), tf);
             let wcut = trend_at(ratios.water_cut.as_ref(), tf);
             water = (match (wor, wcut, &water_s) {
                 (Some(w), _, _) => oil * w,
                 (None, Some(cut), _) if cut < 1.0 => (oil * cut) / (1.0 - cut),
-                (_, _, Some(ws)) => model_rate(ws, tf + 0.5) * days,
+                (_, _, Some(ws)) => {
+                    vol_of(&|x| model_rate(ws, x), clock_start, tf, mi, days) * k_water
+                }
                 _ => 0.0,
             }) * water_mult;
         }
@@ -3299,8 +3544,15 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             }
             let jf = f64::from(jt);
             if !dead {
-                oil += rate_at(&a.oil, jf + 0.5) * days * a.risk * vol_mult;
-                gas += rate_at(&a.gas, jf + 0.5) * days * a.risk * vol_mult;
+                let a_clock = to_index(&a.first_prod_month) + delay;
+                oil += vol_of(&|x| rate_at(&a.oil, x), a_clock, jf, mi, days)
+                    * a.risk
+                    * vol_mult
+                    * k_oil;
+                gas += vol_of(&|x| rate_at(&a.gas, x), a_clock, jf, mi, days)
+                    * a.risk
+                    * vol_mult
+                    * k_gas;
                 if a.arrest_pct > 0.0 && t >= 0 {
                     let t_job = tf - jf;
                     let slowed = t_job + (1.0 - a.arrest_pct) * jf;
@@ -3310,8 +3562,8 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
                     let held_g = (model_rate(&gas_s, slowed + 0.5) - model_rate(&gas_s, tf + 0.5))
                         .max(0.0)
                         * days;
-                    oil += held_o * a.risk * vol_mult;
-                    gas += held_g * a.risk * vol_mult;
+                    oil += held_o * a.risk * vol_mult * k_oil;
+                    gas += held_g * a.risk * vol_mult * k_gas;
                 }
                 add_loe += a.loe_delta_month;
             }
@@ -3598,6 +3850,7 @@ pub fn run_case(c: &CaseEconInput) -> EResult<CaseEcon> {
             payout: false,
             crown: crown_usd,
             npi: npi_paid,
+            capex_split: if capex > 0.0 { capex_split } else { None },
         });
         let _ = spent;
         if dead && capex_last.is_none_or(|k| k <= mi) {
@@ -3667,26 +3920,37 @@ pub fn finish_case(
     let at_flow: Vec<f64> = rows.iter().map(|x| x.at_cf).collect();
     let mut pv = PvMap::new();
     let mut at_pv = PvMap::new();
+    let conv = &c.conventions;
+    let months: Vec<i32> = rows.iter().map(|r| to_index(&r.month)).collect();
+    let capexs: Vec<f64> = rows.iter().map(|r| r.capex).collect();
     for r in rates {
         let key = js_round(r * 100.0) as u32;
-        pv.insert(key, pv_of(&net_flow, *r));
-        at_pv.insert(key, pv_of(&at_flow, *r));
+        pv.insert(key, pv_rows(&months, &capexs, &net_flow, *r, conv));
+        at_pv.insert(key, pv_rows(&months, &capexs, &at_flow, *r, conv));
     }
-    let mr10 = 1.1f64.powf(1.0 / 12.0) - 1.0;
+    let (f10_cash, f10_cap) = discount_factors(&months, 0.1, conv);
     let mut dcum = 0.0;
     let mut dspent = 0.0;
     let mut disc_payout: Option<usize> = None;
     for (i, r) in rows.iter().enumerate() {
-        dcum += r.net_cf / (1.0 + mr10).powf(i as f64 + 0.5);
+        dcum += (r.net_cf + r.capex) * f10_cash[i] - r.capex * f10_cap[i];
         dspent += r.capex;
         if dspent > 0.0 && dcum >= 0.0 && i > 0 {
             disc_payout = Some(i);
             break;
         }
     }
-    let irr = irr_monthly(&net_flow);
+    let plain = conv.discount == DiscountConv::MidMonth;
+    let irr_of = |flow: &[f64]| {
+        if plain {
+            irr_monthly(flow)
+        } else {
+            irr_rows(&months, &capexs, flow, conv)
+        }
+    };
+    let irr = irr_of(&net_flow);
     let at_irr = if taxing.is_some() {
-        irr_monthly(&at_flow)
+        irr_of(&at_flow)
     } else {
         irr
     };

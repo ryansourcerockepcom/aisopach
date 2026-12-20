@@ -3378,3 +3378,18 @@ td.projcell form.row {
   font-weight: 600;
   pointer-events: none;
 }
+
+/* Investments grid on the Costs tab (PHDWin's Investments form). */
+table.invest input,
+table.invest select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+table.invest td.num input {
+  text-align: right;
+  max-width: 9em;
+}
+table.invest tfoot td {
+  font-weight: 600;
+}

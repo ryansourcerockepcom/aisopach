@@ -43,6 +43,9 @@ import {
   type ResourceCategory,
   runCase,
   runGroup,
+  RATES,
+  type Conventions,
+  type Multipliers,
 } from "./engine/engine.ts";
 import { type Layout, type Mapping, analyzeText, type ProdRec } from "./engine/parse.ts";
 import type { BankTerms, Booking } from "./banks.ts";
@@ -133,13 +136,30 @@ export interface WellCase {
   projects?: WellProject[];
   /** How this well shows in reports: left out, no volumes, no money, gross kept out of totals (exportsuite.ts). */
   report?: ReportFlags | null;
-  capex: { month: string; usd: number; note?: string }[];
+  capex: Investment[];
   loeFixed: number;
   loeVarBoe: number;
   meta: CaseClassMeta;
   /** The file it came from. */
   source: string;
 }
+
+/** One investment: a month and amount, with PHDWin's detail (category, tangible and intangible split, multiplier). */
+export interface Investment {
+  month: string;
+  /** Total, 8/8, before the multiplier: tangible plus intangible when those are given. */
+  usd: number;
+  note?: string;
+  /** Drilling, Completion, Facilities, Workover, Leasehold, Plugging, Other (or the project's own). */
+  category?: string | null;
+  /** The intangible (IDC) share, 0 to 1; missing uses the tax's default share. */
+  intangiblePct?: number | null;
+  /** Applied to the amount (0.5 for a half share, 2 for two wells). */
+  mult?: number | null;
+  /** Days after the first of the month the asset goes into service (for reports; money is booked in the month). */
+  inServiceDays?: number | null;
+}
+export const INVESTMENT_CATEGORIES = ["Drilling", "Completion", "Facilities", "Workover", "Recompletion", "Leasehold", "Plugging", "Other"];
 
 /** How each stream is forecast. Missing means fitted to history (or the type curve, for a well not yet drilled). */
 export type StreamMethod = "fit" | "manual" | "segments" | "ratio";
@@ -185,6 +205,8 @@ export interface WellEcon {
   escStart?: string | null;
   /** A net profits interest this well's working interest pays. */
   npi?: NpiBurden | null;
+  /** Case multiplier (identical wells) and per-product volume multipliers (PHDWin's Eco Options). */
+  multipliers?: Multipliers | null;
 }
 export interface Reversion {
   trigger: "payout" | "month" | "irr" | "volume";
@@ -248,6 +270,17 @@ export interface Settings {
   jurisdiction?: { country?: string; state?: string };
   /** Settings sections someone has checked for this project: when, by whom, and what they held then. */
   checked?: Record<string, { at: string; by: string; sig: string }>;
+  /** How volumes and discounting are figured: the engine's mid-month defaults, or PHDWin's (calendar days, continuous). */
+  conventions?: Conventions | null;
+  /** The present worth profile: discount rates (fractions) shown on reports, on top of the standard ones. */
+  pwRates?: number[] | null;
+}
+
+/** The rates every run carries: the standard ones plus the project's present worth profile, in order. */
+export function ratesFor(s: Settings): number[] {
+  const out = new Set<number>(RATES);
+  for (const r of s.pwRates ?? []) if (Number.isFinite(r) && r >= 0 && r <= 1) out.add(Math.round(r * 100) / 100);
+  return [...out].sort((a, b) => a - b);
 }
 
 /** Market terms for the wells in an area; a well picks its area, or the first area that matches it. */
@@ -541,7 +574,12 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     loeFixed: c.loeFixed,
     loeVarBoe: c.loeVarBoe,
     overheadPerMonth: costFree ? 0 : (e.overheadPerMonth ?? 0),
-    capex: c.capex,
+    capex: c.capex.map((k) => ({
+      month: k.month,
+      usd: k.usd * (k.mult ?? 1),
+      ...(k.note ? { note: k.note } : {}),
+      ...(k.intangiblePct != null ? { intangiblePct: k.intangiblePct } : {}),
+    })),
     aroUsd: costFree ? 0 : (e.aroUsd ?? 0),
     salvageUsd: costFree ? 0 : (e.salvageUsd ?? 0),
     econLimitUsd: 0,
@@ -556,6 +594,9 @@ export function inputFor(c: WellCase, s: Settings, forecast: ForecastParams = fo
     cumGas: c.history.reduce((a, h) => a + h.gas, 0),
     crown: c.canada ? crownSpecFor(c, canadaSettings(s)) : null,
     adds: addsOf(c.projects),
+    rates: ratesFor(s),
+    ...(s.conventions ? { conventions: s.conventions } : {}),
+    ...(e.multipliers ? { multipliers: e.multipliers } : {}),
     ...overTime(c, s, costFree),
   };
 }
