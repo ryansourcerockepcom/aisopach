@@ -3728,3 +3728,205 @@ ul.checks { list-style: none; padding-left: 0; }
   grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
   gap: 8px;
 }
+
+/* ---------- Buttons: one rounded, raised style for everything you press, in every look ----------
+   A soft top-lit gradient, a light inner highlight along the top edge and a small drop shadow give each button
+   relief; it lifts a pixel on hover and presses in when clicked. Links, tabs, menus, the explorer and tree rows
+   are left flat, because they read as text and lists, not buttons. Each look sets the colours below.
+   The shared rules sit inside :where() behind a repeated :root, so they beat the looks' plain button rules above
+   while any more specific rule (a coloured or charcoal button somewhere) still wins. */
+:root {
+  --btn-r: 10px;
+  --btn-face: linear-gradient(#1a2e32, #0f1e21);
+  --btn-face-hover: linear-gradient(#21393e, #132629);
+  --btn-face-down: linear-gradient(#0c181a, #132427);
+  --btn-edge: #26393d;
+  --btn-edge-hover: #3d5a5f;
+  --btn-hi: rgb(255 255 255 / 9%);
+  --btn-shadow: rgb(0 0 0 / 45%);
+  --btn-pri: linear-gradient(#5cf096, #25c967);
+  --btn-pri-hover: linear-gradient(#74f5a8, #2fd672);
+  --btn-pri-edge: #1ea85a;
+  --btn-pri-glow: rgb(52 226 122 / 35%);
+  --btn-pri-ink: var(--ink-0);
+}
+:root[data-look="classic"] {
+  --btn-r: 8px;
+  --btn-face: linear-gradient(#ffffff, #e6eaee);
+  --btn-face-hover: linear-gradient(#f6fbff, #dbeafa);
+  --btn-face-down: linear-gradient(#dfe5eb, #eef1f4);
+  --btn-edge: #b3bdc7;
+  --btn-edge-hover: #5b95c6;
+  --btn-hi: rgb(255 255 255 / 95%);
+  --btn-shadow: rgb(20 40 60 / 18%);
+  --btn-pri: linear-gradient(#3b8fe0, #0a64b4);
+  --btn-pri-hover: linear-gradient(#4f9ff0, #0f6fc4);
+  --btn-pri-edge: #08508f;
+  --btn-pri-glow: rgb(10 100 180 / 35%);
+  --btn-pri-ink: #fff;
+}
+:root[data-skin="workstation"] {
+  --btn-face: linear-gradient(#ffffff, #e2e2e2);
+  --btn-face-hover: linear-gradient(#fffaf0, #f3e2b4);
+  --btn-face-down: linear-gradient(#dcdcdc, #efefef);
+  --btn-edge: #ababab;
+  --btn-edge-hover: #b8962e;
+  --btn-shadow: rgb(0 0 0 / 20%);
+}
+
+/* The pressable buttons: everything but links, tabs, menus, explorer and tree rows, and the icon pickers. */
+:root:root:root
+  :where(
+    :is(button, label.button):not(.link, .tlabel, .caret, .badgehit, .kpi):not(
+        :is(.side, .tabs, .tree .tn, .palette, .viewlist, .collist, .iconpick, .zonechain, .helptabs) *
+      ):not([data-look="classic"] .subtabs > :not(.grow ~ *)),
+    .findbtn,
+    .setchip,
+    .viewmenu > summary
+  ) {
+  border-radius: var(--btn-r);
+  background: var(--btn-face);
+  border: 1px solid var(--btn-edge);
+  box-shadow:
+    inset 0 1px 0 var(--btn-hi),
+    0 1px 2px var(--btn-shadow),
+    0 2px 6px -2px var(--btn-shadow);
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+:root:root:root
+  :where(
+    :is(button, label.button):not(.link, .tlabel, .caret, .badgehit, .kpi, :disabled):not(
+        :is(.side, .tabs, .tree .tn, .palette, .viewlist, .collist, .iconpick, .zonechain, .helptabs) *
+      ):not([data-look="classic"] .subtabs > :not(.grow ~ *)),
+    .findbtn,
+    .setchip,
+    .viewmenu > summary
+  ):hover {
+  background: var(--btn-face-hover);
+  border-color: var(--btn-edge-hover);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 var(--btn-hi),
+    0 2px 3px var(--btn-shadow),
+    0 6px 14px -4px var(--btn-shadow);
+}
+:root:root:root
+  :where(
+    :is(button, label.button):not(.link, .tlabel, .caret, .badgehit, .kpi, :disabled):not(
+        :is(.side, .tabs, .tree .tn, .palette, .viewlist, .collist, .iconpick, .zonechain, .helptabs) *
+      ):not([data-look="classic"] .subtabs > :not(.grow ~ *)),
+    .findbtn,
+    .setchip,
+    .viewmenu > summary
+  ):active {
+  background: var(--btn-face-down);
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px var(--btn-shadow);
+}
+/* The main action on a screen: a coloured, glossy button with a soft glow. */
+:root:root:root button.primary:not(.link) {
+  background: var(--btn-pri);
+  border-color: var(--btn-pri-edge);
+  color: var(--btn-pri-ink);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 35%),
+    0 1px 2px var(--btn-shadow),
+    0 4px 12px -4px var(--btn-pri-glow);
+}
+:root:root:root button.primary:not(.link, :disabled):hover {
+  background: var(--btn-pri-hover);
+  border-color: var(--btn-pri-edge);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 40%),
+    0 2px 3px var(--btn-shadow),
+    0 8px 18px -6px var(--btn-pri-glow);
+}
+:root:root:root button.primary:not(.link, :disabled):active {
+  background: var(--btn-pri);
+  box-shadow: inset 0 2px 5px rgb(0 0 0 / 30%);
+}
+:root:root:root button.danger:not(.link, :disabled):hover {
+  border-color: var(--red);
+}
+/* Selected well-detail sub-tabs stay marked (in the dark look, where they are buttons, not file tabs). */
+:root:root:root:not([data-look="classic"]) .subtabs button.on {
+  border-color: var(--phos);
+  background: var(--phos-g);
+  box-shadow: inset 0 2px 4px var(--btn-shadow);
+}
+/* The controls on the workstation's charcoal ribbon keep a charcoal face. */
+:root:root:root[data-skin="workstation"] :is(.top button:not(.link, .badgehit, .primary), .top .setchip, .top .viewmenu > summary, .wellribbon .stepper button) {
+  --btn-hi: rgb(255 255 255 / 16%);
+  --btn-shadow: rgb(0 0 0 / 55%);
+  border-radius: var(--btn-r);
+  background: linear-gradient(#626262, #3a3a3a);
+  color: var(--char-ink);
+  border-color: #1c1c1c;
+}
+:root:root:root[data-skin="workstation"] :is(.top button:not(.link, .badgehit, .primary, :disabled), .top .setchip, .top .viewmenu > summary, .wellribbon .stepper button:not(:disabled)):hover {
+  background: linear-gradient(#747474, #474747);
+  border-color: var(--gold);
+}
+:root:root:root[data-skin="workstation"] .top .findbtn {
+  background: linear-gradient(#262626, #343434);
+  color: var(--char-dim);
+  border-color: #1c1c1c;
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 50%),
+    0 1px 0 rgb(255 255 255 / 8%);
+}
+:root:root:root[data-skin="workstation"] .top .findbtn:hover {
+  border-color: var(--gold);
+  transform: none;
+}
+/* Disabled buttons sit flat. */
+:root:root:root button:disabled {
+  box-shadow: none;
+  transform: none;
+}
+
+/* Segmented pickers (choices side by side) become one rounded, raised strip with a sunken selected part. */
+:root:root:root :is(.mode, .seg) {
+  border-radius: var(--btn-r);
+  overflow: hidden;
+  background: var(--btn-face);
+  border-color: var(--btn-edge);
+  box-shadow:
+    inset 0 1px 0 var(--btn-hi),
+    0 1px 2px var(--btn-shadow);
+}
+:root:root:root:not([data-look="classic"]) :is(.mode, .seg) {
+  border-radius: 999px;
+}
+:root:root:root :is(.mode, .seg) label {
+  transition: background 0.12s ease;
+}
+:root:root:root :is(.mode, .seg) label:not(.on):hover {
+  background: var(--btn-face-hover);
+}
+:root:root:root :is(.mode, .seg) label.on {
+  box-shadow: inset 0 2px 4px rgb(0 0 0 / 30%);
+}
+/* On the workstation's charcoal well ribbon the picker stays charcoal. */
+:root:root:root[data-skin="workstation"] .wellribbon .seg {
+  background: linear-gradient(#3a3a3a, #262626);
+  border-color: #1c1c1c;
+  --btn-hi: rgb(255 255 255 / 10%);
+  --btn-face-hover: linear-gradient(#4a4a4a, #333);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:root:root :is(button, label.button, .findbtn, .setchip, .viewmenu > summary) {
+    transition: none;
+    transform: none !important;
+  }
+}
+/* Actions at the end of the file-tab strip (Copy well, Delete well) are buttons, so they sit clear of the tab line. */
+:root:root:root[data-look="classic"] .subtabs > .grow ~ button {
+  margin: 0 0 3px 4px;
+}
