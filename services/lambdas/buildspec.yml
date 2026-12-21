@@ -28,7 +28,9 @@ phases:
       - cd "$CODEBUILD_SRC_DIR/services/lambdas"
       - cargo fmt --all --check
       - cargo clippy --workspace --exclude authentication-core --all-targets --locked -- -D warnings
-      - cargo test --workspace --exclude authentication-core --locked
+      - cargo test --workspace --exclude authentication-core --exclude mcp --locked
+      # Each of its test programs links the AWS SDKs and Cedar; eight links at once ran the build machine out of memory.
+      - cargo test -p mcp --locked --jobs 2
       - cargo clippy -p authentication-core --all-targets --all-features --locked -- -D warnings
       - cargo test -p authentication-core --all-features --locked
       - cargo build --release --locked -p api --bin ais-api --bin ais-assist
