@@ -173,6 +173,15 @@ impl Objects for Bucket {
             .insert(format!("deleted:{key}"), vec![]);
         Ok(())
     }
+    /// A test sets a file's scan verdict under "scan:<key>".
+    async fn scan_status(&self, key: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .get(&format!("scan:{key}"))
+            .map(|v| String::from_utf8_lossy(v).into_owned()))
+    }
 }
 
 #[derive(Default)]
@@ -1728,6 +1737,8 @@ fn with_payzone(c: Config) -> Config {
         digest_effort: "medium".into(),
         settle_effort: "high".into(),
         concurrency: 3,
+        scan: false,
+        scan_wait_s: 0,
     });
     c
 }
@@ -1910,6 +1921,91 @@ async fn a_payzone_run_reads_every_file_settles_and_charges_a_client_once() {
     assert_eq!(
         s.ledger("t1").await.unwrap().balance(),
         500_000_000 - 62_400_000
+    );
+}
+
+#[tokio::test]
+async fn with_the_virus_scan_on_only_files_it_passed_are_read() {
+    let mut c = with_payzone(cfg(Term::OneTime, Seats::PerUser));
+    c.payzone.as_mut().unwrap().scan = true;
+    let (s, o, p) = (Mem::default(), Bucket::default(), Pay::default());
+    s.put_licence(
+        &account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-01", 1).unwrap(),
+    )
+    .await
+    .unwrap();
+    s.book(
+        "t1",
+        &account::Entry {
+            at: "2026-12-01".into(),
+            kind: account::EntryKind::Purchase,
+            micros: 500_000_000,
+            reference: "pack".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let clean = "tenants/t1/uploads/a/prod.csv".to_string();
+    let bad = "tenants/t1/uploads/b/bad.pdf".to_string();
+    let waiting = "tenants/t1/uploads/c/late.csv".to_string();
+    {
+        let mut m = o.0.lock().unwrap();
+        m.insert(clean.clone(), b"Month,Oil\n2026-09,4963\n".to_vec());
+        m.insert(bad.clone(), b"%PDF-1.7 stub".to_vec());
+        m.insert(waiting.clone(), b"Month,Oil\n2026-10,4800\n".to_vec());
+        m.insert(format!("scan:{clean}"), b"NO_THREATS_FOUND".to_vec());
+        m.insert(format!("scan:{bad}"), b"THREATS_FOUND".to_vec());
+    }
+    let body = serde_json::json!({"keys": [clean, bad, waiting], "depth": "full",
+        "valuationDate": "2026-12-17", "strip": [{"month": "2027-01", "hh": 3.9, "wti": 78.3}]})
+    .to_string();
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/payzone/start", &body, Some("t1")),
+    )
+    .await;
+    assert_eq!(r.status, 202);
+    let id = r.body["jobId"].as_str().unwrap().to_string();
+    let claude = Fake(
+        serde_json::json!({"model": "claude-opus-5-5", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": settled().to_string()}],
+            "usage": {"input_tokens": 1_000, "output_tokens": 100}}),
+        Mutex::new(vec![]),
+    );
+    run_job(&c, &s, &o, &claude, "t1", &id, "2026-12-17")
+        .await
+        .unwrap();
+    let sent = claude.1.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2, "one digest (the clean file) and the settle");
+    assert!(
+        !sent
+            .iter()
+            .any(|b| b["messages"][0]["content"][0]["type"] == "document"),
+        "the flagged PDF never goes to the AI"
+    );
+    let done = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", &format!("/v1/assist/jobs/{id}"), "", Some("t1")),
+    )
+    .await
+    .body;
+    assert_eq!(done["status"], "done");
+    let unread = done["result"]["unread"].to_string();
+    assert!(
+        unread.contains("bad.pdf") && unread.contains("flagged"),
+        "{unread}"
+    );
+    assert!(
+        unread.contains("late.csv") && unread.contains("did not finish"),
+        "{unread}"
     );
 }
 

@@ -33,6 +33,12 @@ not charged) and, if `assist` is absent, Claude Opus 5.5 with its prices at x3 (
 assistant). PayZone deploy order: 04, 00, 05, 06, 15, then 12. The MCP server people run in their own Claude is a
 download the app serves (`/downloads/payzone-mcp.mjs`, built by `npm run build`); nothing for it in AWS.
 
+`17-guardduty.sh` turns on virus scanning of uploads: a GuardDuty Malware Protection for S3 plan on the uploads bucket
+(prefix `tenants/`, results as the `GuardDutyMalwareScanStatus` tag) with its role `ais-guardduty-Scan-Role`, then
+`payzone.scan = true` in `/ais/config`. PayZone then reads only files the scan passed and lists the rest as not read
+(flagged, could not be checked, or not finished within `payzone.scanWaitS`, 120 s). Order: 04 (ais-eval may read the
+tags), 00, 05, then 17.
+
 ### Stripe, once
 
 1. Put the secret key: `aws ssm put-parameter --region us-east-2 --name /ais/stripe/secret-key --type SecureString --value 'sk_live_...'`
