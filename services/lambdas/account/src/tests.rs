@@ -9,6 +9,7 @@ fn plan(term: Term, seats: Seats) -> Plan {
         term,
         seats,
         starter_credit_micros: 5_000_000,
+        product: Product::Reserves,
     }
 }
 
@@ -229,4 +230,28 @@ fn stripe_signatures_are_checked_over_the_raw_body_and_time() {
             .code,
         "stripe_signature"
     );
+}
+
+#[test]
+fn a_reserves_licence_opens_payzone_and_a_payzone_licence_opens_only_payzone() {
+    let mut pz = plan(Term::Monthly, Seats::PerUser);
+    pz.product = Product::Payzone;
+    let res =
+        licence_from_checkout("t1", &plan(Term::Monthly, Seats::PerUser), "2026-12-01", 1).unwrap();
+    let pzl = licence_from_checkout("t1", &pz, "2026-12-01", 1).unwrap();
+    assert!(entitled_to(Some(&res), "2026-12-10", 1, Product::Payzone).is_ok());
+    assert!(entitled_to(Some(&res), "2026-12-10", 1, Product::Reserves).is_ok());
+    assert!(entitled_to(Some(&pzl), "2026-12-10", 1, Product::Payzone).is_ok());
+    assert_eq!(
+        entitled_to(Some(&pzl), "2026-12-10", 1, Product::Reserves)
+            .unwrap_err()
+            .code,
+        "wrong_product"
+    );
+    // A licence saved before products existed reads as Reserves.
+    let old: Plan = serde_json::from_str(
+        r#"{"id":"m","name":"x","price_cents":1,"term":"monthly","seats":"per_user","starter_credit_micros":0}"#,
+    )
+    .unwrap();
+    assert_eq!(old.product, Product::Reserves);
 }

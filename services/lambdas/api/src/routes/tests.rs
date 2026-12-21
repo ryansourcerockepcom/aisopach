@@ -250,6 +250,7 @@ fn cfg(term: Term, seats: Seats) -> Config {
             term,
             seats,
             starter_credit_micros: 2_000_000,
+            product: account::Product::Reserves,
         }),
         plans: vec![],
         packs: vec![CreditPack {
@@ -1084,7 +1085,10 @@ async fn the_admin_sets_monthly_and_annual_prices_and_customers_buy_either() {
     assert_eq!(set.body["plans"][1]["term"], "annual");
 
     let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
-    assert_eq!(me.body["plans"].as_array().unwrap().len(), 2);
+    // Prices saved before PayZone was sold alone still offer PayZone at its default.
+    assert_eq!(me.body["plans"].as_array().unwrap().len(), 3);
+    assert_eq!(me.body["plans"][2]["id"], "payzone_monthly");
+    assert_eq!(me.body["plans"][2]["product"], "payzone");
 
     let annual = route(
         &c,
@@ -1135,7 +1139,11 @@ async fn the_admin_sets_monthly_and_annual_prices_and_customers_buy_either() {
         &o,
         &p,
         &s,
-        &admin_req("POST", "/v1/admin/plans", r#"{"plans":[]}"#),
+        &admin_req(
+            "POST",
+            "/v1/admin/plans",
+            r#"{"plans":[{"id":"payzone_monthly","priceCents":0}]}"#,
+        ),
     )
     .await;
     let off = route(
@@ -1998,4 +2006,209 @@ async fn teammates_are_named_by_their_sign_in_email_when_the_token_has_none() {
     let r = go(no_email("GET", "/v1/teams", "", "ann")).await;
     assert_eq!(r.status, 200);
     assert!(r.body["teams"][0]["members"][0]["email"].is_null());
+}
+
+#[tokio::test]
+async fn a_payzone_plan_opens_payzone_but_not_the_reserves_tools() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let pz = crate::admin::default_payzone_plan();
+    s.put_licence(&account::licence_from_checkout("t1", &pz, "2026-12-01", 1).unwrap())
+        .await
+        .unwrap();
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["products"]["payzone"], true);
+    assert_eq!(me.body["products"]["reserves"], false);
+    // Uploads (for the data room) and PayZone pass the licence check; PayZone itself is off in this config.
+    let up = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/uploads",
+            r#"{"name":"a.pdf","bytes":10}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(up.status, 200);
+    let q = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/payzone/quote", r#"{"files":[]}"#, Some("t1")),
+    )
+    .await;
+    assert_eq!(q.body["code"], "payzone_off");
+    // The reserves tools are refused, saying why.
+    let intake = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/intake",
+            r#"{"key":"tenants/t1/uploads/x/a.csv"}"#,
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(intake.status, 402);
+    assert_eq!(intake.body["code"], "wrong_product");
+    // Buying Reserves on top of a running PayZone plan is refused with the way through.
+    let buy = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req(
+            "POST",
+            "/v1/billing/checkout",
+            &format!(
+                r#"{{"product":"licence","plan":"{}"}}"#,
+                c.plan.as_ref().unwrap().id
+            ),
+            Some("t1"),
+        ),
+    )
+    .await;
+    assert_eq!(buy.status, 409);
+    assert!(
+        buy.body["message"]
+            .as_str()
+            .unwrap()
+            .contains("Reserves includes PayZone")
+    );
+}
+
+#[tokio::test]
+async fn a_reserves_plan_opens_both_products() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    s.put_licence(
+        &account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-01", 1).unwrap(),
+    )
+    .await
+    .unwrap();
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["products"]["payzone"], true);
+    assert_eq!(me.body["products"]["reserves"], true);
+}
+
+#[test]
+fn the_admin_can_take_payzone_off_sale_and_it_stays_off() {
+    let plans = crate::admin::plans_from(&serde_json::json!({"plans":[
+        {"id":"monthly","priceCents":7900},{"id":"payzone_monthly","priceCents":0}]}))
+    .unwrap();
+    assert_eq!(plans.len(), 2);
+    assert_eq!(plans[1].price_cents, 0);
+    let priced = crate::admin::plans_from(&serde_json::json!({"plans":[
+        {"id":"payzone_monthly","priceCents":3900}]}))
+    .unwrap();
+    assert_eq!(priced[0].product, account::Product::Payzone);
+    assert_eq!(priced[0].name, "AIsopach PayZone (monthly)");
+}
+
+#[tokio::test]
+async fn each_person_keeps_their_own_evaluations_on_the_server() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let ev = r#"{"id":"ev-1","saved":"2026-12-21T20:00:00Z","source":"ai","inputs":{"title":"Lot 169085"}}"#;
+    let put = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/evaluations/ev-1", ev, Some("t1")),
+    )
+    .await;
+    assert_eq!(put.status, 200);
+    assert_eq!(put.body["evaluation"]["title"], "Lot 169085");
+    let list = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", "/v1/evaluations", "", Some("t1")),
+    )
+    .await;
+    assert_eq!(list.body["evaluations"][0]["id"], "ev-1");
+    assert!(list.body["evaluations"][0].get("inputs").is_none());
+    let one = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", "/v1/evaluations/ev-1", "", Some("t1")),
+    )
+    .await;
+    assert_eq!(one.body["evaluation"]["inputs"]["title"], "Lot 169085");
+    // The id in the path must be the evaluation's own, and a safe one.
+    let wrong = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/evaluations/ev-2", ev, Some("t1")),
+    )
+    .await;
+    assert_eq!(wrong.status, 400);
+    let big = format!(
+        r#"{{"id":"ev-3","inputs":{{"title":"{}"}}}}"#,
+        "x".repeat(crate::myevals::EVAL_MAX_BYTES)
+    );
+    let too = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("POST", "/v1/evaluations/ev-3", &big, Some("t1")),
+    )
+    .await;
+    assert_eq!(too.status, 413);
+    let del = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("DELETE", "/v1/evaluations/ev-1", "", Some("t1")),
+    )
+    .await;
+    assert_eq!(del.status, 200);
+    let gone = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &req("GET", "/v1/evaluations/ev-1", "", Some("t1")),
+    )
+    .await;
+    assert_eq!(gone.status, 404);
 }

@@ -6,7 +6,7 @@
 //! nothing to pay it asks for no card. When the free months end Stripe asks for one; with none the subscription
 //! lapses and the licence ends at the last paid-through day.
 
-use account::{Plan, Seats, Term};
+use account::{Plan, Product, Seats, Term};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -16,6 +16,22 @@ use crate::{Config, Payments, PromoSpec, Req, Resp, Store};
 /// The Stripe product a plan sells under. Fixed, so a promo code can be limited to it.
 pub fn stripe_product(plan_id: &str) -> String {
     format!("ais_licence_{plan_id}")
+}
+
+/// The PayZone-only plan (Ryan, 2026-12-21: a monthly PayZone plan plus the per-run charges). $29 a month is a
+/// placeholder until he sets the price in the admin panel.
+pub const PAYZONE_PLAN: &str = "payzone_monthly";
+
+pub fn default_payzone_plan() -> Plan {
+    Plan {
+        id: PAYZONE_PLAN.into(),
+        name: "AIsopach PayZone (monthly)".into(),
+        price_cents: 2_900,
+        term: Term::Monthly,
+        seats: Seats::PerUser,
+        starter_credit_micros: 0,
+        product: Product::Payzone,
+    }
 }
 
 /// Ryan's prices (2026-12-19): $79 per user per month, $499 per user per year. Used until he saves others in the
@@ -29,6 +45,7 @@ pub fn default_plans() -> Vec<Plan> {
             term: Term::Monthly,
             seats: Seats::PerUser,
             starter_credit_micros: 0,
+            product: Product::Reserves,
         },
         Plan {
             id: "annual".into(),
@@ -37,23 +54,31 @@ pub fn default_plans() -> Vec<Plan> {
             term: Term::Annual,
             seats: Seats::PerUser,
             starter_credit_micros: 0,
+            product: Product::Reserves,
         },
+        default_payzone_plan(),
     ]
 }
 
 /// The plans on sale now: what the admin set in the app, else the configuration's `plans` (or its old `plan`), else
 /// the default prices.
+/// Prices saved before PayZone was sold on its own have no PayZone plan: it is added at its default price until the
+/// admin saves one (a saved list that leaves it out on purpose holds a zero-price marker, see `plans_from`).
 pub async fn plans_on_sale<S: Store>(cfg: &Config, store: &S) -> Result<Vec<Plan>, String> {
-    if let Some(p) = store.site_plans().await? {
-        return Ok(p);
+    let mut plans = if let Some(p) = store.site_plans().await? {
+        p
+    } else if !cfg.plans.is_empty() {
+        cfg.plans.clone()
+    } else if let Some(p) = &cfg.plan {
+        vec![p.clone()]
+    } else {
+        return Ok(default_plans());
+    };
+    if !plans.iter().any(|p| p.id == PAYZONE_PLAN) {
+        plans.push(default_payzone_plan());
     }
-    if !cfg.plans.is_empty() {
-        return Ok(cfg.plans.clone());
-    }
-    if let Some(p) = &cfg.plan {
-        return Ok(vec![p.clone()]);
-    }
-    Ok(default_plans())
+    plans.retain(|p| p.price_cents > 0);
+    Ok(plans)
 }
 
 pub async fn route<S: Store + Sync, P: Payments + Sync>(
@@ -136,17 +161,30 @@ struct PlansIn {
     plans: Vec<PlanIn>,
 }
 
-/// The plans the admin asked for, checked: only `monthly` and `annual`, each once; a plan with no price is left
-/// off sale.
+/// The plans the admin asked for, checked: only `monthly`, `annual` and `payzone_monthly`, each once; a plan with no
+/// price is left off sale (PayZone's is kept as a zero-price marker so `plans_on_sale` does not add the default back).
 pub fn plans_from(input: &Value) -> Result<Vec<Plan>, String> {
     let PlansIn { plans } = serde_json::from_value(input.clone())
         .map_err(|_| "Send the plans with their prices.".to_string())?;
     let mut out: Vec<Plan> = Vec::new();
     for p in plans {
-        let (term, default_name) = match p.id.as_str() {
-            "monthly" => (Term::Monthly, "AIsopach Forecast (monthly)"),
-            "annual" => (Term::Annual, "AIsopach Forecast (annual)"),
-            _ => return Err("Plans are monthly or annual.".into()),
+        let (term, default_name, product) = match p.id.as_str() {
+            "monthly" => (
+                Term::Monthly,
+                "AIsopach Forecast (monthly)",
+                Product::Reserves,
+            ),
+            "annual" => (
+                Term::Annual,
+                "AIsopach Forecast (annual)",
+                Product::Reserves,
+            ),
+            PAYZONE_PLAN => (
+                Term::Monthly,
+                "AIsopach PayZone (monthly)",
+                Product::Payzone,
+            ),
+            _ => return Err("Plans are monthly, annual or PayZone monthly.".into()),
         };
         if out.iter().any(|x| x.id == p.id) {
             return Err(format!("The {} plan is listed twice.", p.id));
@@ -159,6 +197,17 @@ pub fn plans_from(input: &Value) -> Result<Vec<Plan>, String> {
             return Err("A price above $100,000 looks like a typo.".into());
         }
         if price == 0 {
+            if product == Product::Payzone {
+                out.push(Plan {
+                    id: p.id,
+                    name: default_name.into(),
+                    price_cents: 0,
+                    term,
+                    seats: Seats::PerUser,
+                    starter_credit_micros: 0,
+                    product,
+                });
+            }
             continue;
         }
         let name = p
@@ -176,12 +225,17 @@ pub fn plans_from(input: &Value) -> Result<Vec<Plan>, String> {
             term,
             seats: p.seats.unwrap_or(Seats::PerUser),
             starter_credit_micros: p.starter_credit_micros.unwrap_or(0),
+            product,
         };
         plan.validate().map_err(|r| r.message)?;
         out.push(plan);
     }
     // Monthly first, so the app lists them in a steady order.
-    out.sort_by_key(|p| if p.id == "monthly" { 0 } else { 1 });
+    out.sort_by_key(|p| match p.id.as_str() {
+        "monthly" => 0,
+        "annual" => 1,
+        _ => 2,
+    });
     Ok(out)
 }
 
@@ -274,7 +328,7 @@ async fn create_promo<S: Store, P: Payments>(cfg: &Config, store: &S, pay: &P, r
         Ok(p) => p,
         Err(e) => return internal(e),
     };
-    let Some(monthly) = plans.iter().find(|p| p.term == Term::Monthly) else {
+    let Some(monthly) = plans.iter().find(|p| p.id == "monthly") else {
         return refused(
             409,
             "no_monthly_plan",

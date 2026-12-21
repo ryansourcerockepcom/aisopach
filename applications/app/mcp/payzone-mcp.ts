@@ -1,7 +1,7 @@
 // PayZone in your own Claude: a small MCP server (stdio, no dependencies) that Claude Desktop or Claude Code runs on
 // your computer. Claude reads the data room under your own Claude plan; this server gives it the PayZone method, does
 // every number with the same valuation the app uses, and writes the dashboard file, the memo and the workbook.
-// Built to public/downloads/payzone-mcp.mjs by `npm run build:mcp`. Needs Node 20 or later.
+// Built to public/downloads/payzone-mcp.mjs by `npm run build:mcp`. Needs Node 24 or later.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -184,6 +184,10 @@ export function handle(msg: Msg): object | null {
       if (msg.id === undefined) return null; // a notification
       return fail(-32601, `Method not found: ${msg.method}`);
   }
+}
+
+if (Number(process.versions.node.split(".")[0]) < 24) {
+  process.stderr.write(`PayZone needs Node.js 24 or later; this is ${process.version}.\n`);
 }
 
 if (process.argv[1] && /payzone-mcp\.(m?js|ts)$/.test(process.argv[1]) && !process.env.PAYZONE_MCP_NO_MAIN) {

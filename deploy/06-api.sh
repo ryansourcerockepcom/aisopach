@@ -91,8 +91,10 @@ for key in "GET /v1/me" "POST /v1/uploads" "POST /v1/intake" "POST /v1/billing/c
     "POST /v1/requests" "GET /v1/requests/mine" "GET /v1/admin/requests" "POST /v1/admin/requests/{id}"; do
   ensure_route "$key" "$auth"
 done
-# PayZone: the quote before a run, and the run itself (an ais-eval job the app polls on /v1/assist/jobs/{id}).
-for key in "POST /v1/payzone/quote" "POST /v1/payzone/start"; do
+# PayZone: the quote before a run, the run itself (an ais-eval job the app polls on /v1/assist/jobs/{id}), and
+# each person's saved evaluations.
+for key in "POST /v1/payzone/quote" "POST /v1/payzone/start" \
+    "GET /v1/evaluations" "GET /v1/evaluations/{id}" "POST /v1/evaluations/{id}" "DELETE /v1/evaluations/{id}"; do
   ensure_route "$key" "$auth"
 done
 # The admin panel's billing routes (prices, promo codes, subscribers). The JWT gets a signed-in caller this far; the

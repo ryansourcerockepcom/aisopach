@@ -1874,6 +1874,7 @@ function handle(msg) {
 			return fail(-32601, `Method not found: ${msg.method}`);
 	}
 }
+if (Number(process.versions.node.split(".")[0]) < 24) process.stderr.write(`PayZone needs Node.js 24 or later; this is ${process.version}.\n`);
 if (process.argv[1] && /payzone-mcp\.(m?js|ts)$/.test(process.argv[1]) && !process.env.PAYZONE_MCP_NO_MAIN) createInterface({ input: process.stdin }).on("line", (line) => {
 	if (!line.trim()) return;
 	let msg;
