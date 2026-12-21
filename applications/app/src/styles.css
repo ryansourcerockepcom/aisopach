@@ -540,6 +540,14 @@ button.link:hover {
 .signin .brand {
   margin-bottom: 12px;
 }
+.signin .approve {
+  width: min(520px, 100%);
+  display: grid;
+  gap: 10px;
+}
+.signin .approve :is(h1, p, ul) {
+  margin: 0;
+}
 .num.big {
   font-size: 28px;
 }

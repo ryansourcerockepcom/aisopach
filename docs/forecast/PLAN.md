@@ -30,6 +30,8 @@ applications/app/                React + Vite SPA (phase 2), engine twin in src/
 services/lambdas/                Rust workspace
   engine/                        forecasting, economics, classification, dashboard (pure)
   intake/                        "drop everything": file sniffing, spreadsheets, Word, archives (pure)
+  book/                          a saved project evaluated in Rust, held to the app's numbers (pure)
+  mcp/                           the MCP server people's own bots connect to: search and execute
   common/ authorizer/ ...        phase 3, copied from Fifth Meridian
 deploy/                          phase 3, idempotent Bash, run only on Ryan's go
 docs/forecast/                   this plan and the decision log

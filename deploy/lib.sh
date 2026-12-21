@@ -125,3 +125,34 @@ find_cert() {
   done
   return 0
 }
+
+# ensure_function NAME ROLE MEMORY TIMEOUT ENVIRONMENT [CODE] (CODE: whose build to deploy, default NAME)
+ensure_function() {
+  local fn=$1 role="arn:aws:iam::$ACCOUNT_ID:role/$2" memory=$3 timeout=$4 env="Variables={$5}"
+  local zip="$HERE/../out/${6:-$fn}/bootstrap.zip"
+  step "log group /aws/lambda/$fn"
+  if [[ $(aws logs describe-log-groups --region "$REGION" --log-group-name-prefix "/aws/lambda/$fn" \
+          --query "length(logGroups[?logGroupName=='/aws/lambda/$fn'])" --output text) == 1 ]]; then
+    ok "exists"
+  else
+    change "create it" aws logs create-log-group --region "$REGION" --log-group-name "/aws/lambda/$fn" \
+      --tags "$TAG_KEY=$TAG_VALUE"
+  fi
+  change "retention $LOG_RETENTION_DAYS days" aws logs put-retention-policy --region "$REGION" \
+    --log-group-name "/aws/lambda/$fn" --retention-in-days "$LOG_RETENTION_DAYS"
+
+  step "function $fn"
+  [[ -f $zip ]] || (( PLAN )) || die "$zip is missing: run the CodeBuild build first"
+  if exists aws lambda get-function --region "$REGION" --function-name "$fn"; then
+    change "update its code" aws lambda update-function-code --region "$REGION" --function-name "$fn" \
+      --zip-file "fileb://$zip" --architectures arm64
+    (( PLAN )) || aws lambda wait function-updated-v2 --region "$REGION" --function-name "$fn"
+    change "update its settings" aws lambda update-function-configuration --region "$REGION" \
+      --function-name "$fn" --role "$role" --memory-size "$memory" --timeout "$timeout" --environment "$env"
+  else
+    change "create it (provided.al2023, arm64, $memory MB, $timeout s)" aws lambda create-function \
+      --region "$REGION" --function-name "$fn" --runtime provided.al2023 --architectures arm64 --handler bootstrap \
+      --role "$role" --zip-file "fileb://$zip" --memory-size "$memory" --timeout "$timeout" --environment "$env" \
+      --tags "$TAG_KEY=$TAG_VALUE"
+  fi
+}

@@ -1,4 +1,4 @@
-export class AuthenticationError extends Error {constructor(message:string,readonly status:number){super(message)}}
+export class AuthenticationError extends Error {constructor(message:string,readonly status:number,readonly redirectUri?:string){super(message)}}
 export interface Tokens {accessToken:string;idToken:string;refreshToken:string;expiresIn:number}
 export interface Profile {firstName:string;lastName:string;email:string}
 export interface Passkey {credentialId:string;friendlyName:string;createdAt:string;lastUsedAt?:string}
@@ -19,6 +19,10 @@ export interface Destination {clientId:string;clientName:string}
 export interface ApplicationDestination {applicationId:string;applicationName:string;hasAdminAccess:boolean}
 export interface Challenge {kind:'emailCode'|'passkey';session:string;email?:string;challengeId?:string;options?:Record<string,unknown>}
 export interface Config {apiBaseUrl:string;applicationId:string}
+export interface OAuthScope {value:string;description:string}
+export interface OAuthConsent {formatVersion:1;requestId:string;contextDigest:string;clientName:string;resource:string;applicationId:string;businessId:string;businessName:string;scopes:OAuthScope[];connectionExpiresAt:number}
+export interface OAuthConnection {id:string;oauthClientId:string;clientName:string|null;businessId:string;resource:string;scopes:string[];active:boolean;createdAt:number;expiresAt:number}
+export interface OAuthConnectionsPage {connections:OAuthConnection[];nextCursor:string|null}
 export interface LoginBranding {displayName:string;logoUrl:string|null;badgeLight:string|null;badgeDark:string|null;primaryColor:string;termsUrl:string|null}
 export interface Brand {applicationId:string;vendor:string;apexDomain:string;loginBranding:LoginBranding}
 export function resolveApplication<T extends {apexDomain:string;origins?:string[];portalClientName?:string}>(applications:T[],hostname=location.hostname):T {
@@ -29,6 +33,13 @@ export function resolveApplication<T extends {apexDomain:string;origins?:string[
 }
 function record(value:unknown):Record<string,unknown>{if(typeof value!=='object'||value===null||Array.isArray(value))throw new Error('Invalid authentication response');return value as Record<string,unknown>}
 function string(v:unknown):string{if(typeof v!=='string')throw new Error('Invalid authentication response');return v}
+function oauthReturnUri(value:unknown):URL {
+ const uri=new URL(string(value));
+ if(uri.username||uri.password||uri.hash||!(uri.protocol==='https:'||uri.protocol==='http:'&&['127.0.0.1','[::1]'].includes(uri.hostname)))throw new Error('Invalid OAuth redirect');
+ return uri;
+}
+function epoch(v:unknown):number{if(typeof v!=='number'||!Number.isSafeInteger(v)||v<=0)throw new Error('Invalid OAuth expiry');return v}
+function strings(v:unknown):string[]{if(!Array.isArray(v))throw new Error('Invalid OAuth response');return v.map(string)}
 function tokens(v:unknown):Tokens {const r=record(v);if(typeof r.expiresIn!=='number'||!Number.isFinite(r.expiresIn)||r.expiresIn<=0)throw new Error('Invalid token lifetime');return {accessToken:string(r.accessToken),idToken:string(r.idToken),refreshToken:string(r.refreshToken),expiresIn:r.expiresIn}}
 function bytes(v:string):ArrayBuffer {const s=atob(v.replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(s,c=>c.charCodeAt(0)).buffer}
 function encoded(buffer:ArrayBuffer):string{return btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
@@ -59,12 +70,27 @@ export class AuthClient extends EventTarget {
  set session(value:Tokens|null){this.currentSession=value;this.expiresAt=value?Date.now()+value.expiresIn*1000:0}
  private sessionError(error:unknown){this.dispatchEvent(new CustomEvent('sessionerror',{detail:error instanceof Error?error:new Error('Authentication failed')}))}
  private async fresh(){if(this.session&&this.expiresAt-Date.now()<30000)await this.refresh()}
+ private oauthApplication(){const id=this.sessionIdentity().applicationId;if(!id)throw new Error('Choose an application before managing software connections');return id}
  constructor(config:Config){super();const u=new URL(config.apiBaseUrl,location.origin);if(u.origin!==location.origin&&u.protocol!=='https:')throw new Error('HTTPS API required');this.config={...config,apiBaseUrl:u.href}}
  async call(path:string,method='GET',body?:unknown):Promise<unknown>{
   if(!['/auth/brand','/auth/start','/auth/answer','/auth/refresh','/auth/store-exchange-code','/auth/token-exchange'].includes(path)&&!path.startsWith('/auth/passkey/discover/'))await this.fresh();
-  const headers:Record<string,string>={'content-type':'application/json','x-auth-application':this.config.applicationId};if(this.session)headers.authorization=`Bearer ${this.session.accessToken}`;
+  // Native OAuth operations address the current selection; the server verifies it.
+  // Other native operations retain the original same-login brand binding.
+  const applicationId=path.startsWith('/auth/oauth/')?this.oauthApplication():this.config.applicationId;
+  const headers:Record<string,string>={'content-type':'application/json','x-auth-application':applicationId};if(this.session)headers.authorization=`Bearer ${this.session.accessToken}`;
   const r=await fetch(new URL(path,this.config.apiBaseUrl),{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
-  const value:unknown=await r.json();if(!r.ok){const message=record(value).error;throw new AuthenticationError(typeof message==='string'?message:`Authentication failed (${r.status})`,r.status)}return value;
+  const value:unknown=await r.json();
+  if(!r.ok){
+   const details=record(value);
+   if(r.status===403 && details.error==='access_denied' && details.reason==='business_not_allowed'
+     && (path.startsWith('/auth/oauth/requests/')||path==='/auth/oauth/consent')){
+    const uri=oauthReturnUri(details.redirectUri);
+    if(uri.searchParams.get('error')!=='access_denied'||!uri.searchParams.has('state')||uri.searchParams.has('code'))throw new Error('Invalid OAuth refusal');
+    throw new AuthenticationError('This company cannot connect to this software.',403,uri.href);
+   }
+   throw new AuthenticationError(typeof details.error==='string'?details.error:`Authentication failed (${r.status})`,r.status);
+  }
+  return value;
  }
  private step(value:unknown):Challenge|null {
   const r=record(value);if(r.tokens){this.session=tokens(r.tokens);this.challenge=null;this.dispatchEvent(new Event('session'));return null}
@@ -90,6 +116,27 @@ export class AuthClient extends EventTarget {
  }
  async signOut():Promise<void>{let failure:unknown;try{await this.call('/auth/sign-out','POST',{})}catch(error){failure=error}finally{this.session=null;this.dispatchEvent(new Event('session'))}if(failure){this.sessionError(failure);throw failure}}
  async profile():Promise<Profile>{const p=record(await this.call('/auth/profile'));return {firstName:string(p.firstName),lastName:string(p.lastName),email:string(p.email)}}
+ async oauthConsent(requestId:string):Promise<OAuthConsent>{
+  if(!/^[A-Za-z0-9_-]{43}$/.test(requestId))throw new Error('Invalid OAuth request');
+  const r=record(await this.call('/auth/oauth/requests/'+encodeURIComponent(requestId)));
+  if(r.formatVersion!==1||r.requestId!==requestId||r.applicationId!==this.oauthApplication()||!Array.isArray(r.scopes)||!/^[0-9a-f]{64}$/.test(string(r.contextDigest)))throw new Error('Invalid OAuth consent');
+  return {formatVersion:1,requestId,contextDigest:string(r.contextDigest),clientName:string(r.clientName),resource:string(r.resource),applicationId:string(r.applicationId),businessId:string(r.businessId),businessName:string(r.businessName),scopes:r.scopes.map(v=>{const s=record(v);return {value:string(s.value),description:string(s.description)}}),connectionExpiresAt:epoch(r.connectionExpiresAt)};
+ }
+ async decideOAuthConsent(consent:OAuthConsent,approve:boolean):Promise<{redirectUri:string;connectionId:string|null}>{
+  const r=record(await this.call('/auth/oauth/consent','POST',{requestId:consent.requestId,contextDigest:consent.contextDigest,businessId:consent.businessId,approve}));
+  const redirect=oauthReturnUri(r.redirectUri);
+  return {redirectUri:redirect.href,connectionId:r.connectionId===null?null:string(r.connectionId)};
+ }
+ async oauthConnections(cursor:string|null=null):Promise<OAuthConnectionsPage>{
+  const r=record(await this.call('/auth/oauth/connections'+(cursor===null?'':'?cursor='+encodeURIComponent(cursor))));
+  if(!Array.isArray(r.connections)||r.connections.length>50)throw new Error('Invalid OAuth connection page');
+  return {connections:r.connections.map(v=>{const c=record(v);if(typeof c.active!=='boolean')throw new Error('Invalid OAuth connection');return {id:string(c.id),oauthClientId:string(c.oauthClientId),clientName:c.clientName===null?null:string(c.clientName),businessId:string(c.businessId),resource:string(c.resource),scopes:strings(c.scopes),active:c.active,createdAt:epoch(c.createdAt),expiresAt:epoch(c.expiresAt)}}),nextCursor:r.nextCursor===null?null:string(r.nextCursor)};
+ }
+ async revokeOAuthConnection(id:string):Promise<void>{
+  if(!/^[0-9a-f-]{36}$/.test(id))throw new Error('Invalid OAuth connection');
+  const result=record(await this.call('/auth/oauth/connections/'+encodeURIComponent(id),'DELETE'));
+  if(result.revoked!==true)throw new Error('OAuth revocation was not confirmed');
+ }
  async saveProfile(firstName:string,lastName:string):Promise<void>{await this.call('/auth/profile','PUT',{firstName,lastName})}
  async startEmailChange(newEmail:string):Promise<void>{await this.call('/auth/start-email-change','POST',{newEmail})}
  async verifyEmailChange(step:'verify-current'|'verify-new'|'resend-current'|'resend-new',code?:string):Promise<void>{await this.call('/auth/verify-email-change','POST',{step,...(code===undefined?{}:{code})})}

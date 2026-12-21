@@ -19,8 +19,9 @@ use crate::{Action, Books, Bot, notice};
 /// Rows on one page of a list, and at most.
 const PAGE: usize = 100;
 const MOST: usize = 500;
-/// A run of every case many times over (a tornado is 15 runs) has to end inside the function's time.
-const MANY_RUNS: usize = 1500;
+/// Well runs one call may take: about a millisecond each, and API Gateway waits 29 seconds. A tornado runs every well
+/// 15 times.
+const MOST_RUNS: usize = 7500;
 
 pub struct Operation {
     pub name: &'static str,
@@ -480,14 +481,15 @@ impl Ctx<'_> {
         Ok(Some(out))
     }
     /// The class ready for the engine's what-ifs, and the wells it had to leave out.
-    fn ready(&self, set: CaseSet) -> Result<(Vec<BookCase>, Value), Problem> {
+    fn ready(&self, set: CaseSet, times: usize) -> Result<(Vec<BookCase>, Value), Problem> {
         let (cases, skipped) = book_cases(&self.project, set);
         if cases.is_empty() {
             return problem(format!("The project has no {} wells to run.", set.label));
         }
-        if cases.len() > MANY_RUNS {
+        let most = MOST_RUNS / times;
+        if cases.len() > most {
             return problem(format!(
-                "This runs every well many times over, and takes up to {MANY_RUNS} wells; {} has {}. Use a scenario with fewer wells.",
+                "This runs every well {times} times and takes up to {most} wells; {} has {}. Use a scenario with fewer wells.",
                 set.label,
                 cases.len()
             ));
@@ -823,7 +825,7 @@ fn result_json(r: &book::ScenarioResult) -> Value {
 
 fn scenarios(x: &Ctx) -> Result<Outcome, Problem> {
     let set = x.class()?;
-    let (cases, skipped) = x.ready(set)?;
+    let (cases, skipped) = x.ready(set, 7)?;
     plain(json!({
         "class": set.code,
         "scenarios": compare(&cases)?.iter().map(result_json).collect::<Vec<_>>(),
@@ -833,7 +835,7 @@ fn scenarios(x: &Ctx) -> Result<Outcome, Problem> {
 
 fn tornado(x: &Ctx) -> Result<Outcome, Problem> {
     let set = x.class()?;
-    let (cases, skipped) = x.ready(set)?;
+    let (cases, skipped) = x.ready(set, 15)?;
     let t = sensitivities(&cases)?;
     plain(json!({
         "class": set.code,
@@ -858,7 +860,7 @@ fn whatif(x: &Ctx) -> Result<Outcome, Problem> {
         return problem("Say what to change: give changes, bankPrices, or both.");
     }
     let adjust = adjust_from(&changes)?;
-    let (cases, skipped) = x.ready(set)?;
+    let (cases, skipped) = x.ready(set, 2)?;
     let run = |key: &str, label: &str, w: WhatIf| {
         what_if(
             &cases,

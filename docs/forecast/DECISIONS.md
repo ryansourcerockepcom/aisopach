@@ -76,6 +76,21 @@ bottom. Open questions sit at the end until he answers them.
   Anthropic key is a SecureString he puts at `/ais/anthropic/api-key`.
 - The module's step-up "stake" is a licence of one's own (`ais-Accounts`, `TenantId=<sub>`, `Key=LICENCE`).
 
+## 2026-12-21: Bots connect to AIsopach (voice)
+
+- People connect their own MCP client or bot "to run whatever reserves or whatever outputs or whatever reports they
+  want". Ryan's Grok bot first, then everybody. Two commands, `search` and `execute`. "Everything should be done in
+  Rust."
+- MCP "2.0" is read as protocol revision 2026-07-28 (no handshake, no session) and "1.0" as every revision before it.
+  The server answers both at one address.
+- "We should not really be making decisions. That should be handed off to a decision engine." Read as: Cedar in Amazon
+  Verified Permissions decides what a bot may do, the reserves engine does every number, and the server does neither.
+- Sign-in is Christian Lehinger's OAuth for MCP clients (`authentication-v0.1.14`). It takes only bots registered in
+  `deploy/shared-auth/oauth.json`; a bot nobody registered needs his module to accept client ID metadata documents.
+- Bots read and run a person's own saved projects. They save nothing. Team projects are not included yet.
+- Waiting for Ryan: the AWS names in `deploy/names.env` (`ais-mcp`, `ais-mcp-Role`, `alias/ais-auth-OAuthSigning`,
+  `/ais/auth/oauth-config`), `MCP_CONFIRMED=no` until then.
+
 ## Open questions
 
 1. Licence: one-time, yearly or monthly; per user or per company. (Deferred by Ryan.)

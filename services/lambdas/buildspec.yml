@@ -32,12 +32,14 @@ phases:
       - cargo clippy -p authentication-core --all-targets --all-features --locked -- -D warnings
       - cargo test -p authentication-core --all-features --locked
       - cargo build --release --locked -p api --bin ais-api --bin ais-assist
+      - cargo build --release --locked -p mcp --bin ais-mcp
       - cargo build --release --locked -p authentication-core --features lambda --bins
       - |
         set -e
         pack() { mkdir -p "$CODEBUILD_SRC_DIR/out/$2"; cp "target/release/$1" bootstrap; zip -q -j "$CODEBUILD_SRC_DIR/out/$2/bootstrap.zip" bootstrap; rm bootstrap; }
         pack ais-api ais-api
         pack ais-assist ais-assist
+        pack ais-mcp ais-mcp
         pack auth-api ais-auth-Api
         pack auth-triggers ais-auth-Triggers
         pack origin-authorizer ais-auth-OriginAuthorizer

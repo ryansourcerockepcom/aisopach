@@ -47,6 +47,7 @@ collapsible_if = "allow"
 map_clone = "allow"
 needless_borrows_for_generic_args = "allow"
 await_holding_lock = "allow"
+items_after_test_module = "allow"
 
 [features]
 lambda = ["dep:lambda_runtime", "aws"]
