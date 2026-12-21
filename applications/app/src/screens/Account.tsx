@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { type Me, type Plan, checkout, dollars, me } from "../live/api.ts";
 import type { Session } from "../live/auth.ts";
+import { Bots } from "./Bots.tsx";
 import type { Passkey, Profile } from "../../../../services/lambdas/shared-auth/ui/src/client.ts";
 
 const TERM = {
@@ -139,6 +140,7 @@ export function Account({
         <You session={session} />
         <Passkeys session={session} />
       </div>
+      <Bots session={session} />
     </>
   );
 }

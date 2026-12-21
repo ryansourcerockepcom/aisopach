@@ -3097,7 +3097,7 @@ export interface GroupSpec {
   consecutiveMonths: number;
   aroUsd: number;
   costEscPct?: number | null;
-  /** "max": the group stops where its cumulative operating cash flow peaks (max cum cash flow). TS only. */
+  /** "max": the group stops where its cumulative operating cash flow peaks (max cum cash flow). */
   cut?: "first" | "max" | null;
 }
 export interface GroupEcon {

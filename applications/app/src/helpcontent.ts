@@ -290,8 +290,12 @@ export const GUIDES: Guide[] = [
   {
     key: "account",
     title: "Account",
-    what: "Your licence and AI credits.",
-    steps: ["Buy or renew the licence.", "Top up AI credit for the AI features, when they are on."],
+    what: "Your licence and AI credits, how you sign in, and the bots you connected.",
+    steps: [
+      "Buy or renew the licence.",
+      "Top up AI credit for the AI features, when they are on.",
+      "Under Connected bots, connect your own bot (Grok, Claude) so it can run reserves and reports on your projects, or disconnect one.",
+    ],
   },
 ];
 

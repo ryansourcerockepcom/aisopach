@@ -1,0 +1,52 @@
+{
+  "formatVersion": 1,
+  "issuer": "https://app.aisopach.com/auth/oauth",
+  "consentUri": "https://app.aisopach.com/",
+  "accessTokenLifetimeSeconds": 300,
+  "refreshTokenLifetimeSeconds": 432000,
+  "resources": [
+    {
+      "id": "https://api.aisopach.com/mcp",
+      "applicationId": "aisopach",
+      "scopes": [
+        { "value": "aisopach.read", "description": "See your saved projects, their wells and settings" },
+        { "value": "aisopach.run", "description": "Run reserves, cash flow, scenarios and reports on those projects" }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "id": "grok-bot",
+      "displayName": "Grok Bot",
+      "redirectUris": ["https://www.cursor.com/agents/mcp/oauth/callback"],
+      "allowLoopbackPorts": false,
+      "resourceIds": ["https://api.aisopach.com/mcp"],
+      "scopes": ["aisopach.read", "aisopach.run"],
+      "refreshTokens": true,
+      "narrowRequestedScopes": true
+    },
+    {
+      "id": "grok",
+      "displayName": "Grok",
+      "redirectUris": [
+        "https://grok.com/connectors-oauth-exchange-code",
+        "https://grok.com/connectors-oauth-exchange-code/"
+      ],
+      "allowLoopbackPorts": false,
+      "resourceIds": ["https://api.aisopach.com/mcp"],
+      "scopes": ["aisopach.read", "aisopach.run"],
+      "refreshTokens": true,
+      "narrowRequestedScopes": true
+    },
+    {
+      "id": "claude",
+      "displayName": "Claude",
+      "redirectUris": ["https://claude.ai/api/mcp/auth_callback"],
+      "allowLoopbackPorts": false,
+      "resourceIds": ["https://api.aisopach.com/mcp"],
+      "scopes": ["aisopach.read", "aisopach.run"],
+      "refreshTokens": true,
+      "narrowRequestedScopes": true
+    }
+  ]
+}

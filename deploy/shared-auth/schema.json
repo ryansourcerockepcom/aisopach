@@ -219,6 +219,66 @@
             "attributes": {}
           }
         }
+      },
+      "ReadProjects": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Resource"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {
+              "bot": {
+                "type": "String",
+                "required": true
+              },
+              "scopes": {
+                "type": "Set",
+                "element": {
+                  "type": "String"
+                },
+                "required": true
+              },
+              "licensed": {
+                "type": "Boolean",
+                "required": true
+              }
+            }
+          }
+        }
+      },
+      "RunReserves": {
+        "appliesTo": {
+          "principalTypes": [
+            "User"
+          ],
+          "resourceTypes": [
+            "Resource"
+          ],
+          "context": {
+            "type": "Record",
+            "attributes": {
+              "bot": {
+                "type": "String",
+                "required": true
+              },
+              "scopes": {
+                "type": "Set",
+                "element": {
+                  "type": "String"
+                },
+                "required": true
+              },
+              "licensed": {
+                "type": "Boolean",
+                "required": true
+              }
+            }
+          }
+        }
       }
     }
   }

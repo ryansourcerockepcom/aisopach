@@ -9,6 +9,9 @@ use std::sync::Arc;
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
+    /// Bot sign-in (crate::oauth); absent, its routes don't exist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<crate::oauth::aws::OAuthRuntimeConfig>,
     pub region: String,
     pub pool_id: String,
     pub user_table: String,
@@ -31,6 +34,11 @@ pub struct Config {
 }
 impl Config {
     pub fn validate(&self) -> Result<(), Error> {
+        if let Some(oauth) = &self.oauth {
+            oauth
+                .validate(&self.region, &self.origin.account_id, &self.applications)
+                .map_err(|_| Error::Invalid)?;
+        }
         self.settings.validate().map_err(|_| Error::Invalid)?;
         if self.stake_probes.is_empty()
             || self.stake_probes.len() > 8
@@ -207,6 +215,7 @@ pub const DEFAULT_CONFIG_FILE: &str = "/var/task/config/auth.json";
 pub struct Runtime {
     pub config: Config,
     pub service: Service,
+    pub(crate) oauth_signer: Option<crate::oauth::aws::KmsSigner>,
 }
 impl Runtime {
     pub async fn new(
@@ -266,7 +275,12 @@ impl Runtime {
             stake: config.stake_probes.clone(),
         };
         let settings = config.settings;
+        let oauth_signer = config
+            .oauth
+            .as_ref()
+            .map(|c| crate::oauth::aws::KmsSigner::new(aws_sdk_kms::Client::new(&sdk), c.clone()));
         Ok(Arc::new(Self {
+            oauth_signer,
             config,
             service: Flows {
                 repository,
@@ -317,6 +331,29 @@ impl Runtime {
             if let Some(first) = named.and_then(|app| app.origins.first()) {
                 e.headers.insert("origin".to_owned(), first.clone());
             }
+        }
+        // His bot sign-in (crate::oauth). It answers before the browser's Origin is asked for: a bot's token request has
+        // none. The private CloudFront header is still required.
+        if self
+            .config
+            .oauth
+            .as_ref()
+            .is_some_and(|c| crate::oauth::http::matches(&c.protocol, &e))
+        {
+            let secret = match self.origin_secret().await {
+                Ok(v) => v,
+                Err(_) => {
+                    return crate::oauth::http::failure(
+                        crate::oauth::OAuthError::Unavailable,
+                        None,
+                    );
+                }
+            };
+            if !origin::header_matches(origin::single_header(&e.headers, "x-auth-origin"), &secret)
+            {
+                return crate::oauth::http::failure(crate::oauth::OAuthError::AccessDenied, None);
+            }
+            return self.oauth_http(&e).await;
         }
         let app_id = e.headers.get("x-auth-application");
         let origin = e.headers.get("origin");

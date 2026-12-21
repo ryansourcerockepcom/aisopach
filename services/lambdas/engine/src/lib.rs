@@ -10,6 +10,7 @@ pub mod analysis;
 pub mod classification;
 pub mod crown;
 pub mod parse;
+pub mod shapes;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -374,6 +375,8 @@ pub struct SegmentedStream {
     pub segments: Vec<Segment>,
     /// Segments are authored from the forecast start; the engine measures t from first production.
     pub shift: Option<f64>,
+    /// A minor product's own end, months from the forecast start. `None`: it runs until the case ends.
+    pub end_months: Option<f64>,
 }
 
 /// Stretched exponential with an exponential tail at dmin (nominal, a year). tau in months.
@@ -490,6 +493,9 @@ pub fn rate_in_segment(seg: &Segment, qi: f64, t_local: f64) -> f64 {
 }
 pub fn segment_rate(s: &SegmentedStream, t_months: f64) -> f64 {
     let mut t = t_months.max(0.0);
+    if s.end_months.is_some_and(|end| end >= 0.0 && t >= end) {
+        return 0.0;
+    }
     let mut carry = 0.0;
     for (i, seg) in s.segments.iter().enumerate() {
         let last = i + 1 == s.segments.len();
@@ -1805,6 +1811,7 @@ pub fn build_forecast(i: &ForecastInput) -> EResult<ForecastParams> {
         oil = StreamModel::Seg(SegmentedStream {
             segments: s.segments.clone(),
             shift,
+            end_months: s.end_months,
         });
         mode = ForecastMode::Segments;
         notes.push(format!(
@@ -1818,6 +1825,7 @@ pub fn build_forecast(i: &ForecastInput) -> EResult<ForecastParams> {
         gas = StreamModel::Seg(SegmentedStream {
             segments: s.segments.clone(),
             shift,
+            end_months: s.end_months,
         });
         mode = ForecastMode::Segments;
         notes.push(format!(
@@ -1831,6 +1839,7 @@ pub fn build_forecast(i: &ForecastInput) -> EResult<ForecastParams> {
         water = Some(StreamModel::Seg(SegmentedStream {
             segments: s.segments.clone(),
             shift,
+            end_months: s.end_months,
         }));
     }
     let ratios = i.ratios.clone();
@@ -1885,6 +1894,13 @@ pub struct OwnershipStep {
     pub month: Option<String>,
     pub payout_multiple: Option<f64>,
     pub payout_usd: Option<f64>,
+    /// Payout on the gross (8/8) cash flow instead of the net.
+    pub payout_gross: bool,
+    /// Investments count in what must be paid out (`None`: yes). Off, payout is the first month cash flow is positive.
+    pub payout_invest: Option<bool>,
+    /// Interest on the balance still to pay out, and a discount rate on the flows counted, a year.
+    pub payout_interest: Option<f64>,
+    pub payout_disc: Option<f64>,
     pub irr_hurdle: Option<f64>,
     pub cum_boe: Option<f64>,
     pub wi: f64,
@@ -1902,6 +1918,24 @@ pub struct Ownership {
     pub orri: f64,
     pub other: f64,
     pub steps: Vec<OwnershipStep>,
+}
+/// Which interest a stream is figured on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StreamBasis {
+    #[default]
+    Nri,
+    Wi,
+    Gross,
+}
+/// Streams settings; `None` is the usual basis (taxes on NRI, costs on WI).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Streams {
+    /// Severance and production taxes (and a tax model's dollar rates and local tax).
+    pub tax: Option<StreamBasis>,
+    pub ad_val: Option<StreamBasis>,
+    /// Operating costs: lease operating, water, overhead.
+    pub opex: Option<StreamBasis>,
+    pub capex: Option<StreamBasis>,
 }
 pub fn nri_of(step: &OwnershipStep, o: &Ownership) -> f64 {
     step.nri
@@ -1921,6 +1955,119 @@ pub fn simple_ownership(wi: f64, nri: f64) -> Ownership {
 
 // ---------- taxes (ruling 60) ----------
 
+/// The rest of a tax model, on top of the percentages.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SevTerms {
+    /// $ a barrel of oil and NGL, $ an mcf of gas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oil_per_bbl: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gas_per_mcf: Option<f64>,
+    /// Local (county, school, ad valorem) tax, a fraction of revenue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local: Option<f64>,
+    /// Local tax on revenue less the severance tax paid, not on the whole revenue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_after_sev: Option<bool>,
+    /// Sliding scales and tranches: the oil or gas rate set by price or by daily rate (see `scaled_rate`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scales: Option<Vec<TaxScale>>,
+    /// Dollars of tax credit used up month by month before any of these taxes is paid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_pool: Option<f64>,
+}
+impl SevTerms {
+    fn any(&self) -> bool {
+        let set = |x: Option<f64>| x.is_some_and(|v| v != 0.0);
+        set(self.oil_per_bbl)
+            || set(self.gas_per_mcf)
+            || set(self.local)
+            || self.scales.as_ref().is_some_and(|x| !x.is_empty())
+            || set(self.credit_pool)
+    }
+    /// These terms, with `base` where one is missing.
+    fn over(&self, base: &SevTerms) -> SevTerms {
+        SevTerms {
+            oil_per_bbl: self.oil_per_bbl.or(base.oil_per_bbl),
+            gas_per_mcf: self.gas_per_mcf.or(base.gas_per_mcf),
+            local: self.local.or(base.local),
+            local_after_sev: self.local_after_sev.or(base.local_after_sev),
+            scales: self.scales.clone().or_else(|| base.scales.clone()),
+            credit_pool: self.credit_pool.or(base.credit_pool),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScaleStream {
+    Oil,
+    Gas,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScaleBy {
+    Price,
+    Rate,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScaleKind {
+    /// The whole volume at the tier's rate.
+    Sliding,
+    /// Each slice of the daily rate at its own rate.
+    Tranche,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaxTier {
+    pub up_to: Option<f64>,
+    pub rate: f64,
+}
+/// Tiers in order; the last may have no top. Price in $/bbl or $/mcf; rate in bbl/d or mcf/d, gross.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TaxScale {
+    pub stream: ScaleStream,
+    pub by: ScaleBy,
+    pub kind: ScaleKind,
+    pub tiers: Vec<TaxTier>,
+}
+/// The rate a scale gives at this price and gross daily rate.
+pub fn scaled_rate(sc: &TaxScale, price: f64, per_day: f64) -> f64 {
+    let v = if sc.by == ScaleBy::Price {
+        price
+    } else {
+        per_day
+    };
+    let (Some(first), Some(last)) = (sc.tiers.first(), sc.tiers.last()) else {
+        return 0.0;
+    };
+    if sc.kind == ScaleKind::Sliding || sc.by == ScaleBy::Price {
+        return sc
+            .tiers
+            .iter()
+            .find(|x| x.up_to.is_none_or(|top| v <= top))
+            .unwrap_or(last)
+            .rate;
+    }
+    if v.is_nan() || v <= 0.0 {
+        return first.rate;
+    }
+    let mut left = v;
+    let mut from = 0.0;
+    let mut tax = 0.0;
+    for t in &sc.tiers {
+        let top = t.up_to.unwrap_or(f64::INFINITY);
+        let slice = left.min(top - from).max(0.0);
+        tax += slice * t.rate;
+        left -= slice;
+        from = top;
+        if left <= 0.0 {
+            break;
+        }
+    }
+    tax / v
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SeveranceRates {
     pub oil: f64,
@@ -1929,6 +2076,8 @@ pub struct SeveranceRates {
     pub ngl: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(flatten)]
+    pub terms: SevTerms,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Incentive {
@@ -1940,6 +2089,8 @@ pub struct Incentive {
     pub ngl: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(flatten)]
+    pub terms: SevTerms,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1960,10 +2111,14 @@ pub enum SevSource {
     Market,
     State,
     Case,
+    /// A tax model of the project's, given in `model`.
+    Model,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeveranceChoice {
     pub source: SevSource,
+    /// For `Model`: its rates, and its name for the basis.
+    pub model: Option<(String, SeveranceRates)>,
     pub state: Option<String>,
     pub incentive: Option<String>,
     pub incentive_until: Option<String>,
@@ -1977,6 +2132,8 @@ pub struct SeveranceResult {
     pub gas: f64,
     pub ngl: f64,
     pub basis: String,
+    /// The rest of the model, when it has it.
+    pub extra: Option<SevTerms>,
     /// Ruling 60, defect 23: said when NGL falls back to the oil rate.
     pub ngl_note: Option<&'static str>,
 }
@@ -1988,21 +2145,29 @@ pub fn severance_for(
     month: &str,
     table: Option<&SeveranceTable>,
 ) -> SeveranceResult {
-    let out = |oil: f64, gas: f64, ngl: Option<f64>, basis: String| SeveranceResult {
-        oil,
-        gas,
-        ngl: ngl.unwrap_or(oil),
-        basis,
-        ngl_note: if ngl.is_none() {
-            Some(NGL_FALLBACK)
-        } else {
-            None
-        },
-    };
+    let out =
+        |oil: f64, gas: f64, ngl: Option<f64>, basis: String, extra: SevTerms| SeveranceResult {
+            oil,
+            gas,
+            ngl: ngl.unwrap_or(oil),
+            basis,
+            extra: extra.any().then_some(extra),
+            ngl_note: if ngl.is_none() {
+                Some(NGL_FALLBACK)
+            } else {
+                None
+            },
+        };
+    let none = SevTerms::default;
+    if choice.source == SevSource::Model
+        && let Some((name, m)) = &choice.model
+    {
+        return out(m.oil, m.gas, m.ngl, name.clone(), m.terms.clone());
+    }
     if choice.source == SevSource::Case
         && let (Some(o), Some(g)) = (choice.oil, choice.gas)
     {
-        return out(o, g, choice.ngl, "case".to_string());
+        return out(o, g, choice.ngl, "case".to_string(), none());
     }
     if choice.source == SevSource::State
         && let Some(state) = choice.state.as_deref().filter(|s| !s.is_empty())
@@ -2023,6 +2188,7 @@ pub fn severance_for(
                     inc.gas,
                     inc.ngl,
                     format!("{} · {}", st.state, inc.label),
+                    inc.terms.over(&st.base.terms),
                 );
             }
         }
@@ -2031,6 +2197,7 @@ pub fn severance_for(
             st.base.gas,
             st.base.ngl,
             format!("{} statutory", st.state),
+            st.base.terms.clone(),
         );
     }
     out(
@@ -2038,6 +2205,7 @@ pub fn severance_for(
         market.sev_tax_gas_pct,
         market.sev_tax_ngl_pct,
         "market".to_string(),
+        none(),
     )
 }
 
@@ -2129,11 +2297,22 @@ pub fn income_tax_rows(
             }
         }
         if p.tangible_method == TangibleMethod::Macrs7 {
-            for (y, share) in MACRS_7.iter().enumerate() {
-                for m in 0..12 {
-                    let idx = i + y * 12 + m;
-                    if idx < rows.len() {
-                        dep[idx] += (tangible * share) / 12.0;
+            // Capital that goes into service later depreciates from then (its tangible share, pro rata).
+            let tang_share = tangible / capex;
+            let mut parts: Vec<(f64, usize)> = row
+                .capex_later
+                .iter()
+                .map(|(usd, months)| (usd * tang_share, i + months))
+                .collect();
+            let later: f64 = parts.iter().map(|x| x.0).sum();
+            parts.push((tangible - later, i));
+            for (amt, from) in parts {
+                for (y, share) in MACRS_7.iter().enumerate() {
+                    for m in 0..12 {
+                        let idx = from + y * 12 + m;
+                        if idx < rows.len() {
+                            dep[idx] += (amt * share) / 12.0;
+                        }
                     }
                 }
             }
@@ -2461,6 +2640,10 @@ pub struct CapexEntry {
     pub escalate: bool,
     /// The intangible (IDC) share of this investment for income tax; `None` uses the tax's IDC share.
     pub intangible_pct: Option<f64>,
+    /// This investment's own working interest instead of the case's.
+    pub wi: Option<f64>,
+    /// Months after it is spent before it goes into service, when its tangible part starts to depreciate.
+    pub in_service_months: usize,
 }
 /// How volumes and discounting are figured (see the TypeScript `Conventions`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2715,6 +2898,8 @@ pub struct CaseEconInput {
     pub npi: Option<NpiBurden>,
     pub conventions: Conventions,
     pub multipliers: Multipliers,
+    /// Which interest taxes and costs are figured on.
+    pub streams: Streams,
 }
 
 // ---------- economics over time (release 2) ----------
@@ -2894,6 +3079,8 @@ pub struct EconRow {
     pub npi: f64,
     /// Capital this month that carries its own intangible share, and that intangible amount (income tax).
     pub capex_split: Option<(f64, f64)>,
+    /// Capital this month that goes into service later, and how many months on.
+    pub capex_later: Vec<(f64, usize)>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Gross {
@@ -3167,6 +3354,20 @@ fn run_to_last_profit(
         }
     }
     let is_wi = free.rows.iter().any(|r| r.wi > 0.0);
+    // Max cum cash flow: a case that never produces has no economic life, so it carries no costs either.
+    if max_cut
+        && last.is_none()
+        && is_wi
+        && !free.rows.iter().any(|r| r.oil > 0.0 || r.gas > 0.0)
+        && c.capex.is_empty()
+    {
+        let mut none = c.clone();
+        none.econ_limit = Some(rest);
+        none.months = Some(0);
+        let mut out = run_case(&none)?;
+        out.limit_reason = Some("it never produces".to_string());
+        return Ok(out);
+    }
     let Some(last) = last else { return Ok(free) };
     if !is_wi || !produced_after {
         return Ok(free);
@@ -3193,6 +3394,15 @@ fn run_to_last_profit(
     Ok(out)
 }
 
+/// One line of capital in its month.
+#[derive(Clone, Copy)]
+struct Spend {
+    usd: f64,
+    escalate: bool,
+    idc: Option<f64>,
+    wi: Option<f64>,
+    in_service: usize,
+}
 pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
     let scaled = scale_case(input);
     let c = scaled.as_ref().unwrap_or(input);
@@ -3285,23 +3495,41 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
     let price = DeckReader::new(&c.deck, c.deck_extend)?;
     let mut warnings: Vec<String> = Vec::new();
 
-    let mut capex_by: HashMap<i32, Vec<(f64, bool, Option<f64>)>> = HashMap::new();
-    let mut push_cap = |month: &str, usd: f64, escalate: bool, idc: Option<f64>| {
+    let mut capex_by: HashMap<i32, Vec<Spend>> = HashMap::new();
+    let mut push_cap = |month: &str, x: Spend| {
         let k = to_index(ym(month)) + delay;
-        capex_by
-            .entry(k)
-            .or_default()
-            .push((usd * cap_mult, escalate, idc));
+        capex_by.entry(k).or_default().push(Spend {
+            usd: x.usd * cap_mult,
+            ..x
+        });
     };
     for k in &c.capex {
         if !k.month.is_empty() {
-            push_cap(&k.month, k.usd, k.escalate, k.intangible_pct);
+            push_cap(
+                &k.month,
+                Spend {
+                    usd: k.usd,
+                    escalate: k.escalate,
+                    idc: k.intangible_pct,
+                    wi: k.wi,
+                    in_service: k.in_service_months,
+                },
+            );
         }
     }
     for a in &c.adds {
         for (month, usd) in &a.capex {
             if !month.is_empty() {
-                push_cap(month, *usd, true, None);
+                push_cap(
+                    month,
+                    Spend {
+                        usd: *usd,
+                        escalate: true,
+                        idc: None,
+                        wi: None,
+                        in_service: 0,
+                    },
+                );
             }
         }
     }
@@ -3333,6 +3561,7 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
                 }
                 StreamModel::Seg(SegmentedStream {
                     shift: seg.shift,
+                    end_months: seg.end_months,
                     segments: seg
                         .segments
                         .iter()
@@ -3382,6 +3611,8 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
     let mut step_idx = 0usize;
     let mut payout_cum = 0.0;
     let mut payout_capex = 0.0;
+    let mut payout_bal = 0.0;
+    let mut payout_k = 0;
     let mut reversion_month: Option<String> = None;
 
     let mut rows: Vec<EconRow> = Vec::with_capacity(n.max(0) as usize);
@@ -3392,6 +3623,7 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
     let mut hit = false;
     let mut limit_reason: Option<String> = None;
     let mut ngl_note: Option<&'static str> = None;
+    let mut pool_left: Option<f64> = None;
     let mut crown_st = crown::CrownState {
         cum_rev_cad: c
             .crown
@@ -3476,18 +3708,24 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
             }
         };
         // Ruling 58, defect 22: a cost-free interest never bears capital.
-        let capex = capex_by.get(&mi).map_or(0.0, |list| {
-            list.iter()
-                .map(|(usd, escalate, _)| usd * if *escalate { e_cap } else { 1.0 })
-                .sum::<f64>()
-        }) * if is_wi { cap_wi } else { 0.0 };
+        let mut capex = 0.0;
         let mut capex_split: Option<(f64, f64)> = None;
+        let mut capex_later: Vec<(f64, usize)> = Vec::new();
         if is_wi {
-            for (usd, escalate, idc) in capex_by.get(&mi).into_iter().flatten() {
-                if let Some(share) = idc {
-                    let amt = usd * if *escalate { e_cap } else { 1.0 } * cap_wi;
+            for k in capex_by.get(&mi).into_iter().flatten() {
+                let share = match c.streams.capex {
+                    Some(StreamBasis::Nri) => nri,
+                    Some(StreamBasis::Gross) => 1.0,
+                    _ => k.wi.unwrap_or(cap_wi),
+                };
+                let amt = k.usd * if k.escalate { e_cap } else { 1.0 } * share;
+                capex += amt;
+                if k.in_service > 0 {
+                    capex_later.push((amt, k.in_service));
+                }
+                if let Some(pct) = k.idc {
                     let (c0, i0) = capex_split.unwrap_or((0.0, 0.0));
-                    capex_split = Some((c0 + amt, i0 + amt * share));
+                    capex_split = Some((c0 + amt, i0 + amt * pct));
                 }
             }
         }
@@ -3619,14 +3857,61 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
         }
         let adv = c.ad_val_pct.unwrap_or(mk.ad_val_pct);
         // Ruling 60, defect 23: NGL at its own severance rate.
-        let mut taxes = if one_nri {
-            (oil * oil_price * sev.oil + gas * gas_price * sev.gas + ngl * ngl_price * sev.ngl)
-                * nri
+        // Streams settings: taxes on another interest than the revenue interest.
+        let on = |b: Option<StreamBasis>, n: f64| match b {
+            Some(StreamBasis::Wi) => wi,
+            Some(StreamBasis::Gross) => 1.0,
+            _ => n,
+        };
+        let on_nri = |b: Option<StreamBasis>| matches!(b, None | Some(StreamBasis::Nri));
+        let value = oil * oil_price + gas * gas_price + ngl * ngl_price;
+        let tax_b = c.streams.tax;
+        let sev8 =
+            oil * oil_price * sev.oil + gas * gas_price * sev.gas + ngl * ngl_price * sev.ngl;
+        let sev_tax = if one_nri || !on_nri(tax_b) {
+            sev8 * on(tax_b, nri)
         } else {
             oil * oil_price * sev.oil * nri_o
                 + gas * gas_price * sev.gas * nri_g
                 + ngl * ngl_price * sev.ngl * nri_n
-        } + gross_rev * adv;
+        };
+        let mut taxes = sev_tax
+            + adv
+                * if on_nri(c.streams.ad_val) {
+                    gross_rev
+                } else {
+                    value * on(c.streams.ad_val, nri)
+                };
+        // A tax model's dollar rates, local tax, sliding scales and tranches, and its balance (credit) pool.
+        if let Some(x) = &sev.extra {
+            let (n_o, n_g, n_n) = (on(tax_b, nri_o), on(tax_b, nri_g), on(tax_b, nri_n));
+            let local_base = if on_nri(tax_b) {
+                gross_rev
+            } else {
+                value * on(tax_b, nri)
+            } - if x.local_after_sev == Some(true) {
+                sev_tax
+            } else {
+                0.0
+            };
+            taxes += (oil * n_o + ngl * n_n) * x.oil_per_bbl.unwrap_or(0.0)
+                + gas * n_g * x.gas_per_mcf.unwrap_or(0.0)
+                + local_base * x.local.unwrap_or(0.0);
+            for sc in x.scales.iter().flatten() {
+                let (vol, price, share, flat) = match sc.stream {
+                    ScaleStream::Oil => (oil, oil_price, n_o, sev.oil),
+                    ScaleStream::Gas => (gas, gas_price, n_g, sev.gas),
+                };
+                // The scale replaces the stream's flat rate.
+                taxes += vol * price * share * (scaled_rate(sc, price, vol / days) - flat);
+            }
+            if let Some(pool) = x.credit_pool.filter(|p| *p > 0.0) {
+                let left = pool_left.unwrap_or(pool);
+                let used = left.min(taxes.max(0.0));
+                taxes -= used;
+                pool_left = Some(left - used);
+            }
+        }
         // Canada: the Crown takes its royalty on the working interest's Crown share, at this month's rates.
         let mut crown_usd = 0.0;
         let mut crown_vol = (0.0, 0.0, 0.0);
@@ -3661,11 +3946,16 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
         }
         let boe8 = oil + gas / knobs.boe_gas + ngl;
         let producing = !dead && t >= 0;
+        let op_wi = match c.streams.opex {
+            Some(StreamBasis::Nri) => nri,
+            Some(StreamBasis::Gross) => 1.0,
+            _ => wi,
+        };
         let unit_loe = cs[2] * oil + cs[3] * gas;
         let mut loe = if !(producing && is_wi) {
             0.0
         } else if cost_steps.is_empty() {
-            (cs[0] + cs[1] * boe8 + unit_loe + add_loe) * loe_mult * e * wi
+            (cs[0] + cs[1] * boe8 + unit_loe + add_loe) * loe_mult * e * op_wi
         } else {
             (cs[0] * e_of(0)
                 + cs[1] * boe8 * e_of(1)
@@ -3673,15 +3963,15 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
                 + cs[3] * gas * e_of(3)
                 + add_loe * e)
                 * loe_mult
-                * wi
+                * op_wi
         };
         let mut w_cost = if producing && is_wi {
-            water * cs[5] * loe_mult * e_of(5) * wi
+            water * cs[5] * loe_mult * e_of(5) * op_wi
         } else {
             0.0
         };
         let mut overhead = if producing && is_wi {
-            cs[4] * oh_mult * e_of(4) * wi
+            cs[4] * oh_mult * e_of(4) * op_wi
         } else {
             0.0
         };
@@ -3784,7 +4074,40 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
             payout_capex += capex;
             hurdle_flows.push(op_cf - capex);
             let nxt = &own.steps[next_idx];
+            let set = |x: Option<f64>| x.filter(|v| *v != 0.0);
             let reached = match nxt.trigger {
+                Trigger::Payout
+                    if nxt.payout_gross
+                        || nxt.payout_invest == Some(false)
+                        || set(nxt.payout_interest).is_some()
+                        || set(nxt.payout_disc).is_some() =>
+                {
+                    // Payout options: the balance still to pay out grows at the interest rate; flows count
+                    // discounted.
+                    let g = if nxt.payout_gross && wi > 0.0 {
+                        1.0 / wi
+                    } else {
+                        1.0
+                    };
+                    let df = set(nxt.payout_disc).map_or(1.0, |r| {
+                        1.0 / (1.0 + r).powf((f64::from(payout_k) + 0.5) / 12.0)
+                    });
+                    let ri =
+                        set(nxt.payout_interest).map_or(0.0, |r| (1.0 + r).powf(1.0 / 12.0) - 1.0);
+                    let no_invest = nxt.payout_invest == Some(false);
+                    let inv = if no_invest {
+                        0.0
+                    } else {
+                        capex * nxt.payout_multiple.unwrap_or(1.0)
+                    };
+                    payout_bal = payout_bal * (1.0 + ri) + (inv - op_cf) * g * df;
+                    payout_k += 1;
+                    if no_invest {
+                        op_cf > 0.0
+                    } else {
+                        payout_capex > 0.0 && payout_bal <= 0.0
+                    }
+                }
                 Trigger::Volume => hurdle_boe >= nxt.cum_boe.unwrap_or(f64::INFINITY),
                 Trigger::Irr => {
                     // Earned the hurdle rate: the flows so far, discounted at it, are worth at least nothing.
@@ -3851,6 +4174,7 @@ pub fn run_case(input: &CaseEconInput) -> EResult<CaseEcon> {
             crown: crown_usd,
             npi: npi_paid,
             capex_split: if capex > 0.0 { capex_split } else { None },
+            capex_later: if capex > 0.0 { capex_later } else { Vec::new() },
         });
         let _ = spent;
         if dead && capex_last.is_none_or(|k| k <= mi) {
@@ -4055,6 +4379,8 @@ pub struct GroupSpec {
     pub consecutive_months: i64,
     pub aro_usd: f64,
     pub cost_esc_pct: Option<f64>,
+    /// Stop where the group's cumulative operating cash flow peaks (max cum cash flow).
+    pub cut_max: bool,
 }
 #[derive(Clone, Debug, Default)]
 pub struct GroupEcon {
@@ -4103,6 +4429,7 @@ pub fn run_group(members: &[CaseEconInput], group: &GroupSpec) -> EResult<GroupE
     let esc = group.cost_esc_pct.unwrap_or(0.0);
     let esc_at = |i: usize| (1.0 + esc).powf(i as f64 / 12.0);
     let mut combined_month: Vec<String> = Vec::with_capacity(n);
+    let (mut cum_op, mut best_op, mut best_at) = (0.0, 0.0, None);
     let mut neg_run: i64 = 0;
     let mut limit_index: Option<usize> = None;
     for i in 0..n {
@@ -4125,6 +4452,11 @@ pub fn run_group(members: &[CaseEconInput], group: &GroupSpec) -> EResult<GroupE
             })
             .sum();
         let op_cf = rows.iter().map(|r| op_cf_of(r)).sum::<f64>() - shared * weight;
+        cum_op += op_cf;
+        if cum_op > best_op + 1e-9 {
+            best_op = cum_op;
+            best_at = Some(i);
+        }
         combined_month.push(rows.first().map_or_else(String::new, |r| r.month.clone()));
         if i > 0 && producing {
             if op_cf < 0.0 {
@@ -4138,6 +4470,12 @@ pub fn run_group(members: &[CaseEconInput], group: &GroupSpec) -> EResult<GroupE
         }
     }
     let mut shared_cost_total = 0.0;
+    if group.cut_max {
+        limit_index = match best_at {
+            Some(i) => (i + 1 < n).then_some(i + 1),
+            None => Some(0),
+        };
+    }
     let limit = limit_index;
     let mut finished: Vec<CaseEcon> = Vec::with_capacity(runs.len());
     for (k, r) in runs.iter().enumerate() {
