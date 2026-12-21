@@ -630,3 +630,58 @@ form.access .btn { width: 100%; margin-top: 24px; }
   .mod-2 .mod-pop, .mod-3 .mod-pop { right: 34px; }
 }
 @media (prefers-reduced-motion: reduce) { .mod-dot::before, .mod-pop { transition: none; } }
+
+/* =====================================================================
+   Connect your AI (MCP 2.0): the hero link and the #connect section
+   ===================================================================== */
+.hero-new {
+  display: inline-flex; align-items: center; gap: 12px; margin-bottom: 26px; padding: 6px 16px 6px 6px;
+  border: 1px solid var(--phos-d); border-radius: 999px; background: rgba(52,226,122,.07);
+  color: var(--white); font-size: 14.5px; line-height: 1.35; transition: border-color .2s ease;
+}
+.hero-new:hover { border-color: var(--phos); }
+.hero-new b { flex: 0 0 auto; padding: 5px 12px; border-radius: 999px; background: var(--phos); color: var(--ink-0); font: 600 13.5px var(--grot); }
+.hero-new i { font-style: normal; color: var(--phos); }
+
+.mcp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); align-items: center; }
+.connect .eyebrow .tag { display: inline-block; margin-left: 10px; }
+.connect h2 { margin-top: 18px; }
+.connect h2 em { font-style: normal; color: var(--phos); }
+.connect .lede { margin-top: 18px; }
+.mcp-can { margin-top: 28px; font: 600 16px var(--grot); }
+.mcp-ops { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 14px 0 0; }
+.mcp-ops li { padding: 7px 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--ink-1); font-size: 14px; color: var(--fog); }
+
+.mcp-stage { margin: 0; min-width: 0; }
+.mcp-chat { display: flex; flex-direction: column; gap: 12px; padding: clamp(18px, 2.2vw, 28px); }
+.mcp-q { align-self: flex-end; max-width: 85%; padding: 12px 16px; border-radius: 14px 14px 4px 14px; background: var(--phos-g); font-size: 15.5px; line-height: 1.5; }
+.mcp-call { font-family: var(--mono); font-size: 13px; color: var(--fog); }
+.mcp-call span { margin-right: 8px; color: var(--phos); }
+.mcp-a { padding: 16px 18px; border: 1px solid var(--rule); border-radius: 14px 14px 14px 4px; background: var(--ink-2); font-size: 15.5px; line-height: 1.55; }
+.mcp-a b { font-weight: 600; color: var(--phos); }
+.mcp-a table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.mcp-a th { text-align: left; font-weight: 400; color: var(--fog); }
+.mcp-a td, .mcp-a thead th:not(:first-child) { text-align: right; }
+.mcp-a th, .mcp-a td { padding: 8px 0 8px 10px; border-top: 1px solid var(--rule); }
+.mcp-a th:first-child { padding-left: 0; }
+.mcp-a thead th { border-top: 0; }
+
+.mcp-sub { margin-top: clamp(48px, 6vw, 80px); font-size: clamp(22px, 2.2vw, 28px); }
+.mcp-why { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 24px; }
+.mcp-why .card h3 { margin-top: 0; }
+.mcp-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 32px; margin-top: 44px; padding-top: 32px; border-top: 1px solid var(--rule); }
+.mcp-two dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin: 0; }
+.mcp-two dt { font: 600 16.5px var(--grot); }
+.mcp-two dd { margin: 8px 0 0; font-size: 14.5px; line-height: 1.6; color: var(--fog); }
+.mcp-note { margin-top: 32px; max-width: 95ch; font-size: 13.5px; line-height: 1.65; color: var(--fog); }
+
+@media (max-width: 1100px) {
+  .mcp-grid, .mcp-two { grid-template-columns: minmax(0, 1fr); }
+  .mcp-why { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .mcp-why, .mcp-two dl { grid-template-columns: minmax(0, 1fr); }
+  .connect .eyebrow .tag { margin: 10px 0 0; display: table; }
+}
+.connect .viz-note { color: var(--fog); }
+@media (max-width: 1100px) { #connect { scroll-margin-top: 40px; } }
