@@ -40,6 +40,12 @@ on the API, and the one CloudFront path a bot reads the sign-in from. It only pl
 To add a bot: register it in `shared-auth/oauth.json` (and `applications/app/src/live/bots.ts`), then 16, 08 and 12. To
 turn bot sign-in off for everyone, delete `/ais/auth/oauth-config` and run 08.
 
+`17-guardduty.sh` turns on virus scanning of uploads: a GuardDuty Malware Protection for S3 plan on the uploads bucket
+(prefix `tenants/`, results as the `GuardDutyMalwareScanStatus` tag) with its role `ais-guardduty-Scan-Role`, then
+`payzone.scan = true` in `/ais/config`. PayZone then reads only files the scan passed and lists the rest as not read
+(flagged, could not be checked, or not finished within `payzone.scanWaitS`, 120 s). Order: 04 (ais-eval may read the
+tags), 00, 05, then 17.
+
 ### Stripe, once
 
 1. Put the secret key: `aws ssm put-parameter --region us-east-2 --name /ais/stripe/secret-key --type SecureString --value 'sk_live_...'`

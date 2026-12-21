@@ -47,6 +47,16 @@ pub struct PayzoneConfig {
     pub settle_effort: String,
     #[serde(default = "concurrency")]
     pub concurrency: usize,
+    /// Read only files the GuardDuty malware scan has passed (set by deploy/17-guardduty.sh).
+    #[serde(default)]
+    pub scan: bool,
+    /// How long to wait for one file's scan before leaving it unread.
+    #[serde(default = "scan_wait_s")]
+    pub scan_wait_s: u64,
+}
+
+fn scan_wait_s() -> u64 {
+    120
 }
 
 fn yes() -> bool {
@@ -511,4 +521,16 @@ pub fn check_settled(
 /// The AI's raw cost of a set of responses.
 pub fn cost(a: &AssistConfig, responses: &[Value]) -> i64 {
     responses.iter().map(|r| cost_of(a, r)).sum()
+}
+
+/// The GuardDuty verdict that lets a file be read.
+pub const SCAN_CLEAN: &str = "NO_THREATS_FOUND";
+
+/// Why a file the scan did not pass is left unread, in words for the evaluation's "not read" list.
+pub fn scan_refusal(status: Option<&str>) -> String {
+    match status {
+        Some("THREATS_FOUND") => "The virus scan flagged this file; it was not read.".into(),
+        Some(s) => format!("The virus scan could not check this file ({s}); it was not read."),
+        None => "The virus scan did not finish in time; this file was not read.".into(),
+    }
 }
