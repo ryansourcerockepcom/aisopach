@@ -557,13 +557,14 @@ form.access .btn { width: 100%; margin-top: 24px; }
 
 /* =====================================================================
    Modules: every module has one colour, used for its dot in the logo, its
-   card and its tags. Corners fill clockwise from the top. The next three
-   corners are planned as #ff6b5e, #5fe3f0 and #a78bfa.
+   card and its tags. Corners fill clockwise from the top. The next two
+   corners are planned as #5fe3f0 and #a78bfa.
    ===================================================================== */
-:root { --mod-forecast: #34e27a; --mod-payzone: #ffb000; --mod-landman: #4da3ff; }
+:root { --mod-forecast: #34e27a; --mod-payzone: #ffb000; --mod-landman: #4da3ff; --mod-discover: #ff3b3b; }
 [data-mod="forecast"], [data-for="forecast"] { --mod: var(--mod-forecast); }
 [data-mod="payzone"], [data-for="payzone"] { --mod: var(--mod-payzone); }
 [data-mod="landman"], [data-for="landman"] { --mod: var(--mod-landman); }
+[data-mod="discover"], [data-for="discover"] { --mod: var(--mod-discover); }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .hero-split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: center; text-align: left; }
@@ -580,6 +581,7 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .mod-1 { left: 50%; top: 10.87%; }
 .mod-2 { left: 88.98%; top: 30.43%; }
 .mod-3 { left: 88.98%; top: 69.57%; }
+.mod-4 { left: 50%; top: 89.13%; }
 .mod-dot { position: absolute; left: -42px; top: -42px; width: 84px; height: 84px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .mod-dot::before {
   content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--mod);
@@ -597,12 +599,13 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .mod.open .mod-pop { visibility: visible; opacity: 1; transition: opacity .16s ease; }
 .mod-1 .mod-pop { left: -145px; top: 48px; }
 .mod-2 .mod-pop, .mod-3 .mod-pop { right: 48px; transform: translateY(-50%); }
+.mod-4 .mod-pop { left: -168px; bottom: 48px; }
 .mod-pop h3 { font-size: 20px; margin-top: 8px; }
 .mod-pop p { font-size: 14.5px; line-height: 1.55; color: var(--fog); margin-top: 8px; }
 .mod-pop a { display: inline-block; margin-top: 8px; padding: 6px 0; font-size: 14.5px; font-weight: 500; color: var(--mod); }
 .mod-pop a:hover { color: var(--white); }
 .mod-state { font-size: 13px; font-weight: 500; color: var(--mod); }
-.mm-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.mm-key { display: flex; flex-wrap: wrap; max-width: 350px; justify-content: center; gap: 10px; }
 .mm-key button {
   display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 16px; cursor: pointer;
   border: 1px solid var(--rule); border-radius: 999px; background: rgba(10,20,22,.7); color: var(--white); font: 500 14.5px var(--grot);
@@ -612,8 +615,18 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .mm-key small { font-size: 13px; color: var(--fog); }
 .mm-key i, .mod-pip { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--mod); flex: 0 0 auto; box-sizing: border-box; }
 .mod-pip { margin-right: 10px; vertical-align: -1px; }
-[data-for="landman"] i, .prod.soon .mod-pip { background: transparent; border: 3px solid var(--mod); }
+[data-for="landman"] i, [data-for="discover"] i, .prod.soon .mod-pip { background: transparent; border: 3px solid var(--mod); }
 .tag.blue { background: rgba(77,163,255,.12); color: #7cbcff; border-color: rgba(77,163,255,.4); }
+.tag.red { background: rgba(255,59,59,.12); color: #ff7a75; border-color: rgba(255,59,59,.42); }
+.discover .eyebrow .tag { display: inline-block; margin-left: 10px; }
+.discover > .wrap > .eyebrow { color: #ff7a75; }
+.prod-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) {
+  .prod-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prod:nth-child(3) { border-left: 0; }
+  .prod:nth-child(n+3) { border-top: 1px solid var(--rule); }
+}
+@media (max-width: 760px) { .prod-grid { grid-template-columns: minmax(0, 1fr); } }
 .pz-where { margin-top: 16px; font-size: 15px; line-height: 1.6; color: var(--fog); }
 .pz-where b { color: var(--amber); font-weight: 500; }
 
@@ -628,6 +641,7 @@ form.access .btn { width: 100%; margin-top: 24px; }
   .mod-pop { width: 240px; padding: 14px 16px 10px; }
   .mod-1 .mod-pop { left: -120px; top: 34px; }
   .mod-2 .mod-pop, .mod-3 .mod-pop { right: 34px; }
+  .mod-4 .mod-pop { left: -120px; bottom: 34px; }
 }
 @media (prefers-reduced-motion: reduce) { .mod-dot::before, .mod-pop { transition: none; } }
 
