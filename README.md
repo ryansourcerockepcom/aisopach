@@ -4,7 +4,7 @@ The public site for **AIsopach** — the subsurface and land intelligence engine
 program. [Fifth Meridian Energy](https://fifthmeridian.ai) is the investment platform the engine feeds.
 
 The site is the marketing page for everything AIsopach makes: AIsopach Forecast (the reserves and economics
-app at app.aisopach.com), PayZone (AI asset evaluation) and the engine. It is one scrolling page: a product
+app at app.aisopach.com), PayZone (AI asset evaluation), the MCP 2.0 connection for people's own AI assistants, and the engine. It is one scrolling page: a product
 tour pinned to the scroll, layered parallax screenshots, the full feature list, the market case and the
 gated access request. Nothing about the engine's method, training corpus or basins under work appears here.
 
