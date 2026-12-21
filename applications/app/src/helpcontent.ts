@@ -51,7 +51,7 @@ export const GUIDES: Guide[] = [
       "Follow the next step it shows: the button goes straight to the right screen.",
       "Click a well in Top cases to open its forecast.",
     ],
-    tips: ["No data yet? Load the demo book to look around, or go to Add data."],
+    tips: ["No wells yet? Add data, or fill an empty project with the demo wells to look around."],
   },
   {
     key: "import",

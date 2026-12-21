@@ -722,7 +722,7 @@ function Workbench({
       { id: "do:nymex", group: "Do", label: "Pull today's NYMEX strip (WTI and Henry Hub)", hint: "Prices and differentials", run: () => go("decks") },
       { id: "do:area", group: "Do", label: "Set differentials for a basin or area", hint: "Prices and differentials", run: () => go("decks") },
       { id: "do:large", group: "Do", label: large ? "Normal text size" : "Larger text", hint: "Display", run: () => setLarge((x) => !x) },
-      { id: "do:demo", group: "Do", label: "Load the demo book", hint: "Replaces the book; the change is in History", run: loadDemo },
+      { id: "do:demo", group: "Do", label: "Fill this project with the demo wells", hint: "Replaces everything in this project; undo it from History", run: loadDemo },
       ...standard,
     ];
     const admin: PaletteItem[] = isAdmin
@@ -913,6 +913,7 @@ function Workbench({
             onStep={(t) => go((t.tab === "cases" ? "assets" : t.tab) as Tab, t.sub)}
             fields={fieldFigures}
             onField={(id) => go("assets", id ? `field:${id}` : "field:")}
+            onFields={() => go("assets")}
           />
         )}
         {tab === "import" && (book.fields?.length || book.leases?.length) ? (
