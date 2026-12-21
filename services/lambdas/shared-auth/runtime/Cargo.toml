@@ -18,6 +18,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 sha2 = "0.10"
+serde_jcs = "0.2"
 regex = "1"
 subtle = "2"
 chrono = { version = "0.4", features = ["clock"] }
@@ -29,10 +30,14 @@ aws-sdk-ses = { version = "1", optional = true }
 aws-sdk-sts = { version = "1", default-features = false, optional = true }
 aws-sdk-lambda = { version = "1", default-features = false, optional = true }
 aws-sdk-verifiedpermissions = { version = "1", optional = true }
+aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
 serde_dynamo = { version = "4", features = ["aws-sdk-dynamodb+1"], optional = true }
-jsonwebtoken = { version = "10.4", default-features = false, features = ["rust_crypto"], optional = true }
+jsonwebtoken = { version = "10.4", default-features = false, features = ["rust_crypto"] }
 lambda_runtime = { version = "1.2", optional = true }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["net", "io-util"] }
 
 # Ours (NOTICE.md item 10): our CodeBuild lints with -D warnings, and these fire in his unchanged code (proof
 # builds 698db7ba and bdd8bfb0). The copy stays as he tagged it, so it keeps its own lint level for exactly these.
@@ -45,7 +50,7 @@ await_holding_lock = "allow"
 
 [features]
 lambda = ["dep:lambda_runtime", "aws"]
-aws = ["dep:aws-config", "dep:aws-sdk-dynamodb", "dep:aws-sdk-cognitoidentityprovider", "dep:aws-sdk-secretsmanager", "dep:aws-sdk-ses", "dep:aws-sdk-sts", "dep:aws-sdk-lambda", "dep:aws-sdk-verifiedpermissions", "dep:serde_dynamo", "dep:jsonwebtoken"]
+aws = ["dep:aws-config", "dep:aws-sdk-dynamodb", "dep:aws-sdk-cognitoidentityprovider", "dep:aws-sdk-secretsmanager", "dep:aws-sdk-ses", "dep:aws-sdk-sts", "dep:aws-sdk-lambda", "dep:aws-sdk-verifiedpermissions", "dep:aws-sdk-kms", "dep:serde_dynamo"]
 
 [[bin]]
 name = "auth-triggers"

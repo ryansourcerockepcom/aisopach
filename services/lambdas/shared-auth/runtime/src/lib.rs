@@ -32,6 +32,9 @@ pub mod workspace_store;
 
 pub mod delegated_members;
 
+/// Bot sign-in for MCP, from his authentication-v0.1.14 (NOTICE.md, In AIsopach Forecast item 1).
+pub mod oauth;
+
 // Fifth Meridian's additions (NOTICE.md).
 pub mod code_challenge;
 pub mod recovery;

@@ -500,42 +500,7 @@ impl Providers for AwsProviders {
             .await
     }
     async fn authorize(&self, p: Permission) -> Result<bool, Error> {
-        let user = json!({"type":"Authentication::User","id":p.user_id});
-        let resource = json!({"type":"Authentication::Resource","id":format!("{}:{}:{}",p.application_id,p.client_id,p.subject_id)});
-        let entities = json!([
-            {"uid":user,"attrs":{"enabled":true,"userId":p.user_id,"appId":p.application_id,"clientId":p.client_id,"roles":p.roles},"parents":[]},
-            {"uid":resource,"attrs":{"appId":p.application_id,"clientId":p.client_id,"subjectId":p.subject_id},"parents":[]}
-        ]);
-        let principal = EntityIdentifier::builder()
-            .entity_type("Authentication::User")
-            .entity_id(&p.user_id)
-            .build()
-            .map_err(|_| Error::Invalid)?;
-        let resource = EntityIdentifier::builder()
-            .entity_type("Authentication::Resource")
-            .entity_id(resource["id"].as_str().ok_or(Error::Invalid)?)
-            .build()
-            .map_err(|_| Error::Invalid)?;
-        let action = ActionIdentifier::builder()
-            .action_type("Authentication::Action")
-            .action_id(&p.action)
-            .build()
-            .map_err(|_| Error::Invalid)?;
-        let result = self
-            .permissions
-            .is_authorized()
-            .policy_store_id(&p.policy_store_id)
-            .principal(principal)
-            .resource(resource)
-            .action(action)
-            .entities(EntitiesDefinition::CedarJson(entities.to_string()))
-            .send()
-            .await
-            .map_err(|_| Error::Unavailable)?;
-        if !result.errors().is_empty() {
-            return Err(Error::Unavailable);
-        }
-        Ok(result.decision().as_str() == "ALLOW")
+        authorize_permission(&self.permissions, p).await
     }
     async fn initiate(&self, app: &Application, username: &str) -> Result<Value, Error> {
         let r = self
@@ -690,6 +655,89 @@ fn challenge_error(
         Error::Unavailable
     }
 }
+pub(crate) async fn enabled_username(
+    cognito: &Client,
+    pool: &str,
+    sub: &str,
+) -> Result<String, Error> {
+    let id = uuid::Uuid::parse_str(sub).map_err(|_| Error::Invalid)?;
+    if id.to_string() != sub {
+        return Err(Error::Invalid);
+    }
+    // AdminGetUser accepts the sub of a local user. ListUsers is eventually consistent.
+    let user = cognito
+        .admin_get_user()
+        .user_pool_id(pool)
+        .username(sub)
+        .send()
+        .await
+        .map_err(|e| {
+            if e.as_service_error()
+                .is_some_and(|e| e.is_user_not_found_exception())
+            {
+                Error::NotFound
+            } else {
+                Error::Unavailable
+            }
+        })?;
+    let username = user.username();
+    let attributes = user.user_attributes();
+    let mut subjects = attributes.iter().filter(|a| a.name() == "sub");
+    if !user.enabled()
+        || user.user_status().is_none_or(|s| s.as_str() != "CONFIRMED")
+        || uuid::Uuid::parse_str(username).is_err()
+        || subjects.next().and_then(|a| a.value()) != Some(sub)
+        || subjects.next().is_some()
+        || attributes
+            .iter()
+            .any(|a| !["sub", "email", "email_verified"].contains(&a.name()))
+    {
+        return Err(Error::Forbidden);
+    }
+    Ok(username.into())
+}
+
+pub(crate) async fn authorize_permission(
+    permissions: &aws_sdk_verifiedpermissions::Client,
+    p: Permission,
+) -> Result<bool, Error> {
+    let user = json!({"type":"Authentication::User","id":p.user_id});
+    let resource = json!({"type":"Authentication::Resource","id":format!("{}:{}:{}",p.application_id,p.client_id,p.subject_id)});
+    let entities = json!([
+        {"uid":user,"attrs":{"enabled":true,"userId":p.user_id,"appId":p.application_id,"clientId":p.client_id,"roles":p.roles},"parents":[]},
+        {"uid":resource,"attrs":{"appId":p.application_id,"clientId":p.client_id,"subjectId":p.subject_id},"parents":[]}
+    ]);
+    let principal = EntityIdentifier::builder()
+        .entity_type("Authentication::User")
+        .entity_id(&p.user_id)
+        .build()
+        .map_err(|_| Error::Invalid)?;
+    let resource = EntityIdentifier::builder()
+        .entity_type("Authentication::Resource")
+        .entity_id(resource["id"].as_str().ok_or(Error::Invalid)?)
+        .build()
+        .map_err(|_| Error::Invalid)?;
+    let action = ActionIdentifier::builder()
+        .action_type("Authentication::Action")
+        .action_id(&p.action)
+        .build()
+        .map_err(|_| Error::Invalid)?;
+    let result = permissions
+        .is_authorized()
+        .policy_store_id(&p.policy_store_id)
+        .principal(principal)
+        .resource(resource)
+        .action(action)
+        .entities(EntitiesDefinition::CedarJson(entities.to_string()))
+        .send()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    if !result.errors().is_empty() {
+        return Err(Error::Unavailable);
+    }
+    Ok(result.decision().as_str() == "ALLOW")
+}
+
 #[cfg(test)]
 mod challenge_tests {
     use super::*;
@@ -707,5 +755,91 @@ mod challenge_tests {
         ] {
             assert!(matches!(challenge_error(&error), Error::Reply(400, _)));
         }
+    }
+}
+
+#[cfg(test)]
+mod liveness_tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    #[tokio::test]
+    async fn cognito_liveness_checks_the_requested_subject_and_current_enabled_status() {
+        const POOL: &str = "us-east-2_Synthetic";
+        const SUB: &str = "00000000-0000-4000-8000-000000000012";
+        const USERNAME: &str = "00000000-0000-4000-8000-000000000034";
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for (enabled, subject) in [(true, SUB), (false, SUB), (true, USERNAME)] {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut stream = BufReader::new(stream);
+                let mut headers = String::new();
+                loop {
+                    let start = headers.len();
+                    assert!(stream.read_line(&mut headers).await.unwrap() > 0);
+                    if &headers[start..] == "\r\n" {
+                        break;
+                    }
+                }
+                let headers = headers.to_ascii_lowercase();
+                assert!(
+                    headers.contains(
+                        "x-amz-target: awscognitoidentityproviderservice.admingetuser\r\n"
+                    )
+                );
+                let length = headers
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length: "))
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                let mut request = vec![0; length];
+                stream.read_exact(&mut request).await.unwrap();
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&request).unwrap(),
+                    json!({"UserPoolId": POOL, "Username": SUB})
+                );
+                let body = json!({
+                    "Username": USERNAME, "Enabled": enabled, "UserStatus": "CONFIRMED",
+                    "UserAttributes": [{"Name": "sub", "Value": subject}]
+                })
+                .to_string();
+                stream.get_mut().write_all(format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                ).as_bytes()).await.unwrap();
+            }
+        });
+        let client = Client::from_conf(
+            aws_sdk_cognitoidentityprovider::config::Builder::new()
+                .behavior_version(
+                    aws_sdk_cognitoidentityprovider::config::BehaviorVersion::latest(),
+                )
+                .region(aws_sdk_cognitoidentityprovider::config::Region::new(
+                    "us-east-2",
+                ))
+                .credentials_provider(aws_sdk_cognitoidentityprovider::config::Credentials::new(
+                    "synthetic",
+                    "synthetic",
+                    None,
+                    None,
+                    "local-cognito-check",
+                ))
+                .endpoint_url(endpoint)
+                .build(),
+        );
+        assert_eq!(
+            enabled_username(&client, POOL, SUB).await.unwrap(),
+            USERNAME
+        );
+        for _ in 0..2 {
+            assert!(matches!(
+                enabled_username(&client, POOL, SUB).await,
+                Err(Error::Forbidden)
+            ));
+        }
+        server.await.unwrap();
     }
 }

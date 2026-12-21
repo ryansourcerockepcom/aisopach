@@ -59,6 +59,15 @@ pub fn header_matches(actual: Option<&str>, expected: &str) -> bool {
         && actual
             .is_some_and(|s| valid_secret(s) && bool::from(s.as_bytes().ct_eq(expected.as_bytes())))
 }
+/// API Gateway V2 normally emits lowercase, comma-joined headers. Also reject
+/// case-variant duplicates before selecting a value from a synthetic/raw event.
+pub fn single_header<'a>(headers: &'a BTreeMap<String, String>, name: &str) -> Option<&'a str> {
+    let mut matching = headers
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case(name));
+    let (_, value) = matching.next()?;
+    matching.next().is_none().then_some(value.as_str())
+}
 pub fn decide(c: &Config, r: &Request, secret: &str) -> Decision {
     let prefix = format!(
         "arn:aws:execute-api:{}:{}:{}/$default/",

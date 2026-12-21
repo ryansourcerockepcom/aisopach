@@ -1686,7 +1686,7 @@ pub fn evaluate_project(p: &ProjectInput, parent: &CaseEconInput) -> EResult<Pro
         usd: p.capex_usd,
         note: Some(p.name.clone()),
         escalate: true,
-        intangible_pct: None,
+        ..CapexEntry::default()
     }];
     input.aro_usd = p.aro_delta_usd;
     input.salvage_usd = 0.0;
