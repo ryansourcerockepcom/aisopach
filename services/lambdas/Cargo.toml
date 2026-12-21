@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["engine", "intake", "account", "api",
+members = ["engine", "book", "intake", "account", "api",
     # Christian Lehinger's Authentication module, as Fifth Meridian runs it (shared-auth/NOTICE.md). Linted and tested
     # on its own with --all-features, as his release is.
     "shared-auth/runtime"]
