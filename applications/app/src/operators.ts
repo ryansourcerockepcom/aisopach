@@ -28,6 +28,7 @@ import {
   STRESS_WTI,
   stressDeck,
 } from "./engine/engine.ts";
+import { resolveWell } from "./qualifiers.ts";
 import { zoneReady } from "./zones.ts";
 import { type Book, INTEREST_LABEL, inputFor, newId, type SavedTypeCurve, type WellCase } from "./workbench.ts";
 
@@ -125,7 +126,8 @@ export function bookCases(book: Book, set: CaseSet): { cases: BookCase[]; skippe
         lease: c.lease || null,
         groupId: null,
         attrs: Object.fromEntries(GROUP_FIELDS.map(([f]) => [f, attrOf(c, f)])),
-        input: inputFor(c, book.settings),
+        // As evaluate() runs it: each section from the version the project picks.
+        input: inputFor(resolveWell(c, book.settings.qualifiers), book.settings),
       });
     } catch (e) {
       skipped.push({ name: c.name, why: e instanceof Error ? e.message : String(e) });

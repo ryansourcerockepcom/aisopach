@@ -35,6 +35,17 @@ SECRET_ARN=$(read_or_empty aws secretsmanager describe-secret --region "$REGION"
   --query ARN --output text)
 RUNTIME=$(read_or_empty aws ssm get-parameter --region "$REGION" --name "$SSM_AUTH_RUNTIME" --query Parameter.Value \
   --output text)
+# Bot sign-in, once 16-mcp.sh has made its key and configuration; without it the module has no OAuth routes at all.
+OAUTH=$(read_or_empty aws ssm get-parameter --region "$REGION" --name "$SSM_AUTH_OAUTH" --query Parameter.Value \
+  --output text)
+OAUTH_KEY=""
+if [[ -n $OAUTH && -n $RUNTIME ]]; then
+  OAUTH_KEY=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["signingKeyArn"])' "$OAUTH")
+  OAUTH_KEY=${OAUTH_KEY//$'\r'/}
+  RUNTIME=$(python3 -I -c 'import json,sys; c=json.loads(sys.argv[1]); c["oauth"]=json.loads(sys.argv[2]); print(json.dumps(c,separators=(",",":")))' \
+    "$RUNTIME" "$OAUTH")
+  ok "bot sign-in is configured"
+fi
 if [[ -z $POOL_ID || -z $STORE_ID || -z $SECRET_ARN || -z $RUNTIME ]]; then
   (( PLAN )) || die "07-auth-stack.sh hasn't made the stack yet (pool, store, secret, configuration). Run it first."
   echo "   note: 07 hasn't made the stack yet; the roles below name what it will make"
@@ -67,6 +78,10 @@ policy_for() {
       s+=("{\"Effect\":\"Allow\",\"Action\":[\"cognito-idp:ListUsers\",\"cognito-idp:AdminCreateUser\",\"cognito-idp:AdminGetUser\",\"cognito-idp:AdminUpdateUserAttributes\",\"cognito-idp:AdminSetUserPassword\",\"cognito-idp:AdminUserGlobalSignOut\"],\"Resource\":\"$POOL_ARN\"}")
       s+=("{\"Effect\":\"Allow\",\"Action\":\"verifiedpermissions:IsAuthorized\",\"Resource\":\"$STORE_ARN\"}")
       s+=("$ses")
+      if [[ -n $OAUTH_KEY ]]; then
+        s+=("{\"Effect\":\"Allow\",\"Action\":\"dynamodb:GetItem\",\"Resource\":\"$(arn_table "$TABLE_AUTH_EXCHANGE")\"}")
+        s+=("{\"Effect\":\"Allow\",\"Action\":[\"kms:Sign\",\"kms:GetPublicKey\"],\"Resource\":\"$OAUTH_KEY\"}")
+      fi
       ;;
     ais-auth-Triggers)
       s+=("{\"Effect\":\"Allow\",\"Action\":[$rw],\"Resource\":[\"$USERS\",\"$USERS/index/*\"]}")
@@ -226,7 +241,10 @@ if deployed ais-auth-Api && deployed ais-auth-OriginAuthorizer; then
   else ok "origin authorizer"; fi
   routes=$(read_or_empty aws apigatewayv2 get-routes --region "$REGION" --api-id "$api_id" \
     --query 'Items[].RouteKey' --output text)
-  for key in 'ANY /auth/{proxy+}' 'OPTIONS /auth/{proxy+}'; do
+  keys=('ANY /auth/{proxy+}' 'OPTIONS /auth/{proxy+}')
+  # Where a bot reads how to sign in (RFC 8414 puts it outside /auth/).
+  [[ -n $OAUTH ]] && keys+=('GET /.well-known/oauth-authorization-server/auth/oauth')
+  for key in "${keys[@]}"; do
     if grep -qF -- "$key" <<<"$routes"; then ok "route $key"
     elif [[ $key == OPTIONS* ]]; then
       change "route $key (no authorizer, as his routes.py)" aws apigatewayv2 create-route --region "$REGION" \
@@ -238,6 +256,8 @@ if deployed ais-auth-Api && deployed ais-auth-OriginAuthorizer; then
     fi
   done
   allow ais-auth-Api AuthenticationHttp apigateway.amazonaws.com "arn:aws:execute-api:$REGION:$ACCOUNT_ID:$api_id/*/*/auth/*"
+  [[ -n $OAUTH ]] && allow ais-auth-Api AuthenticationOAuthMetadata apigateway.amazonaws.com \
+    "arn:aws:execute-api:$REGION:$ACCOUNT_ID:$api_id/*/*/.well-known/oauth-authorization-server/auth/oauth"
   allow ais-auth-OriginAuthorizer AuthenticationOrigin apigateway.amazonaws.com \
     "arn:aws:execute-api:$REGION:$ACCOUNT_ID:$api_id/authorizers/$authz"
 fi

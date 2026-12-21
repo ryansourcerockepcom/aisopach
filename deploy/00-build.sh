@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 0. Build the five arm64 Lambda zips in CodeBuild (services/lambdas/buildspec.yml), natively on Amazon Linux 2023,
+# 0. Build the arm64 Lambda zips in CodeBuild (services/lambdas/buildspec.yml), natively on Amazon Linux 2023,
 # because a Windows PC (Smart App Control, no make) cannot. Creates the build bucket, role and project if missing,
 # uploads the current commit as source, runs the build, and unpacks its output into out/ for 05-lambda.sh and
 # 08-auth-lambdas.sh. Plan mode only reads.

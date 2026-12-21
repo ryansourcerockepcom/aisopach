@@ -7,6 +7,8 @@ import { Session } from "./live/auth.ts";
 import { Cloud, remoteFor, whoAmI } from "./live/cloud.ts";
 import { CloudChip } from "./screens/CloudChip.tsx";
 import { Account } from "./screens/Account.tsx";
+import { ApproveBot } from "./screens/Bots.tsx";
+import { askedIn } from "./live/bots.ts";
 import { Admin } from "./screens/Admin.tsx";
 import { Cases } from "./screens/Cases.tsx";
 import { demoPriorBooking } from "./banks.ts";
@@ -256,11 +258,13 @@ export function App() {
   // Signed in, the person's projects are kept on the server: they come down before the app opens, and every change
   // goes up a moment after it is made (live/cloud.ts).
   const [cloud, setCloud] = useState<Cloud | null>(null);
+  // A bot sent the person here to approve it: that comes first, once they are signed in.
+  const [ask, setAsk] = useState(() => (LIVE ? askedIn(location.search) : null));
   useEffect(() => {
     if (session) void session.restore().then((ok) => setState(ok ? "loading" : "out"));
   }, [session]);
   useEffect(() => {
-    if (!session || state !== "loading") return;
+    if (!session || state !== "loading" || ask) return;
     const c = new Cloud(localStorage, remoteFor(session));
     let done = false;
     const open = () => {
@@ -279,8 +283,21 @@ export function App() {
         open();
       });
     return () => clearTimeout(t);
-  }, [session, state]);
+  }, [session, state, ask]);
   if (session && state === "checking") return <div className="signin muted">Loading…</div>;
+  if (session && ask && state !== "out")
+    return (
+      <ApproveBot
+        session={session}
+        request={ask}
+        onClose={() => {
+          const u = new URL(location.href);
+          u.searchParams.delete("oauthRequest");
+          history.replaceState(history.state, "", u);
+          setAsk(null);
+        }}
+      />
+    );
   if (session && state === "loading") return <div className="signin muted">Loading your projects…</div>;
   if (session && state === "out") return <SignIn session={session} onSignedIn={() => setState("loading")} />;
   return (

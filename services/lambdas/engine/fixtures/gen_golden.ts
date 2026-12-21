@@ -89,6 +89,20 @@ const cases: Record<string, object> = {
   calendar_adds: base({ forecast: fc(100, 0.5, 0.5), months: 180, adds: [job], conventions: { volumes: "calendar" } }),
   case_multiplier: base({ forecast: fc(100, 0.4, 0.8), months: 120, multipliers: { case: 3, gas: 0.5, water: 2 }, capex: [{ month: "2026-12", usd: 100_000 }] }),
   idc_split_tax: base({ forecast: fc(200, 0.3, 0.7), months: 240, capex: [{ month: "2026-10", usd: 1_000_000, intangiblePct: 0.85 }, { month: "2026-10", usd: 200_000 }], tax: { ...E.DEFAULT_INCOME_TAX } }),
+  // Tax models, streams, investment detail and payout options.
+  state_tx: base({ severance: { source: "state", state: "TX" }, severanceTable: "STATE", months: 60 }),
+  state_tx_incentive: base({ severance: { source: "state", state: "TX", incentive: "low_producing_oil", incentiveUntil: "2027-06" }, severanceTable: "STATE", months: 60 }),
+  tax_model: base({ months: 120, forecast: fc(300, 0.4, 0.8), severance: { source: "model", modelId: "m", model: { name: "Ours", oil: 0.05, gas: 0.06, ngl: 0.03, oilPerBbl: 0.02, gasPerMcf: 0.01, local: 0.025, localAfterSev: true, creditPool: 25_000, scales: [
+    { stream: "oil", by: "price", kind: "sliding", tiers: [{ upTo: 65, rate: 0.03 }, { upTo: null, rate: 0.06 }] },
+    { stream: "gas", by: "rate", kind: "tranche", tiers: [{ upTo: 200, rate: 0.01 }, { upTo: 500, rate: 0.04 }, { upTo: null, rate: 0.08 }] },
+  ] } } }),
+  streams_gross: base({ months: 120, severance: { source: "state", state: "TX" }, severanceTable: "STATE", capex: [{ month: "2026-11", usd: 200_000 }], streams: { tax: "gross", adVal: "wi", opex: "nri", capex: "gross" } }),
+  streams_by_product: base({ months: 60, ownership: { steps: [{ trigger: "start", wi: 0.5, nri: 0.4, nriGas: 0.35, nriNgl: 0.3 }] }, severance: { source: "model", model: { oil: 0.05, gas: 0.06, local: 0.02 } }, streams: { tax: "wi", capex: "nri" }, capex: [{ month: "2026-11", usd: 200_000 }] }),
+  capex_own_wi_later: base({ forecast: fc(200, 0.3, 0.7), months: 240, capex: [{ month: "2026-10", usd: 1_000_000, wi: 0.75, inServiceMonths: 6, intangiblePct: 0.6 }, { month: "2026-10", usd: 300_000, inServiceMonths: 14 }, { month: "2026-10", usd: 90_000 }], tax: { ...E.DEFAULT_INCOME_TAX } }),
+  payout_gross_interest: base({ forecast: fc(300, 0.3, 0.6), months: 240, capex: [{ month: "2026-10", usd: 1_500_000 }], ownership: { steps: [{ trigger: "start", wi: 0.9, nri: 0.7 }, { trigger: "payout", payoutMultiple: 1.5, payoutBasis: "gross", payoutInterest: 0.08, payoutDisc: 0.05, wi: 0.5, nri: 0.4 }] } }),
+  payout_no_invest: base({ forecast: fc(300, 0.3, 0.6), months: 240, capex: [{ month: "2026-10", usd: 1_500_000 }], ownership: { steps: [{ trigger: "start", wi: 1, nri: 0.8 }, { trigger: "payout", payoutInvest: false, wi: 0.5, nri: 0.4 }] } }),
+  segment_own_end: base({ months: 120, forecast: { ...fc(100), gas: { segments: [{ kind: "arps", qi: 900, di: 0.6, b: 1.2, dmin: 0.07 }], shift: 0, endMonths: 30 } } }),
+  max_never_produces: base({ category: "PUD", startMonth: "2080-01", econLimit: { cut: "max" } }),
   // Release 2: economics over time.
   cost_steps: base({ forecast: fc(150, 0.4, 0.8), months: 120, costEscPct: 0.03, loeOilBbl: 1.5, loeGasMcf: 0.1,
     costSteps: [{ from: "2027-06", loeFixed: 4500, overheadPerMonth: 800 }, { from: "2029-01", loeVarBoe: 3.5, waterPerBbl: 2 }],
@@ -165,6 +179,11 @@ out.groups.boe = { inputs: ginputs.map(stripDeck), spec, limitIndex: ge.limitInd
 for (const allocation of ["equal", "nri"]) {
   const g = E.runGroup(ginputs, { ...spec, allocation });
   out.groups[allocation] = { inputs: ginputs.map(stripDeck), spec: { ...spec, allocation }, limitIndex: g.limitIndex, limitMonth: g.limitMonth, sharedCostTotal: g.sharedCostTotal, members: g.members.map(econOf) };
+}
+{
+  const cutSpec = { ...spec, cut: "max" };
+  const g = E.runGroup(ginputs, cutSpec);
+  out.groups.cutMax = { inputs: ginputs.map(stripDeck), spec: cutSpec, limitIndex: g.limitIndex, limitMonth: g.limitMonth, sharedCostTotal: g.sharedCostTotal, members: g.members.map(econOf) };
 }
 
 // Forecasts.

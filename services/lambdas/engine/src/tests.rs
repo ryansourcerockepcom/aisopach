@@ -111,7 +111,7 @@ fn capex(month: &str, usd: f64) -> CapexEntry {
         usd,
         note: None,
         escalate: true,
-        intangible_pct: None,
+        ..CapexEntry::default()
     }
 }
 fn trend1(value: f64) -> Option<Trend> {
@@ -224,6 +224,7 @@ fn the_b_grid_reaches_two_for_early_transient_flow() {
 #[test]
 fn a_segmented_stream_holds_flat_then_declines_from_the_held_rate() {
     let s = SegmentedStream {
+        end_months: None,
         segments: vec![
             Segment {
                 kind: SegKind::Flat,
@@ -246,6 +247,7 @@ fn a_segmented_stream_holds_flat_then_declines_from_the_held_rate() {
     assert!(segment_rate(&s, 6.0) <= 300.0 && segment_rate(&s, 6.0) > 295.0);
     assert!(segment_rate(&s, 30.0) < segment_rate(&s, 12.0));
     let r = SegmentedStream {
+        end_months: None,
         segments: vec![
             Segment {
                 kind: SegKind::Ramp,
@@ -522,6 +524,7 @@ fn seed_severance() -> Arc<SeveranceTable> {
             gas: 0.04,
             ngl: None,
             note: None,
+            terms: SevTerms::default(),
         },
         incentives: vec![Incentive {
             id: "horizontal".to_string(),
@@ -530,6 +533,7 @@ fn seed_severance() -> Arc<SeveranceTable> {
             gas: 0.0,
             ngl: None,
             note: None,
+            terms: SevTerms::default(),
         }],
     };
     Arc::new([("LA".to_string(), la)].into_iter().collect())
@@ -1474,6 +1478,7 @@ fn battery() -> GroupSpec {
         consecutive_months: 3,
         aro_usd: 100_000.0,
         cost_esc_pct: None,
+        cut_max: false,
     }
 }
 #[test]
@@ -2268,6 +2273,7 @@ fn defect_28_segments_are_sequential_steps_are_dated_and_case_table_flags_flatte
     let segmented = || {
         einp(|c| {
             c.forecast.oil = StreamModel::Seg(SegmentedStream {
+                end_months: None,
                 segments: vec![
                     Segment {
                         kind: SegKind::Flat,

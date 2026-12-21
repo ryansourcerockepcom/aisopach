@@ -8,7 +8,7 @@ Every name is in [`names.env`](names.env). Ryan confirmed them on 2026-12-18 (op
 
 | Script | What it does |
 |---|---|
-| `00-build.sh` | CodeBuild `ais-build-Lambdas` (arm64 Amazon Linux 2023) builds the five Lambda zips from the current commit into `out/` |
+| `00-build.sh` | CodeBuild `ais-build-Lambdas` (arm64 Amazon Linux 2023) builds the six Lambda zips from the current commit into `out/` |
 | `01-tables.sh` | `ais-Accounts`: licences, the AI credit ledger, users. On-demand, deletion protection, PITR |
 | `02-storage.sh` | Upload bucket (private, encrypted, expiring, CORS for the app only) and the app's bucket |
 | `03-ssm.sh` | `/ais/config` (no plan on sale, AI off, until pricing is settled); checks the Stripe and Anthropic keys Ryan puts |
@@ -26,12 +26,23 @@ Run order for sign-in: 07, 08, 07 again (so the configuration names his API), 08
 | `12-app.sh` | Uploads a built `applications/app/dist` (with `VITE_API_BASE=https://api.aisopach.com`) to the app bucket and refreshes CloudFront |
 
 `14-admin.sh` finds the sign-in account for `ADMIN_EMAIL` (names.env) and writes its Cognito sub into `/ais/config` as
-`admins`: that account alone sees the Admin panel (prices, promo codes, subscribers). Sign up with that email first.
+`admins`: that account alone sees the Admin panel (prices, free licences, promo codes, subscribers). Sign up with that email first.
 
 `15-payzone.sh` switches PayZone on: writes `payzone` into `/ais/config` ($49 a run, $2/$4 a well, AI cost x3, admins
 not charged) and, if `assist` is absent, Claude Opus 5.5 with its prices at x3 (which also turns on the import
 assistant). PayZone deploy order: 04, 00, 05, 06, 15, then 12. The MCP server people run in their own Claude is a
 download the app serves (`/downloads/payzone-mcp.mjs`, built by `npm run build`); nothing for it in AWS.
+
+`16-mcp.sh` makes the server people's own bots connect to (`https://api.aisopach.com/mcp`): the KMS key that signs a
+bot's tokens, the list of bots (`shared-auth/oauth.json`), the function `ais-mcp` with its own read-only role, its routes
+on the API, and the one CloudFront path a bot reads the sign-in from. It only plans until its names are confirmed
+(`MCP_CONFIRMED` in names.env). Order: 00, 07 (the two bot policies), 16, 08 (puts bot sign-in into the module), then 12.
+To add a bot: register it in `shared-auth/oauth.json` (and `applications/app/src/live/bots.ts`), then 16, 08 and 12. To
+turn bot sign-in off for everyone, delete `/ais/auth/oauth-config` and run 08.
+Return addresses, as published when registered (2026-12-21): Grok Bot runs on Cursor's cloud agents, so its address is on
+[cursor.com](https://forum.cursor.com/t/179353); Grok on the web uses [grok.com](https://docs.x.com/x-ads-api/mcp) with
+the client ID `grok`, no secret and the token method "none (PKCE only)"; Claude's is in
+[its connector docs](https://claude.com/docs/connectors/building/authentication.md).
 
 `17-guardduty.sh` turns on virus scanning of uploads: a GuardDuty Malware Protection for S3 plan on the uploads bucket
 (prefix `tenants/`, results as the `GuardDutyMalwareScanStatus` tag) with its role `ais-guardduty-Scan-Role`, then

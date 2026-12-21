@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { type Me, type Plan, checkout, dollars, me } from "../live/api.ts";
 import type { Session } from "../live/auth.ts";
+import { Bots } from "./Bots.tsx";
 import type { Passkey, Profile } from "../../../../services/lambdas/shared-auth/ui/src/client.ts";
 
 const TERM = {
@@ -87,7 +88,7 @@ export function Account({
               <>
                 <p>
                   {lic.plan.name}, {lic.status.replace("_", " ")}
-                  {lic.paid_through ? `, paid through ${lic.paid_through}` : ""}
+                  {lic.paid_through ? `, ${lic.plan.id === "free" ? "free" : "paid"} through ${lic.paid_through}` : ""}
                 </p>
                 <p className="muted">
                   {lic.seats} seat{lic.seats === 1 ? "" : "s"}, {info.users} in
@@ -139,6 +140,7 @@ export function Account({
         <You session={session} />
         <Passkeys session={session} />
       </div>
+      <Bots session={session} />
     </>
   );
 }

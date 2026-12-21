@@ -169,3 +169,19 @@ reuse the module in AIsopach Forecast, confirming that Christian Lehinger's writ
 
 - The workspace (`services/lambdas/Cargo.toml`) carries `runtime/` as a member; CI lints and tests it on its own with
   `--all-features`, as Fifth Meridian's CodeBuild does. Its dependencies resolve on AIsopach's `Cargo.lock`.
+
+**1. Bots sign in, 2026-12-21.** Christian's OAuth for MCP clients, merged by hand from
+`clehinger/shared-tools` at tag `authentication-v0.1.14` onto the copy above. Taken: the authorization, consent, token,
+refresh, revocation and connection routes, the verifier the MCP server uses, and `ui/src/client.ts` whole. Kept as ours:
+
+- this app's names where his files say another consumer's;
+- `ListUsers` for native sign-in, as in the list above;
+- `userVerification: "required"` in `ui/src/client.ts`.
+
+Changed: `authorize_permission` is shared by people and bots, and `Config.oauth` is absent until
+`deploy/16-mcp.sh` has written the parameter, so the module runs as before without it. His
+`oauth/protocol.rs` keeps a test module above its functions, so `items_after_test_module` joins the lints allowed in
+`runtime/Cargo.toml` (item 10 above).
+
+His tag says `deploymentReady: false`: his own live acceptance of this part has not passed yet. Here it is proved by
+his tests, with DynamoDB Local, and by `services/lambdas/mcp/tests/signin.rs`, not yet against live AWS.

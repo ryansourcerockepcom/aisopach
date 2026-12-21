@@ -24,7 +24,7 @@ engine = { path = "../engine" }
 intake = { path = "../intake" }
 account = { path = "../account" }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 lambda_runtime.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 lambda_http.workspace = true

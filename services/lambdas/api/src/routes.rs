@@ -1,6 +1,6 @@
 use account::{
-    Entry, EntryKind, LicenceStatus, Product, Term, entitled, entitled_to, licence_from_checkout,
-    renew, verify_stripe,
+    Entry, EntryKind, LicenceStatus, Product, Refusal, Term, entitled, entitled_to,
+    licence_from_checkout, renew, verify_stripe,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -55,6 +55,19 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     // Everything under /v1/admin/ is for admins only, whatever the route.
     if path.starts_with("/v1/admin/") && !is_admin(cfg, caller) {
         return refused(403, "not_admin", "Only an administrator can do that.");
+    }
+    // A free licence waiting under this person's email is theirs from their first visit. The app asks for the account
+    // and the projects at once, so both look: whichever comes first, the starter project is in the first list.
+    if req.method == "GET"
+        && matches!(path, "/v1/me" | "/v1/projects")
+        && !is_admin(cfg, caller)
+        && let Err(e) = crate::free::take_up(store, objects, caller, req).await
+    {
+        // They still get in; the next visit tries again.
+        eprintln!("free licence not given: {e}");
+    }
+    if path == "/v1/admin/free" || path.starts_with("/v1/admin/free/") {
+        return crate::free::route(store, caller, req, path).await;
     }
     if path == "/v1/teams" || path.starts_with("/v1/teams/") {
         return crate::teams::route(store, objects, caller, req, path).await;
@@ -219,14 +232,27 @@ async fn gate<S: Store>(
     req: &Req,
     wanted: Product,
 ) -> Result<(), Resp> {
+    entitlement(cfg, store, caller, &req.today, wanted)
+        .await
+        .map_err(internal)?
+        .map_err(|r| refused(402, r.code, &r.message))
+}
+
+/// May this caller use `wanted` today: `Ok(Err(why))` when their licence says no. ais-mcp asks the same.
+pub async fn entitlement<S: Store>(
+    cfg: &Config,
+    store: &S,
+    caller: &Caller,
+    today: &str,
+    wanted: Product,
+) -> Result<Result<(), Refusal>, String> {
     // The admin runs the app without buying a licence of their own.
     if is_admin(cfg, caller) {
-        return Ok(());
+        return Ok(Ok(()));
     }
-    let lic = store.licence(&caller.tenant_id).await.map_err(internal)?;
-    let users = store.users(&caller.tenant_id).await.map_err(internal)?;
-    entitled_to(lic.as_ref(), &req.today, users, wanted)
-        .map_err(|r| refused(402, r.code, &r.message))
+    let lic = store.licence(&caller.tenant_id).await?;
+    let users = store.users(&caller.tenant_id).await?;
+    Ok(entitled_to(lic.as_ref(), today, users, wanted))
 }
 
 async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Resp {
