@@ -1004,6 +1004,24 @@ async fn payzone_start<S: Store, J: Jobs>(
     resp(202, json!({ "jobId": job.id }))
 }
 
+/// Waits for the GuardDuty malware scan to pass one upload (checking every few seconds, up to `wait_s`); any
+/// other verdict, or no verdict in time, leaves the file unread with a reason.
+async fn scanned<O: Objects>(objects: &O, key: &str, wait_s: u64) -> Result<(), String> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(wait_s);
+    loop {
+        let status = objects.scan_status(key).await.map_err(|e| {
+            eprintln!("ais-eval: scan status of a file failed: {e}");
+            payzone::scan_refusal(Some("ACCESS_DENIED"))
+        })?;
+        match status.as_deref() {
+            Some(payzone::SCAN_CLEAN) => return Ok(()),
+            Some(other) => return Err(payzone::scan_refusal(Some(other))),
+            None if std::time::Instant::now() >= until => return Err(payzone::scan_refusal(None)),
+            None => tokio::time::sleep(std::time::Duration::from_secs(3)).await,
+        }
+    }
+}
+
 /// One PayZone run: a digest of each file (a few at a time, progress in the job's message), then the settle call,
 /// then the charge. A run that fails before the settle answers charges nothing; tokens spent on a settle the checks
 /// refuse are still charged, as with assist.
@@ -1036,6 +1054,9 @@ async fn run_evaluation<S: Store, O: Objects, C: Claude>(
     let read_one = |key: String| async move {
         let name = key.rsplit('/').next().unwrap_or("file").to_string();
         let digest: Result<(String, Value), String> = async {
+            if pz.scan {
+                scanned(objects, &key, pz.scan_wait_s).await?;
+            }
             let bytes = objects
                 .get(&key, cfg.upload_max_bytes)
                 .await?

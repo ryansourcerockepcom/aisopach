@@ -243,6 +243,14 @@ pub trait Objects {
     fn presign_get(&self, key: &str) -> impl Future<Output = Result<String, String>> + Send;
     /// Deletes one object (an old save of a person's project); a missing object is not an error.
     fn delete(&self, key: &str) -> impl Future<Output = Result<(), String>> + Send;
+    /// The malware scan's verdict on one object (the `GuardDutyMalwareScanStatus` tag GuardDuty writes),
+    /// or None while the scan has not finished or no scan is set up.
+    fn scan_status(
+        &self,
+        _key: &str,
+    ) -> impl Future<Output = Result<Option<String>, String>> + Send {
+        async { Ok(None) }
+    }
 }
 
 pub struct CheckoutItem {

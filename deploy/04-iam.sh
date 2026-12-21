@@ -33,7 +33,7 @@ assist_policy=$(cat <<JSON
               "arn:aws:logs:$REGION:$ACCOUNT_ID:log-group:/aws/lambda/$FUNCTION_EVAL:*"]},
  {"Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:PutItem","dynamodb:Query"],
   "Resource":"arn:aws:dynamodb:$REGION:$ACCOUNT_ID:table/$TABLE_ACCOUNTS"},
- {"Effect":"Allow","Action":["s3:GetObject"],
+ {"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectTagging"],
   "Resource":"arn:aws:s3:::$BUCKET_UPLOADS/tenants/*"},
  {"Effect":"Allow","Action":["ssm:GetParameter"],
   "Resource":["arn:aws:ssm:$REGION:$ACCOUNT_ID:parameter$SSM_PREFIX/config",
@@ -55,5 +55,5 @@ if exists aws iam get-role --role-name "$ROLE_ASSIST"; then ok "exists"; else
   change "create $ROLE_ASSIST" aws iam create-role --role-name "$ROLE_ASSIST" \
     --assume-role-policy-document "$trust" --tags "Key=$TAG_KEY,Value=$TAG_VALUE"
 fi
-change "set its inline policy (logs for $FUNCTION_ASSIST and $FUNCTION_EVAL, $TABLE_ACCOUNTS, reading $BUCKET_UPLOADS/tenants/*, $SSM_PREFIX config and the Anthropic key)" \
+change "set its inline policy (logs for $FUNCTION_ASSIST and $FUNCTION_EVAL, $TABLE_ACCOUNTS, reading $BUCKET_UPLOADS/tenants/* and its virus-scan tags, $SSM_PREFIX config and the Anthropic key)" \
   aws iam put-role-policy --role-name "$ROLE_ASSIST" --policy-name "$ROLE_ASSIST-Access" --policy-document "$assist_policy"

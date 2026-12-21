@@ -572,6 +572,22 @@ impl Objects for S3 {
         Ok(Some(bytes.to_vec()))
     }
 
+    async fn scan_status(&self, key: &str) -> Result<Option<String>, String> {
+        let out = self
+            .client
+            .get_object_tagging()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await
+            .map_err(|e| format!("tags: {e}"))?;
+        Ok(out
+            .tag_set()
+            .iter()
+            .find(|t| t.key() == "GuardDutyMalwareScanStatus")
+            .map(|t| t.value().to_string()))
+    }
+
     async fn presign_get(&self, key: &str) -> Result<String, String> {
         let cfg =
             PresigningConfig::expires_in(Duration::from_secs(900)).map_err(|e| e.to_string())?;
