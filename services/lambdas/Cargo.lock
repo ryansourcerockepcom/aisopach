@@ -2897,6 +2897,7 @@ dependencies = [
 name = "mcp"
 version = "0.1.0"
 dependencies = [
+ "account",
  "api",
  "authentication-core",
  "aws-config",

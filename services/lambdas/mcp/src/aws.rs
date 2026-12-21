@@ -226,11 +226,15 @@ impl Books for Saves {
         )
         .ok_or("no caller for this bot")?;
         let today = time::OffsetDateTime::now_utc().date().to_string();
-        Ok(
-            api::routes::entitlement(&self.cfg, &self.store, &caller, &today)
-                .await?
-                .map_err(|r| r.message),
+        Ok(api::routes::entitlement(
+            &self.cfg,
+            &self.store,
+            &caller,
+            &today,
+            account::Product::Reserves,
         )
+        .await?
+        .map_err(|r| r.message))
     }
     async fn projects(&self, user: &str) -> Result<Vec<Saved>, String> {
         api::myprojects::list(&self.store, user).await

@@ -27,6 +27,7 @@ pub mod admin;
 pub mod assist;
 pub mod aws;
 pub mod feedback;
+pub mod myevals;
 pub mod myprojects;
 pub mod payzone;
 pub mod routes;

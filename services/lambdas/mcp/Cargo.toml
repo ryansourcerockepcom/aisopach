@@ -17,6 +17,7 @@ test = false
 [dependencies]
 engine = { path = "../engine" }
 book = { path = "../book" }
+account = { path = "../account" }
 api = { path = "../api" }
 # Christian Lehinger's module: the bot's access token and the person's standing are checked by its McpConsumer.
 authentication-core = { path = "../shared-auth/runtime", features = ["aws"] }

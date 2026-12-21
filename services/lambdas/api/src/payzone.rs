@@ -53,10 +53,10 @@ fn yes() -> bool {
     true
 }
 fn max_files() -> usize {
-    60
+    150
 }
 fn max_total() -> u64 {
-    250 * 1_048_576
+    500 * 1_048_576
 }
 fn hold_wells() -> i64 {
     10
@@ -68,7 +68,7 @@ fn settle_effort() -> String {
     "high".into()
 }
 fn concurrency() -> usize {
-    5
+    10
 }
 
 pub const DIGEST_MAX_PDF_BYTES: usize = 20 * 1_048_576;

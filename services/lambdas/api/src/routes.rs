@@ -1,6 +1,6 @@
 use account::{
-    Entry, EntryKind, LicenceStatus, Refusal, Term, entitled, licence_from_checkout, renew,
-    verify_stripe,
+    Entry, EntryKind, LicenceStatus, Product, Refusal, Term, entitled, entitled_to,
+    licence_from_checkout, renew, verify_stripe,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -59,29 +59,33 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     if path == "/v1/teams" || path.starts_with("/v1/teams/") {
         return crate::teams::route(store, objects, caller, req, path).await;
     }
+    if path == "/v1/evaluations" || path.starts_with("/v1/evaluations/") {
+        return crate::myevals::route(store, caller, req, path).await;
+    }
     if path == "/v1/projects" || path.starts_with("/v1/projects/") {
         return crate::myprojects::route(store, objects, caller, req, path).await;
     }
     match (req.method.as_str(), path) {
         ("GET", "/v1/me") => me(cfg, store, caller, req).await,
-        ("POST", "/v1/uploads") => match gate(cfg, store, caller, req).await {
+        // Uploads serve both products: PayZone uploads its data rooms.
+        ("POST", "/v1/uploads") => match gate(cfg, store, caller, req, Product::Payzone).await {
             Ok(()) => uploads(cfg, objects, caller, req).await,
             Err(r) => r,
         },
-        ("POST", "/v1/intake") => match gate(cfg, store, caller, req).await {
+        ("POST", "/v1/intake") => match gate(cfg, store, caller, req, Product::Reserves).await {
             Ok(()) => intake_route(cfg, objects, caller, req).await,
             Err(r) => r,
         },
         ("POST", "/v1/billing/checkout") if !pay.ready() => payments_off(),
         ("POST", "/v1/billing/checkout") => checkout(cfg, store, pay, caller, req).await,
         ("POST", "/v1/assist/map") | ("POST", "/v1/assist/extract") => {
-            match gate(cfg, store, caller, req).await {
+            match gate(cfg, store, caller, req, Product::Reserves).await {
                 Ok(()) => assist_start(cfg, store, jobs, caller, req, path.ends_with("map")).await,
                 Err(r) => r,
             }
         }
         ("POST", "/v1/payzone/quote") | ("POST", "/v1/payzone/start") => {
-            match gate(cfg, store, caller, req).await {
+            match gate(cfg, store, caller, req, Product::Payzone).await {
                 Ok(()) if path.ends_with("quote") => payzone_quote(cfg, caller, req),
                 Ok(()) => payzone_start(cfg, store, jobs, caller, req).await,
                 Err(r) => r,
@@ -208,19 +212,26 @@ async fn update_request<S: Store>(store: &S, req: &Req, id: &str) -> Resp {
     }
 }
 
-async fn gate<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Result<(), Resp> {
-    entitlement(cfg, store, caller, &req.today)
+async fn gate<S: Store>(
+    cfg: &Config,
+    store: &S,
+    caller: &Caller,
+    req: &Req,
+    wanted: Product,
+) -> Result<(), Resp> {
+    entitlement(cfg, store, caller, &req.today, wanted)
         .await
         .map_err(internal)?
         .map_err(|r| refused(402, r.code, &r.message))
 }
 
-/// May this caller use the evaluation tools today: `Ok(Err(why))` when their licence says no. ais-mcp asks the same.
+/// May this caller use `wanted` today: `Ok(Err(why))` when their licence says no. ais-mcp asks the same.
 pub async fn entitlement<S: Store>(
     cfg: &Config,
     store: &S,
     caller: &Caller,
     today: &str,
+    wanted: Product,
 ) -> Result<Result<(), Refusal>, String> {
     // The admin runs the app without buying a licence of their own.
     if is_admin(cfg, caller) {
@@ -228,7 +239,7 @@ pub async fn entitlement<S: Store>(
     }
     let lic = store.licence(&caller.tenant_id).await?;
     let users = store.users(&caller.tenant_id).await?;
-    Ok(entitled(lic.as_ref(), today, users))
+    Ok(entitled_to(lic.as_ref(), today, users, wanted))
 }
 
 async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Resp {
@@ -261,6 +272,11 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
             "tenantId": caller.tenant_id,
             "isAdmin": admin,
             "entitled": ent.is_ok(),
+            // Which products this account opens: a Reserves plan opens both, a PayZone plan PayZone alone.
+            "products": {
+                "reserves": admin || entitled_to(lic.as_ref(), &req.today, users, Product::Reserves).is_ok(),
+                "payzone": admin || entitled_to(lic.as_ref(), &req.today, users, Product::Payzone).is_ok(),
+            },
             "reason": ent.err().map(|r| json!({ "code": r.code, "message": r.message })),
             "licence": lic,
             "users": users,
@@ -468,7 +484,12 @@ async fn checkout<S: Store, P: Payments>(
             return refused(
                 409,
                 "already_licensed",
-                "This account already has a running subscription.",
+                if l.plan.product == Product::Payzone && plan.product == Product::Reserves {
+                    "This account has a running PayZone plan. Reserves includes PayZone: cancel the PayZone plan under \
+                     Billing, and choose Reserves when it ends."
+                } else {
+                    "This account already has a running subscription."
+                },
             );
         }
         let quantity = match plan.seats {

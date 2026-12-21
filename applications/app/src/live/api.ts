@@ -13,6 +13,8 @@ export interface Plan {
   term: "one_time" | "annual" | "monthly";
   seats: "per_user" | "per_company";
   starter_credit_micros: number;
+  /** What the plan opens: Reserves (which includes PayZone) or PayZone alone. Absent on plans from before. */
+  product?: "reserves" | "payzone";
 }
 export interface CreditPack {
   id: string;
@@ -25,6 +27,8 @@ export interface Me {
   /** May use /v1/admin/*. */
   isAdmin?: boolean;
   entitled: boolean;
+  /** Which products this account opens (absent from an older server: then `entitled` opens both). */
+  products?: { reserves: boolean; payzone: boolean };
   reason: { code: string; message: string } | null;
   licence: {
     plan: Plan;
@@ -184,7 +188,7 @@ export async function proposeExtraction(s: Session, key: string) {
 // ---------- Admin: prices, promo codes, subscribers (the server checks the admin on every call) ----------
 
 export interface PlanInput {
-  id: "monthly" | "annual";
+  id: "monthly" | "annual" | "payzone_monthly";
   name?: string;
   /** 0 or absent: not on sale. */
   priceCents?: number;
@@ -307,8 +311,9 @@ export const payzoneQuote = (s: Session, files: { name: string; bytes: number }[
   call<PayzoneQuote>(s, "POST", "/v1/payzone/quote", { files });
 
 /** One file into this account's uploads (a presigned PUT); its key for the evaluation. */
-export async function uploadOnly(s: Session, file: File): Promise<string> {
-  const up = await call<{ key: string; url: string }>(s, "POST", "/v1/uploads", { name: file.name, bytes: file.size });
+/** Uploads one file; `name` (default the file's own) is how it is labelled, e.g. its path inside a dropped folder. */
+export async function uploadOnly(s: Session, file: File, name = file.name): Promise<string> {
+  const up = await call<{ key: string; url: string }>(s, "POST", "/v1/uploads", { name, bytes: file.size });
   let put: Response;
   try {
     put = await fetch(up.url, { method: "PUT", body: file });
@@ -336,3 +341,17 @@ export async function payzoneWait(s: Session, jobId: string, onProgress: (line: 
   }
   throw new ApiError(504, "payzone_slow", "The evaluation is taking longer than expected. It keeps running; check back here in a few minutes.");
 }
+
+// ---------- PayZone evaluations kept on the server, per person ----------
+
+export interface EvalSummary {
+  id: string;
+  saved: string;
+  source?: string;
+  title?: string;
+}
+export const listEvals = (s: Session) => call<{ evaluations: EvalSummary[] }>(s, "GET", "/v1/evaluations").then((r) => r.evaluations);
+export const getEval = (s: Session, id: string) =>
+  call<{ evaluation: unknown }>(s, "GET", `/v1/evaluations/${encodeURIComponent(id)}`).then((r) => r.evaluation);
+export const saveEval = (s: Session, ev: { id: string }) => call<{ evaluation: EvalSummary }>(s, "POST", `/v1/evaluations/${encodeURIComponent(ev.id)}`, ev);
+export const deleteEval = (s: Session, id: string) => call<{ deleted: string }>(s, "DELETE", `/v1/evaluations/${encodeURIComponent(id)}`);

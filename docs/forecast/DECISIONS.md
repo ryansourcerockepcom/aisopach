@@ -88,8 +88,9 @@ bottom. Open questions sit at the end until he answers them.
 - Sign-in is Christian Lehinger's OAuth for MCP clients (`authentication-v0.1.14`). It takes only bots registered in
   `deploy/shared-auth/oauth.json`; a bot nobody registered needs his module to accept client ID metadata documents.
 - Bots read and run a person's own saved projects. They save nothing. Team projects are not included yet.
-- Waiting for Ryan: the AWS names in `deploy/names.env` (`ais-mcp`, `ais-mcp-Role`, `alias/ais-auth-OAuthSigning`,
-  `/ais/auth/oauth-config`), `MCP_CONFIRMED=no` until then.
+- Ryan confirmed the AWS names (`ais-mcp`, `ais-mcp-Role`, `alias/ais-auth-OAuthSigning`, `/ais/auth/oauth-config`)
+  and the deploy: "Yes. Merge and deploy both." (voice, 2026-12-21).
+- A PayZone-only plan does not open the bots' operations: they are Reserves features.
 
 ## Open questions
 
