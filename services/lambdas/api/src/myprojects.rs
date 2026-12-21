@@ -75,6 +75,22 @@ async fn get<S: Store>(store: &S, user: &str, p: &str) -> Result<Option<Saved>, 
     }
 }
 
+/// A person's projects, without the deleted ones: what ais-mcp shows a bot they connected.
+pub async fn list<S: Store>(store: &S, user: &str) -> Result<Vec<Saved>, String> {
+    if !safe_id(user) {
+        return Ok(vec![]);
+    }
+    let mut out: Vec<Saved> = Vec::new();
+    for (_, j, _) in store.docs(&pk(user), "PROJ#").await? {
+        match serde_json::from_str::<Saved>(&j) {
+            Ok(s) if !s.deleted => out.push(s),
+            Ok(_) => {}
+            Err(e) => eprintln!("project skipped: {e}"),
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveStart {

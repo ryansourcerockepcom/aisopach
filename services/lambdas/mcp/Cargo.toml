@@ -1,0 +1,37 @@
+[package]
+name = "mcp"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# ais-mcp: the MCP server a person's own bot connects to. Two tools, `search` and `execute`, over the person's saved
+# projects. It decides nothing itself: Amazon Verified Permissions (Cedar) says what a bot may do, and the engine
+# (through `book`) does every figure. Everything but `aws` and the binary runs in tests without AWS; the Cedar
+# policies the store holds are tested here with Cedar itself.
+
+[[bin]]
+name = "ais-mcp"
+path = "src/bin/main.rs"
+test = false
+
+[dependencies]
+engine = { path = "../engine" }
+book = { path = "../book" }
+api = { path = "../api" }
+# Christian Lehinger's module: the bot's access token and the person's standing are checked by its McpConsumer.
+authentication-core = { path = "../shared-auth/runtime", features = ["aws"] }
+aws-sdk-cognitoidentityprovider = "1"
+aws-sdk-verifiedpermissions = "1"
+aws-config.workspace = true
+aws-sdk-dynamodb.workspace = true
+aws-sdk-ssm.workspace = true
+base64 = "0.22"
+lambda_http.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+cedar-policy = "4"

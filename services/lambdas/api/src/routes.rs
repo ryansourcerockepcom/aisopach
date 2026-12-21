@@ -1,5 +1,6 @@
 use account::{
-    Entry, EntryKind, LicenceStatus, Term, entitled, licence_from_checkout, renew, verify_stripe,
+    Entry, EntryKind, LicenceStatus, Refusal, Term, entitled, licence_from_checkout, renew,
+    verify_stripe,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -208,13 +209,26 @@ async fn update_request<S: Store>(store: &S, req: &Req, id: &str) -> Resp {
 }
 
 async fn gate<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Result<(), Resp> {
+    entitlement(cfg, store, caller, &req.today)
+        .await
+        .map_err(internal)?
+        .map_err(|r| refused(402, r.code, &r.message))
+}
+
+/// May this caller use the evaluation tools today: `Ok(Err(why))` when their licence says no. ais-mcp asks the same.
+pub async fn entitlement<S: Store>(
+    cfg: &Config,
+    store: &S,
+    caller: &Caller,
+    today: &str,
+) -> Result<Result<(), Refusal>, String> {
     // The admin runs the app without buying a licence of their own.
     if is_admin(cfg, caller) {
-        return Ok(());
+        return Ok(Ok(()));
     }
-    let lic = store.licence(&caller.tenant_id).await.map_err(internal)?;
-    let users = store.users(&caller.tenant_id).await.map_err(internal)?;
-    entitled(lic.as_ref(), &req.today, users).map_err(|r| refused(402, r.code, &r.message))
+    let lic = store.licence(&caller.tenant_id).await?;
+    let users = store.users(&caller.tenant_id).await?;
+    Ok(entitled(lic.as_ref(), today, users))
 }
 
 async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Resp {
