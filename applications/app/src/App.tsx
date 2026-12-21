@@ -199,6 +199,21 @@ function useHelp() {
   return { open, view, setView, show, close: useCallback(() => setOpen(false), []) };
 }
 
+/** The person's account (licence, AI credit, passkeys, sign out), on every screen once signed in. */
+function AccountButton({ onClick, current }: { onClick: () => void; current?: boolean }) {
+  return (
+    <button
+      type="button"
+      className="helpbtn"
+      aria-current={current ? "page" : undefined}
+      onClick={onClick}
+      title="Your licence, AI credit, passkeys and sign out"
+    >
+      Account
+    </button>
+  );
+}
+
 function HelpButton({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="helpbtn" onClick={onClick} title="How to use this screen, and send us a request or idea (F1)">
@@ -304,8 +319,8 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
     };
   }, [cloud]);
   // The app opens on the portfolio (back from a payment, it goes straight to the account page).
-  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone">(() =>
-    new URLSearchParams(location.search).has("checkout") ? "project" : new URLSearchParams(location.search).has("payzone") ? "payzone" : "portfolio",
+  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone" | "account">(() =>
+    new URLSearchParams(location.search).has("checkout") ? "account" : new URLSearchParams(location.search).has("payzone") ? "payzone" : "portfolio",
   );
   // PayZone is its own place; Back returns to where it was opened from.
   const [pzFrom, setPzFrom] = useState<"portfolio" | "project">("portfolio");
@@ -374,7 +389,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
           onClose={help.close}
           session={session}
           screen={page === "new" ? "new-project" : "portfolio"}
-          screenLabel={page === "new" ? "New project" : "Portfolio"}
+          screenLabel={page === "new" ? "New project" : page === "account" ? "Account" : "Portfolio"}
         />
         <header className="top">
           <div className="brand">
@@ -385,7 +400,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
             <span className="product">Forecast</span>
           </div>
           <nav className="crumbs" aria-label="Where you are">
-            {page === "new" ? (
+            {page === "new" || page === "account" ? (
               <>
                 <button type="button" className="link" onClick={() => setPage("portfolio")}>
                   Portfolio
@@ -393,7 +408,7 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
                 <span className="sep" aria-hidden="true">
                   ›
                 </span>
-                <b>New project</b>
+                <b>{page === "new" ? "New project" : "Account"}</b>
               </>
             ) : (
               <b>Portfolio</b>
@@ -408,11 +423,31 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
             <PayZoneButton onClick={() => toPayZone("portfolio")} />
             {cloud && <CloudChip cloud={cloud} />}
             <HelpButton onClick={() => help.show()} />
+            {session && (
+              <AccountButton
+                current={page === "account"}
+                onClick={() => {
+                  setPage("account");
+                  window.scrollTo(0, 0);
+                }}
+              />
+            )}
           </div>
         </header>
         <div className="main">
           <main className="page" id="content" tabIndex={-1}>
-            {page === "portfolio" ? (
+            {page === "account" && session ? (
+              <Account
+                session={session}
+                onSignOut={onSignOut}
+                // The admin panel lives inside a project's screens: it opens on the project last in hand.
+                onAdmin={() => {
+                  setEntry({ tab: "admin" });
+                  setPage("project");
+                  window.scrollTo(0, 0);
+                }}
+              />
+            ) : page === "portfolio" || page === "account" ? (
               <PortfolioScreen
                 projects={projects}
                 setProjects={setProjects}
@@ -508,7 +543,6 @@ function Workbench({
     [who],
   );
   const [tab, setTab] = useState<Tab>(() => {
-    if (new URLSearchParams(location.search).has("checkout")) return "account";
     // An empty project (no wells, no fields) opens on Add data, unless sent elsewhere.
     if (!book.cases.length && !book.fields?.length) return entry.tab && entry.tab !== "assets" ? entry.tab : "import";
     const last = localStorage.getItem(LAST_TAB(projectId)) as Tab | null;
@@ -817,6 +851,7 @@ function Workbench({
           <PayZoneButton onClick={onPayZone} />
           {cloud && <CloudChip cloud={cloud} />}
           <HelpButton onClick={() => help.show()} />
+          {session && <AccountButton current={tab === "account"} onClick={() => go("account")} />}
           <button
             type="button"
             className="setchip"
