@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  type FreeLicence,
   type Plan,
   type Promo,
   type Subscriber,
+  adminFree,
   adminPlans,
   adminPromos,
   adminSubscribers,
   createPromo,
   dollars,
+  giveFree,
+  removeFree,
   saveAdminPlans,
   setPromoActive,
 } from "../live/api.ts";
 import type { Session } from "../live/auth.ts";
+import { remoteFor } from "../live/cloud.ts";
 
 const day = (unix: number | null) => (unix ? new Date(unix * 1000).toISOString().slice(0, 10) : "");
 const toCents = (text: string) => {
@@ -34,10 +39,11 @@ export function Admin({ session }: { session: Session }) {
       <section className="head">
         <div>
           <p className="eyebrow">Admin</p>
-          <h1>Prices, promo codes and subscribers</h1>
+          <h1>Prices, free licences, promo codes and subscribers</h1>
         </div>
       </section>
       <Prices session={session} />
+      <FreeLicences session={session} />
       <Promos session={session} />
       <Subscribers session={session} />
     </>
@@ -143,6 +149,149 @@ function Prices({ session }: { session: Session }) {
         <p className="warn" role="alert">
           {error}
         </p>
+      )}
+    </section>
+  );
+}
+
+function FreeLicences({ session }: { session: Session }) {
+  const [free, setFree] = useState<FreeLicence[] | null>(null);
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [email, setEmail] = useState("");
+  const [project, setProject] = useState("");
+  const [until, setUntil] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [given, setGiven] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    adminFree(session).then(setFree, (e: Error) => setError(e.message));
+    remoteFor(session)
+      .list()
+      .then(
+        (all) => setProjects(all.filter((p) => !p.deleted).sort((a, b) => a.name.localeCompare(b.name))),
+        (e: Error) => setError(e.message),
+      );
+  }, [session]);
+
+  async function run(work: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    setGiven(null);
+    try {
+      await work();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      setRemoving(null);
+    }
+  }
+  const give = () =>
+    run(async () => {
+      const f = await giveFree(session, { email, ...(until ? { until } : {}), ...(project ? { projectId: project } : {}) });
+      setFree((all) => [f, ...(all ?? [])]);
+      setGiven(f.email);
+      setEmail("");
+    });
+  const takeBack = (who: string) =>
+    run(async () => {
+      await removeFree(session, who);
+      setFree((all) => (all ?? []).filter((f) => f.email !== who));
+    });
+
+  return (
+    <section className="panel">
+      <h2>Free licences</h2>
+      <p className="muted small">
+        Give someone the app at no charge, by email. They need no account yet: it is theirs the first time they sign in
+        with that email. Choose a project and they also get their own copy of it, as it stands that day; what they change
+        does not touch yours. AI credit is not included.
+      </p>
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void give();
+        }}
+      >
+        <label className="field inline grow">
+          <span>Email</span>
+          <input type="email" required value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="field inline">
+          <span>Copy of a project</span>
+          <select value={project} onChange={(e) => setProject(e.target.value)}>
+            <option value="">none</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field inline">
+          <span>Last day (blank: no end)</span>
+          <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
+        </label>
+        <button type="submit" className="primary" disabled={busy || !email.trim()}>
+          Give free licence
+        </button>
+      </form>
+      {given && <p className="notes">Done. {given} gets it the next time they sign in.</p>}
+      {error && (
+        <p className="warn" role="alert">
+          {error}
+        </p>
+      )}
+      {free === null && !error && <p className="muted">Loading…</p>}
+      {free && free.length === 0 && <p className="muted">None given yet.</p>}
+      {free && free.length > 0 && (
+        <div className="scroll">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Project</th>
+                <th>Ends</th>
+                <th>Given</th>
+                <th>Taken up</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {free.map((f) => (
+                <tr key={f.email}>
+                  <td>{f.email}</td>
+                  <td>
+                    {f.project?.name ?? ""}
+                    {f.project && f.takenAt && !f.projectGiven ? " (was deleted, not copied)" : ""}
+                  </td>
+                  <td>{f.until ?? "never"}</td>
+                  <td>{day(f.madeAt)}</td>
+                  <td>{day(f.takenAt) || "waiting for sign-in"}</td>
+                  <td>
+                    {removing === f.email ? (
+                      <>
+                        <button type="button" disabled={busy} onClick={() => void takeBack(f.email)}>
+                          End their free licence
+                        </button>{" "}
+                        <button type="button" onClick={() => setRemoving(null)}>
+                          Keep
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => setRemoving(f.email)}>
+                        Take back
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

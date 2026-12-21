@@ -100,7 +100,8 @@ done
 # The admin panel's billing routes (prices, promo codes, subscribers). The JWT gets a signed-in caller this far; the
 # function itself refuses anyone whose sub is not in the config's "admins" (deploy/14-admin.sh).
 for key in "GET /v1/admin/plans" "POST /v1/admin/plans" "GET /v1/admin/promos" "POST /v1/admin/promos" \
-    "POST /v1/admin/promos/{id}" "GET /v1/admin/subscribers"; do
+    "POST /v1/admin/promos/{id}" "GET /v1/admin/subscribers" \
+    "GET /v1/admin/free" "POST /v1/admin/free" "POST /v1/admin/free/remove"; do
   ensure_route "$key" "$auth"
 done
 

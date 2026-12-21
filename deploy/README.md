@@ -26,7 +26,7 @@ Run order for sign-in: 07, 08, 07 again (so the configuration names his API), 08
 | `12-app.sh` | Uploads a built `applications/app/dist` (with `VITE_API_BASE=https://api.aisopach.com`) to the app bucket and refreshes CloudFront |
 
 `14-admin.sh` finds the sign-in account for `ADMIN_EMAIL` (names.env) and writes its Cognito sub into `/ais/config` as
-`admins`: that account alone sees the Admin panel (prices, promo codes, subscribers). Sign up with that email first.
+`admins`: that account alone sees the Admin panel (prices, free licences, promo codes, subscribers). Sign up with that email first.
 
 `15-payzone.sh` switches PayZone on: writes `payzone` into `/ais/config` ($49 a run, $2/$4 a well, AI cost x3, admins
 not charged) and, if `assist` is absent, Claude Opus 5.5 with its prices at x3 (which also turns on the import

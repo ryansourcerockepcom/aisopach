@@ -163,6 +163,10 @@ impl Objects for Bucket {
     async fn get(&self, key: &str, _: u64) -> Result<Option<Vec<u8>>, String> {
         Ok(self.0.lock().unwrap().get(key).cloned())
     }
+    async fn put(&self, key: &str, body: Vec<u8>) -> Result<(), String> {
+        self.0.lock().unwrap().insert(key.into(), body);
+        Ok(())
+    }
     async fn presign_get(&self, key: &str) -> Result<String, String> {
         Ok(format!("https://uploads.example/{key}?get"))
     }
@@ -999,6 +1003,9 @@ async fn only_the_admin_reaches_the_admin_routes_and_runs_the_app_without_a_lice
         ("POST", "/v1/admin/promos"),
         ("POST", "/v1/admin/promos/promo_1"),
         ("GET", "/v1/admin/subscribers"),
+        ("GET", "/v1/admin/free"),
+        ("POST", "/v1/admin/free"),
+        ("POST", "/v1/admin/free/remove"),
     ] {
         let r = route(&c, &s, &o, &p, &s, &req(m, path, "{}", Some("t1"))).await;
         assert_eq!(r.status, 403, "{m} {path} is for the admin only");
@@ -2307,4 +2314,167 @@ async fn each_person_keeps_their_own_evaluations_on_the_server() {
     )
     .await;
     assert_eq!(gone.status, 404);
+}
+
+#[tokio::test]
+async fn a_free_licence_waits_for_an_email_and_comes_with_a_copy_of_a_project() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let go = async |r: Req| route(&c, &s, &o, &p, &s, &r).await;
+    let by = |user: &str, method: &str, path: &str| {
+        let mut r = req(method, path, "", Some(user));
+        r.caller.as_mut().unwrap().user_id = user.into();
+        r
+    };
+    // The admin's own project, linked to a team and with its log of changes.
+    let up = go(admin_req(
+        "POST",
+        "/v1/projects/demo1/upload",
+        r#"{"bytes":10,"baseVersion":0}"#,
+    ))
+    .await;
+    let key = up.body["key"].as_str().unwrap().to_string();
+    o.0.lock().unwrap().insert(
+        key.clone(),
+        br#"{"shared":{"teamId":"t"},"cases":[{"qi":0.1000}],"audit":[{"who":"admin"}]}"#.to_vec(),
+    );
+    let done = go(admin_req(
+        "POST",
+        "/v1/projects/demo1/commit",
+        &json!({"name":"Map demo","key":key,"bytes":10,"baseVersion":0,"wells":7,"info":{"icon":"map"}})
+            .to_string(),
+    ))
+    .await;
+    assert_eq!(done.status, 200);
+
+    for bad in [
+        r#"{"email":"nobody"}"#,
+        r#"{"email":"a@b.com","until":"2026-01-01"}"#,
+        r#"{"email":"a@b.com","until":"soon"}"#,
+        r#"{"email":"a@b.com","projectId":"not-mine"}"#,
+    ] {
+        assert_eq!(
+            go(admin_req("POST", "/v1/admin/free", bad)).await.status,
+            400,
+            "{bad}"
+        );
+    }
+    let give = r#"{"email":" Friend@Example.com ","projectId":"demo1"}"#;
+    let r = go(admin_req("POST", "/v1/admin/free", give)).await;
+    assert_eq!(
+        (r.status, r.body["free"]["email"].as_str()),
+        (200, Some("friend@example.com"))
+    );
+    assert_eq!(
+        go(admin_req("POST", "/v1/admin/free", give)).await.status,
+        409
+    );
+
+    // Someone else gets nothing, even with the email in their token: only the verified profile counts.
+    let mut other = by("other", "GET", "/v1/me");
+    other.caller.as_mut().unwrap().email = Some("friend@example.com".into());
+    assert_eq!(go(other).await.body["entitled"], false);
+
+    // The person signs up: their first project list already has the copy, and they are licensed.
+    s.emails
+        .lock()
+        .unwrap()
+        .insert("friend".into(), "Friend@example.com".into());
+    let mine = go(by("friend", "GET", "/v1/projects")).await;
+    let list = mine.body["projects"].as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(
+        (list[0]["name"].as_str(), list[0]["wells"].as_u64()),
+        (Some("Map demo"), Some(7))
+    );
+    let theirs = list[0]["key"].as_str().unwrap();
+    assert!(theirs.starts_with("projects/users/friend/demo1/v1-"));
+    assert_eq!(
+        String::from_utf8(o.0.lock().unwrap()[theirs].clone()).unwrap(),
+        r#"{"cases":[{"qi":0.1000}]}"#,
+        "no team link or change log, and the numbers untouched"
+    );
+    let me = go(by("friend", "GET", "/v1/me")).await;
+    assert_eq!(me.body["entitled"], true);
+    assert_eq!(me.body["licence"]["plan"]["id"], "free");
+    assert_eq!(me.body["licence"]["paid_through"], Value::Null);
+    assert_eq!(me.body["creditMicros"], 0);
+    let seen = go(admin_req("GET", "/v1/admin/free", "")).await;
+    assert_eq!(seen.body["free"][0]["takenAt"], NOW);
+    assert_eq!(seen.body["free"][0]["projectGiven"], true);
+
+    // Deleting the copy does not bring it back, and the admin's own project is untouched.
+    let mut del = by("friend", "DELETE", "/v1/projects/demo1");
+    del.body = br#"{"baseVersion":1}"#.to_vec();
+    assert_eq!(go(del).await.status, 200);
+    let left = go(by("friend", "GET", "/v1/projects")).await;
+    assert_eq!(left.body["projects"][0]["deleted"], true);
+    let admins = go(admin_req("GET", "/v1/projects", "")).await;
+    assert_eq!(admins.body["projects"][0]["deleted"], false);
+
+    // Taken back: the licence stops at once and the grant is gone.
+    let back = r#"{"email":"friend@example.com"}"#;
+    assert_eq!(
+        go(admin_req("POST", "/v1/admin/free/remove", back))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        go(by("friend", "GET", "/v1/me")).await.body["entitled"],
+        false
+    );
+    assert_eq!(
+        go(admin_req("POST", "/v1/admin/free/remove", back))
+            .await
+            .status,
+        404
+    );
+}
+
+#[tokio::test]
+async fn a_free_licence_ends_on_its_last_day_and_never_replaces_a_bought_one() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    s.emails
+        .lock()
+        .unwrap()
+        .insert("u1".into(), "a@b.com".into());
+    let bought = account::licence_from_checkout("t1", c.plan.as_ref().unwrap(), "2026-12-10", 1);
+    s.put_licence(&bought.unwrap()).await.unwrap();
+    let give = r#"{"email":"a@b.com","until":"2027-01-31"}"#;
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &admin_req("POST", "/v1/admin/free", give),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
+    assert_eq!(me.body["licence"]["plan"]["id"], "std");
+    // The bought month ran out: the free licence, still waiting, takes over.
+    let mut later = req("GET", "/v1/me", "", Some("t1"));
+    later.today = "2027-01-15".into();
+    let me = route(&c, &s, &o, &p, &s, &later).await;
+    assert_eq!(
+        (
+            me.body["licence"]["plan"]["id"].as_str(),
+            me.body["entitled"].as_bool()
+        ),
+        (Some("free"), Some(true))
+    );
+    later.today = "2027-02-01".into();
+    let me = route(&c, &s, &o, &p, &s, &later).await;
+    assert_eq!(me.body["entitled"], false, "over, and not taken up again");
 }

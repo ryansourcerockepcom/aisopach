@@ -56,6 +56,19 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     if path.starts_with("/v1/admin/") && !is_admin(cfg, caller) {
         return refused(403, "not_admin", "Only an administrator can do that.");
     }
+    // A free licence waiting under this person's email is theirs from their first visit. The app asks for the account
+    // and the projects at once, so both look: whichever comes first, the starter project is in the first list.
+    if req.method == "GET"
+        && matches!(path, "/v1/me" | "/v1/projects")
+        && !is_admin(cfg, caller)
+        && let Err(e) = crate::free::take_up(store, objects, caller, req).await
+    {
+        // They still get in; the next visit tries again.
+        eprintln!("free licence not given: {e}");
+    }
+    if path == "/v1/admin/free" || path.starts_with("/v1/admin/free/") {
+        return crate::free::route(store, caller, req, path).await;
+    }
     if path == "/v1/teams" || path.starts_with("/v1/teams/") {
         return crate::teams::route(store, objects, caller, req, path).await;
     }
