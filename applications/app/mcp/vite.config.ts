@@ -8,6 +8,7 @@ export default defineConfig({
     outDir: "public/downloads",
     emptyOutDir: false,
     minify: false,
+    target: "node24",
     rollupOptions: { output: { entryFileNames: "payzone-mcp.mjs", format: "es" } },
   },
   ssr: { target: "node", noExternal: true },

@@ -43,6 +43,23 @@ pub enum Seats {
     PerCompany,
 }
 
+/// Which product a plan opens. Reserves (the evaluation app) includes PayZone; a PayZone plan opens PayZone alone.
+/// Plans and licences saved before PayZone was sold on its own carry no product and are Reserves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Product {
+    #[default]
+    Reserves,
+    Payzone,
+}
+
+impl Product {
+    /// Whether a licence for `self` opens `wanted`.
+    pub fn covers(self, wanted: Product) -> bool {
+        self == Product::Reserves || self == wanted
+    }
+}
+
 /// What the checkout sells. Loaded from SSM as JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Plan {
@@ -53,6 +70,8 @@ pub struct Plan {
     pub seats: Seats,
     /// AI credit granted with each purchase or renewal, in micro-dollars.
     pub starter_credit_micros: i64,
+    #[serde(default)]
+    pub product: Product,
 }
 
 impl Plan {
@@ -245,6 +264,23 @@ pub fn entitled(lic: Option<&Licence>, today: &str, users: u32) -> Result<(), Re
         ));
     }
     Ok(())
+}
+
+/// `entitled`, and the licence's product opens `wanted` (a Reserves licence opens everything).
+pub fn entitled_to(
+    lic: Option<&Licence>,
+    today: &str,
+    users: u32,
+    wanted: Product,
+) -> Result<(), Refusal> {
+    entitled(lic, today, users)?;
+    match lic {
+        Some(l) if !l.plan.product.covers(wanted) => Err(refuse(
+            "wrong_product",
+            "This account's plan is for PayZone only. Reserves needs an AIsopach Reserves plan.",
+        )),
+        _ => Ok(()),
+    }
 }
 
 // ---------- AI credits ----------

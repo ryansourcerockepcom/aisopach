@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { parseDeck } from "../decks.ts";
-import { ApiError, dollars, LIVE, me, payzoneQuote, payzoneStart, payzoneWait, uploadOnly, type PayzoneQuote } from "../live/api.ts";
+import { ApiError, dollars, LIVE, me, payzoneQuote, payzoneStart, payzoneWait, uploadOnly, type Me, type PayzoneQuote, deleteEval, getEval, listEvals, saveEval } from "../live/api.ts";
 import type { Session } from "../live/auth.ts";
 import {
   evaluate,
@@ -39,6 +39,7 @@ import {
   workbookSheets,
   type SavedEval,
 } from "../payzoneoutputs.ts";
+import { fromDrop, fromInput, merge, type RoomFile } from "../payzonefiles.ts";
 import { xlsx } from "../xlsx.ts";
 import { Disclaimer } from "./Disclaimer.tsx";
 import { download } from "./Reports.tsx";
@@ -78,12 +79,74 @@ export function PayZoneButton({ onClick, on }: { onClick: () => void; on?: boole
 
 type View = { kind: "home" } | { kind: "eval"; id: string };
 
-export function PayZoneScreen({ session, onBack }: { session: Session | null; onBack: () => void }) {
+export function PayZoneScreen({ session, onBack, onAccount }: { session: Session | null; onBack?: () => void; onAccount?: () => void }) {
   const [list, setList] = useState<SavedEval[]>(() => loadEvals(localStorage));
   const [view, setView] = useState<View>({ kind: "home" });
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [info, setInfo] = useState<Me | null>(null);
   useEffect(() => {
-    if (session) void me(session).then((m) => setIsAdmin(!!m.isAdmin)).catch(() => setIsAdmin(false));
+    if (session) void me(session).then(setInfo).catch(() => setInfo(null));
+  }, [session]);
+  const isAdmin = !!info?.isAdmin;
+  // Open to anyone with a Reserves or a PayZone plan (an older server only says `entitled`).
+  const open_ = !info || isAdmin || (info.products ? info.products.payzone : info.entitled);
+  const pzPlan = info?.plans?.find((p) => p.product === "payzone");
+  // Signed in, evaluations are kept on the server too: pulled at sign-in, pushed a moment after each change.
+  const [sync, setSync] = useState<"" | "saving" | "saved" | "offline">("");
+  const timers = useRef(new Map<string, number>());
+  const push = (e: SavedEval) => {
+    if (!session) return;
+    const t = timers.current;
+    window.clearTimeout(t.get(e.id));
+    setSync("saving");
+    t.set(
+      e.id,
+      window.setTimeout(() => {
+        t.delete(e.id);
+        saveEval(session, e).then(
+          () => t.size === 0 && setSync("saved"),
+          () => setSync("offline"),
+        );
+      }, 1200),
+    );
+  };
+  useEffect(() => {
+    if (!session || !LIVE) return;
+    let live = true;
+    void (async () => {
+      try {
+        const there = await listEvals(session);
+        const here = loadEvals(localStorage);
+        const fetched: SavedEval[] = [];
+        for (const sm of there) {
+          const mine = here.find((x) => x.id === sm.id);
+          if (mine && mine.saved >= sm.saved) continue;
+          fetched.push((await getEval(session, sm.id)) as SavedEval);
+        }
+        // This browser's evaluations the server has not seen go up once.
+        for (const e of here) {
+          const sm = there.find((x) => x.id === e.id);
+          if (!sm || e.saved > sm.saved) await saveEval(session, e).catch(() => {});
+        }
+        if (!live) return;
+        setList((l) => {
+          const next = [...l];
+          for (const f of fetched) {
+            const i = next.findIndex((x) => x.id === f.id);
+            if (i >= 0) next[i] = f;
+            else next.push(f);
+          }
+          next.sort((a, b) => b.saved.localeCompare(a.saved));
+          saveEvals(localStorage, next);
+          return next;
+        });
+        setSync("saved");
+      } catch {
+        if (live) setSync("offline");
+      }
+    })();
+    return () => {
+      live = false;
+    };
   }, [session]);
   const put = (e: SavedEval) => {
     setList((l) => {
@@ -91,13 +154,16 @@ export function PayZoneScreen({ session, onBack }: { session: Session | null; on
       saveEvals(localStorage, next);
       return next;
     });
+    push(e);
   };
-  const remove = (id: string) =>
+  const remove = (id: string) => {
     setList((l) => {
       const next = l.filter((x) => x.id !== id);
       saveEvals(localStorage, next);
       return next;
     });
+    if (session) void deleteEval(session, id).catch(() => {});
+  };
   const open = (e: SavedEval) => {
     put(e);
     setView({ kind: "eval", id: e.id });
@@ -107,16 +173,43 @@ export function PayZoneScreen({ session, onBack }: { session: Session | null; on
   return (
     <div className="pz">
       <div className="pzbar">
-        <button type="button" className="pzlink" onClick={current ? () => setView({ kind: "home" }) : onBack}>
-          ‹ {current ? "PayZone" : "Back to AIsopach"}
-        </button>
+        {(current || onBack) && (
+          <button type="button" className="pzlink" onClick={current ? () => setView({ kind: "home" }) : onBack}>
+            ‹ {current ? "PayZone" : "Back to AIsopach"}
+          </button>
+        )}
         <div className="pzbrand">
           <PayZoneMark size={26} />
           <b>PayZone</b>
           <span>AI asset evaluation · pay per evaluation</span>
         </div>
+        {sync && (
+          <span className="pzsync" title="Your evaluations are kept on the server, so they follow you to any computer.">
+            {sync === "saving" ? "Saving…" : sync === "saved" ? "Saved" : "Not saved to the server: kept in this browser"}
+          </span>
+        )}
         {isAdmin && <span className="pzowner" title="Your runs are not charged in the app. The AI's raw cost is recorded on each run.">Owner mode: no charge</span>}
+        {onAccount && (
+          <button type="button" className="pzlink pzacct" onClick={onAccount}>
+            Account
+          </button>
+        )}
       </div>
+      {!open_ && !current && (
+        <section className="pzcard pznew">
+          <h2>Subscribe to use PayZone</h2>
+          <p className="pzsub">
+            PayZone comes with every AIsopach Reserves plan, or on its own
+            {pzPlan ? ` for ${dollars(pzPlan.price_cents)} a month per user` : ""}. Each evaluation is then charged as it runs,
+            with the price shown before anything starts. You can open the K2 example and evaluation files without a plan.
+          </p>
+          {onAccount && (
+            <button type="button" className="pzprimary" onClick={onAccount}>
+              See plans
+            </button>
+          )}
+        </section>
+      )}
       {current ? (
         <EvalView saved={current} onChange={(inputs) => put({ ...current, inputs, saved: new Date().toISOString() })} />
       ) : (
@@ -185,7 +278,7 @@ function Home({ session, isAdmin, list, onOpen, onRemove }: { session: Session |
       <section className="pzcard">
         <h2>Your evaluations</h2>
         {list.length === 0 ? (
-          <p className="pzsub">None yet. They are kept in this browser; download the evaluation file to keep a copy anywhere.</p>
+          <p className="pzsub">None yet. Signed in, they are kept on the server and follow you to any computer; the evaluation file is a copy you can keep anywhere.</p>
         ) : (
           <div className="pzlist">
             {list.map((e) => {
@@ -236,7 +329,7 @@ function OwnClaude() {
       </p>
       <ol className="pzol">
         <li>
-          Install Node.js 20 or later, then download{" "}
+          Install Node.js 24 or later, then download{" "}
           <a href="/downloads/payzone-mcp.mjs" download>
             payzone-mcp.mjs
           </a>{" "}
@@ -254,10 +347,13 @@ function OwnClaude() {
 
 // ---------- a new evaluation: files, depth, price deck, quote, run ----------
 
+const size = (b: number) => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
 type Stage = { kind: "idle" } | { kind: "quoting" } | { kind: "quoted"; q: PayzoneQuote } | { kind: "running"; line: string } | { kind: "error"; message: string };
 
 function NewEvaluation({ session, isAdmin, onDone }: { session: Session | null; isAdmin: boolean; onDone: (e: SavedEval) => void }) {
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<RoomFile[]>([]);
+  const [reading, setReading] = useState(false);
   const [drag, setDrag] = useState(false);
   const [depth, setDepth] = useState<"quick" | "full">("full");
   const [valDate, setValDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -266,23 +362,29 @@ function NewEvaluation({ session, isAdmin, onDone }: { session: Session | null; 
   const [note, setNote] = useState("");
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const pick = useRef<HTMLInputElement>(null);
+  const pickDir = useRef<HTMLInputElement>(null);
   const deck = useMemo(() => (deckText.trim() ? parseDeck(deckText) : null), [deckText]);
   const strip = useMemo(() => (deck ? stripFromDeck(deck.points) : []), [deck]);
-  const add = (fl: FileList | null) => {
-    if (!fl) return;
-    setFiles((f) => {
-      const have = new Set(f.map((x) => `${x.name}|${x.size}`));
-      return [...f, ...[...fl].filter((x) => !have.has(`${x.name}|${x.size}`))];
-    });
+  const add = (more: RoomFile[]) => {
+    setFiles((f) => merge(f, more));
     setStage({ kind: "idle" });
   };
-  const bytes = files.reduce((s, f) => s + f.size, 0);
+  const drop = async (dt: DataTransfer) => {
+    setReading(true);
+    try {
+      add(await fromDrop(dt));
+    } finally {
+      setReading(false);
+    }
+  };
+  const bytes = files.reduce((s, f) => s + f.file.size, 0);
+  const folders = new Set(files.map((f) => f.path.split("/").slice(0, -1).join("/")).filter(Boolean)).size;
   const live = LIVE && !!session;
   const quote = async () => {
     if (!session) return;
     setStage({ kind: "quoting" });
     try {
-      const q = await payzoneQuote(session, files.map((f) => ({ name: f.name, bytes: f.size })));
+      const q = await payzoneQuote(session, files.map((f) => ({ name: f.path, bytes: f.file.size })));
       setStage({ kind: "quoted", q });
     } catch (e) {
       setStage({ kind: "error", message: e instanceof ApiError ? e.message : "The quote did not come back. Try again." });
@@ -293,8 +395,9 @@ function NewEvaluation({ session, isAdmin, onDone }: { session: Session | null; 
     try {
       const keys: string[] = [];
       for (let i = 0; i < files.length; i++) {
-        setStage({ kind: "running", line: `Uploading ${i + 1} of ${files.length}: ${files[i]!.name}` });
-        keys.push(await uploadOnly(session, files[i]!));
+        const f = files[i]!;
+        setStage({ kind: "running", line: `Uploading ${i + 1} of ${files.length}: ${f.path}` });
+        keys.push(await uploadOnly(session, f.file, f.path));
       }
       setStage({ kind: "running", line: "Starting" });
       const { jobId } = await payzoneStart(session, { keys, depth, valuationDate: valDate, strip: strip.length ? strip : null, note });
@@ -331,7 +434,7 @@ function NewEvaluation({ session, isAdmin, onDone }: { session: Session | null; 
         onDrop={(e) => {
           e.preventDefault();
           setDrag(false);
-          add(e.dataTransfer.files);
+          void drop(e.dataTransfer);
         }}
         onClick={() => pick.current?.click()}
         role="button"
@@ -340,14 +443,44 @@ function NewEvaluation({ session, isAdmin, onDone }: { session: Session | null; 
       >
         <PayZoneMark size={40} />
         <b>Drop the data room here</b>
-        <span>PDFs (scanned is fine), Excel, CSV, Word, pictures, ZIPs. Or click to choose files.</span>
+        <span>Whole folders with all their subfolders, or single files: PDFs (scanned is fine), Excel, CSV, Word, pictures, ZIPs. Or click to choose files.</span>
+        {reading && <span className="pzprogress"><span className="pzspin" aria-hidden="true" /> Reading the folders…</span>}
       </div>
-      <input ref={pick} type="file" multiple hidden onChange={(e) => add(e.target.files)} />
+      <div className="pzrow">
+        <button type="button" className="pzprimary ghost" disabled={running} onClick={() => pickDir.current?.click()}>
+          Choose a folder…
+        </button>
+        <button type="button" className="pzlink" disabled={running} onClick={() => pick.current?.click()}>
+          Choose files…
+        </button>
+      </div>
+      <input
+        ref={pick}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          add(fromInput(e.target.files));
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={pickDir}
+        type="file"
+        multiple
+        hidden
+        {...{ webkitdirectory: "" }}
+        onChange={(e) => {
+          add(fromInput(e.target.files));
+          e.target.value = "";
+        }}
+      />
       {files.length > 0 && (
         <div className="pzfiles">
           <div className="pzrow">
             <b>
-              {files.length} file{files.length === 1 ? "" : "s"}, {(bytes / 1_048_576).toFixed(1)} MB
+              {files.length} file{files.length === 1 ? "" : "s"}
+              {folders ? ` in ${folders} folder${folders === 1 ? "" : "s"}` : ""}, {(bytes / 1_048_576).toFixed(1)} MB
             </b>
             <button type="button" className="pzlink" disabled={running} onClick={() => setFiles([])}>
               Clear
@@ -355,10 +488,10 @@ function NewEvaluation({ session, isAdmin, onDone }: { session: Session | null; 
           </div>
           <ul>
             {files.map((f) => (
-              <li key={`${f.name}|${f.size}`}>
-                <span>{f.name}</span>
-                <span className="pzdim">{(f.size / 1024).toFixed(0)} KB</span>
-                <button type="button" className="pzx" disabled={running} aria-label={`Remove ${f.name}`} onClick={() => setFiles((x) => x.filter((y) => y !== f))}>
+              <li key={`${f.path}|${f.file.size}`}>
+                <span title={f.path}>{f.path}</span>
+                <span className="pzdim">{size(f.file.size)}</span>
+                <button type="button" className="pzx" disabled={running} aria-label={`Remove ${f.path}`} onClick={() => setFiles((x) => x.filter((y) => y !== f))}>
                   ×
                 </button>
               </li>

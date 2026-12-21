@@ -49,14 +49,16 @@ function Prices({ session }: { session: Session }) {
   const [source, setSource] = useState<"admin" | "config" | "default">("default");
   const [monthly, setMonthly] = useState("");
   const [annual, setAnnual] = useState("");
+  const [payzone, setPayzone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const show = useCallback((p: Plan[]) => {
     setPlans(p);
-    setMonthly(fromCents(p.find((x) => x.term === "monthly")?.price_cents));
-    setAnnual(fromCents(p.find((x) => x.term === "annual")?.price_cents));
+    setMonthly(fromCents(p.find((x) => x.id === "monthly")?.price_cents));
+    setAnnual(fromCents(p.find((x) => x.id === "annual")?.price_cents));
+    setPayzone(fromCents(p.find((x) => x.id === "payzone_monthly")?.price_cents));
   }, []);
   useEffect(() => {
     adminPlans(session).then(
@@ -76,6 +78,7 @@ function Prices({ session }: { session: Session }) {
       const r = await saveAdminPlans(session, [
         { id: "monthly", priceCents: toCents(monthly), seats: "per_user" },
         { id: "annual", priceCents: toCents(annual), seats: "per_user" },
+        { id: "payzone_monthly", priceCents: toCents(payzone), seats: "per_user" },
       ]);
       show(r.plans);
       setSource("admin");
@@ -89,10 +92,12 @@ function Prices({ session }: { session: Session }) {
 
   const m = toCents(monthly);
   const a = toCents(annual);
+  const z = toCents(payzone);
   const changed =
     plans !== null &&
-    (m !== (plans.find((x) => x.term === "monthly")?.price_cents ?? 0) ||
-      a !== (plans.find((x) => x.term === "annual")?.price_cents ?? 0));
+    (m !== (plans.find((x) => x.id === "monthly")?.price_cents ?? 0) ||
+      a !== (plans.find((x) => x.id === "annual")?.price_cents ?? 0) ||
+      z !== (plans.find((x) => x.id === "payzone_monthly")?.price_cents ?? 0));
   return (
     <section className="panel">
       <h2>Prices</h2>
@@ -114,6 +119,10 @@ function Prices({ session }: { session: Session }) {
         <label className="field inline">
           <span>Annual, $ per user</span>
           <input inputMode="decimal" value={annual} placeholder="not on sale" onChange={(e) => setAnnual(e.target.value)} />
+        </label>
+        <label className="field inline" title="PayZone alone, without the reserves app. Each evaluation is charged on top, from AI credit.">
+          <span>PayZone only, monthly, $ per user</span>
+          <input inputMode="decimal" value={payzone} placeholder="not on sale" onChange={(e) => setPayzone(e.target.value)} />
         </label>
         <button type="submit" className="primary" disabled={busy || !changed}>
           Save prices

@@ -319,9 +319,25 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
     };
   }, [cloud]);
   // The app opens on the portfolio (back from a payment, it goes straight to the account page).
+  // app.aisopach.com/payzone (or ?payzone) opens PayZone itself.
   const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone" | "account">(() =>
-    new URLSearchParams(location.search).has("checkout") ? "account" : new URLSearchParams(location.search).has("payzone") ? "payzone" : "portfolio",
+    new URLSearchParams(location.search).has("checkout")
+      ? "account"
+      : location.pathname.startsWith("/payzone") || new URLSearchParams(location.search).has("payzone")
+        ? "payzone"
+        : "portfolio",
   );
+  // Someone whose plan is PayZone alone lives in PayZone (and their account page); everyone else has both.
+  const [pzOnly, setPzOnly] = useState(false);
+  useEffect(() => {
+    if (!session) return;
+    void me(session)
+      .then((m) => setPzOnly(!!m.products && m.products.payzone && !m.products.reserves))
+      .catch(() => {});
+  }, [session]);
+  useEffect(() => {
+    if (pzOnly && page !== "payzone" && page !== "account") setPage("payzone");
+  }, [pzOnly, page]);
   // PayZone is its own place; Back returns to where it was opened from.
   const [pzFrom, setPzFrom] = useState<"portfolio" | "project">("portfolio");
   const toPayZone = (from: "portfolio" | "project") => {
@@ -370,7 +386,18 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
     return (
       <div className="shell pzshell">
         <main className="page" id="content" tabIndex={-1}>
-          <PayZoneScreen session={session} onBack={() => setPage(pzFrom)} />
+          <PayZoneScreen
+            session={session}
+            onBack={pzOnly ? undefined : () => setPage(pzFrom)}
+            onAccount={
+              session
+                ? () => {
+                    setPage("account");
+                    window.scrollTo(0, 0);
+                  }
+                : undefined
+            }
+          />
           <PrintDisclaimer />
         </main>
       </div>

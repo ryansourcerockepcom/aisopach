@@ -103,6 +103,12 @@ export function Account({
               <p className="muted small">You are the admin: the app is yours to use without a licence.</p>
             )}
             {!info.entitled && <Plans plans={info.plans ?? (info.plan ? [info.plan] : [])} busy={busy} buy={buy} />}
+            {info.entitled && info.products && !info.products.reserves && (
+              <p className="muted small">
+                Your plan opens PayZone. AIsopach Reserves includes PayZone: to move up, cancel the PayZone plan under
+                billing, then choose a Reserves plan here when it ends.
+              </p>
+            )}
           </section>
           <section className="panel">
             <h2>AI credit</h2>
@@ -440,6 +446,8 @@ function Plans({
 }) {
   const [users, setUsers] = useState(1);
   if (!plans.length) return <p className="muted">Licences go on sale soon.</p>;
+  const payzone = plans.find((p) => p.product === "payzone");
+  plans = plans.filter((p) => p.product !== "payzone");
   const monthly = plans.find((p) => p.term === "monthly");
   const annual = plans.find((p) => p.term === "annual");
   const perUser = plans.some((p) => p.seats === "per_user");
@@ -486,6 +494,23 @@ function Plans({
             .join(" or ")}
           .
         </p>
+      )}
+      {payzone && (
+        <div className="pzplan">
+          <p>
+            <b>PayZone only.</b> Just the AI data-room evaluations, without the reserves app. Each evaluation is charged
+            from your AI credit as it runs. Reserves plans include PayZone.
+          </p>
+          <button
+            type="button"
+            className="pzbtn"
+            disabled={busy}
+            onClick={() => buy("licence", payzone.id, payzone.seats === "per_user" ? users : undefined)}
+          >
+            PayZone: {dollars(payzone.price_cents)}
+            {each(payzone)} {TERM[payzone.term]}
+          </button>
+        </div>
       )}
       {monthly && (
         <p className="muted small">
