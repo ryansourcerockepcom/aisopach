@@ -554,3 +554,79 @@ form.access .btn { width: 100%; margin-top: 24px; }
   .site-nav.open .nav-app { display: flex; margin-top: 16px; }
 }
 #access .lede { margin-top: 18px; }
+
+/* =====================================================================
+   Modules: every module has one colour, used for its dot in the logo, its
+   card and its tags. Corners fill clockwise from the top. The next three
+   corners are planned as #ff6b5e, #5fe3f0 and #a78bfa.
+   ===================================================================== */
+:root { --mod-forecast: #34e27a; --mod-payzone: #ffb000; --mod-landman: #4da3ff; }
+[data-mod="forecast"], [data-for="forecast"] { --mod: var(--mod-forecast); }
+[data-mod="payzone"], [data-for="payzone"] { --mod: var(--mod-payzone); }
+[data-mod="landman"], [data-for="landman"] { --mod: var(--mod-landman); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.hero-split { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 80px); align-items: center; text-align: left; }
+.hero-split .hero-copy { margin: 0; max-width: none; }
+.hero-split .hero-copy h1 { margin-left: 0; margin-right: 0; font-size: clamp(34px, 4.3vw, 62px); }
+.hero-split .lede { margin-left: 0; margin-right: 0; max-width: 54ch; }
+.hero-split .hero-cta, .hero-split .hero-chips { justify-content: flex-start; }
+
+.modmark { display: flex; flex-direction: column; align-items: center; gap: 26px; scroll-margin-top: 100px; }
+.mm-stage { position: relative; width: min(100%, 440px); aspect-ratio: 40 / 46; }
+.mm-hex { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* corner positions are the hexagon's own points as a share of the 40 x 46 view box */
+.mod { position: absolute; width: 0; height: 0; }
+.mod-1 { left: 50%; top: 10.87%; }
+.mod-2 { left: 88.98%; top: 30.43%; }
+.mod-3 { left: 88.98%; top: 69.57%; }
+.mod-dot { position: absolute; left: -42px; top: -42px; width: 84px; height: 84px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.mod-dot::before {
+  content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--mod);
+  box-shadow: 0 0 34px -4px var(--mod); transition: transform .2s ease, box-shadow .2s ease;
+}
+.mod.soon .mod-dot::before { background: transparent; border: 14px solid var(--mod); box-sizing: border-box; box-shadow: none; }
+.mod.open .mod-dot::before { transform: scale(1.1); }
+.mod-dot:focus-visible { outline-color: var(--mod); outline-offset: -2px; }
+.mod-pop {
+  position: absolute; z-index: 3; width: 290px; padding: 18px 20px 16px; text-align: left;
+  background: #0b1719; border: 1px solid var(--mod); border-radius: 12px; box-shadow: 0 24px 60px -16px rgba(0,0,0,.95);
+  visibility: hidden; opacity: 0; transition: opacity .16s ease, visibility 0s linear .16s;
+}
+.mod.open { z-index: 5; }
+.mod.open .mod-pop { visibility: visible; opacity: 1; transition: opacity .16s ease; }
+.mod-1 .mod-pop { left: -145px; top: 48px; }
+.mod-2 .mod-pop, .mod-3 .mod-pop { right: 48px; transform: translateY(-50%); }
+.mod-pop h3 { font-size: 20px; margin-top: 8px; }
+.mod-pop p { font-size: 14.5px; line-height: 1.55; color: var(--fog); margin-top: 8px; }
+.mod-pop a { display: inline-block; margin-top: 8px; padding: 6px 0; font-size: 14.5px; font-weight: 500; color: var(--mod); }
+.mod-pop a:hover { color: var(--white); }
+.mod-state { font-size: 13px; font-weight: 500; color: var(--mod); }
+.mm-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.mm-key button {
+  display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 16px; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: 999px; background: rgba(10,20,22,.7); color: var(--white); font: 500 14.5px var(--grot);
+}
+.mm-key button:hover, .mm-key button.on { border-color: var(--mod); }
+.mm-key button:focus-visible { outline-color: var(--mod); }
+.mm-key small { font-size: 13px; color: var(--fog); }
+.mm-key i, .mod-pip { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--mod); flex: 0 0 auto; box-sizing: border-box; }
+.mod-pip { margin-right: 10px; vertical-align: -1px; }
+[data-for="landman"] i, .prod.soon .mod-pip { background: transparent; border: 3px solid var(--mod); }
+.tag.blue { background: rgba(77,163,255,.12); color: #7cbcff; border-color: rgba(77,163,255,.4); }
+.pz-where { margin-top: 16px; font-size: 15px; line-height: 1.6; color: var(--fog); }
+.pz-where b { color: var(--amber); font-weight: 500; }
+
+@media (max-width: 1000px) {
+  .hero-split { grid-template-columns: minmax(0, 1fr); }
+  .mm-stage { width: min(100%, 360px); }
+}
+@media (max-width: 760px) {
+  .mm-stage { width: min(82vw, 310px); }
+  .mod-dot { left: -32px; top: -32px; width: 64px; height: 64px; }
+  .mod.soon .mod-dot::before { border-width: 10px; }
+  .mod-pop { width: 240px; padding: 14px 16px 10px; }
+  .mod-1 .mod-pop { left: -120px; top: 34px; }
+  .mod-2 .mod-pop, .mod-3 .mod-pop { right: 34px; }
+}
+@media (prefers-reduced-motion: reduce) { .mod-dot::before, .mod-pop { transition: none; } }
