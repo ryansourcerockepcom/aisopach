@@ -39,6 +39,10 @@ on the API, and the one CloudFront path a bot reads the sign-in from. It only pl
 (`MCP_CONFIRMED` in names.env). Order: 00, 07 (the two bot policies), 16, 08 (puts bot sign-in into the module), then 12.
 To add a bot: register it in `shared-auth/oauth.json` (and `applications/app/src/live/bots.ts`), then 16, 08 and 12. To
 turn bot sign-in off for everyone, delete `/ais/auth/oauth-config` and run 08.
+Return addresses, as published when registered (2026-12-21): Grok Bot runs on Cursor's cloud agents, so its address is on
+[cursor.com](https://forum.cursor.com/t/179353); Grok on the web uses [grok.com](https://docs.x.com/x-ads-api/mcp) with
+the client ID `grok`, no secret and the token method "none (PKCE only)"; Claude's is in
+[its connector docs](https://claude.com/docs/connectors/building/authentication.md).
 
 `17-guardduty.sh` turns on virus scanning of uploads: a GuardDuty Malware Protection for S3 plan on the uploads bucket
 (prefix `tenants/`, results as the `GuardDutyMalwareScanStatus` tag) with its role `ais-guardduty-Scan-Role`, then

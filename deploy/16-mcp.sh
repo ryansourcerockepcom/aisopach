@@ -18,11 +18,11 @@ readonly RESOURCE="https://$API_DOMAIN/mcp"
 readonly BOTS_FILE="$HERE/shared-auth/oauth.json"
 
 step "the bots in deploy/shared-auth/oauth.json"
-bots=$(RESOURCE="$RESOURCE" ISSUER="https://$APP_DOMAIN/auth/oauth" python3 -I -c '
+bots=$(BOT_RESOURCE="$RESOURCE" ISSUER="https://$APP_DOMAIN/auth/oauth" python3 -I -c '
 import json, os, sys
 c = json.load(sys.stdin)
 assert c["issuer"] == os.environ["ISSUER"], "the issuer is not this app"
-assert [r["id"] for r in c["resources"]] == [os.environ["RESOURCE"]], "the resource is not this server"
+assert [r["id"] for r in c["resources"]] == [os.environ["BOT_RESOURCE"]], "the resource is not this server"
 print(json.dumps(c, separators=(",", ":")))' <"$BOTS_FILE") || die "oauth.json does not fit names.env"
 bots=${bots//$'\r'/}
 ok "valid"
