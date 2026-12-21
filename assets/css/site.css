@@ -761,8 +761,9 @@ form.access .btn { width: 100%; margin-top: 24px; }
 }
 .module { scroll-margin-top: 78px; }
 @media (min-width: 761px) and (max-width: 1000px) {
-  .site-nav { gap: 16px; }
+  .site-nav { gap: 14px; }
   .site-nav a { white-space: nowrap; }
+  .site-nav a[href="#connect"] { display: none; } /* still in the hero and Module 1's links */
   .site-nav a[data-mod] { gap: 6px; }
   .site-nav .btn { padding: 10px 14px; }
 }
