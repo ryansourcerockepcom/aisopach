@@ -63,6 +63,45 @@
     });
   }
 
+  /* ---- product tour: one screen and caption at a time ----
+     Steps are buttons. Without motion (or on narrow screens) a click just picks
+     the step; with the pinned scene, a click scrolls to that step's place. */
+  var tour = document.getElementById("tour-scene");
+  var tourSet = null, tourPinned = function () { return false; };
+  if (tour) {
+    var tSteps = tour.querySelectorAll(".tour-step");
+    var tImgs = tour.querySelectorAll(".tour-img");
+    var tCaps = tour.querySelectorAll(".tour-cap");
+    var tUrl = tour.querySelector(".tour-url");
+    var tCur = -1;
+    tourSet = function (n) {
+      if (n === tCur) { return; }
+      tCur = n;
+      for (var a = 0; a < tSteps.length; a++) {
+        tSteps[a].classList.toggle("active", a === n);
+        tSteps[a].setAttribute("aria-current", a === n ? "step" : "false");
+      }
+      for (var b2 = 0; b2 < tImgs.length; b2++) { tImgs[b2].classList.toggle("active", b2 === n); }
+      for (var c = 0; c < tCaps.length; c++) { tCaps[c].classList.toggle("active", c === n); }
+      if (tUrl && tImgs[n]) { tUrl.textContent = tImgs[n].getAttribute("data-url") || "app.aisopach.com"; }
+      // load the next screen early so the swap never shows an empty frame
+      if (tImgs[n + 1]) { tImgs[n + 1].loading = "eager"; }
+    };
+    tourSet(0);
+    [].forEach.call(tSteps, function (btn, i) {
+      btn.addEventListener("click", function () {
+        if (tourPinned()) {
+          var sticky2 = tour.querySelector(".tour-sticky");
+          var travel2 = tour.offsetHeight - sticky2.offsetHeight;
+          var y = tour.getBoundingClientRect().top + window.pageYOffset - 78 + travel2 * ((i + 0.5) / tSteps.length);
+          window.scrollTo({ top: y, behavior: "smooth" });
+        } else {
+          tourSet(i);
+        }
+      });
+    });
+  }
+
   /* ---- motion ---- */
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.documentElement.classList.add(reduce ? "motion-off" : "motion-on");
@@ -172,6 +211,45 @@
       });
     }, { threshold: 0.6 });
     nums.forEach(function (el) { io2.observe(el); });
+  }
+
+  // Thin progress line across the top of the window.
+  var meter = document.querySelector(".scroll-meter i");
+  if (meter) {
+    layers.push({ custom: function () {
+      var max = document.documentElement.scrollHeight - window.innerHeight;
+      meter.style.transform = "scaleX(" + (max > 0 ? Math.min(window.pageYOffset / max, 1) : 0).toFixed(4) + ")";
+    } });
+  }
+
+  // Hero screenshot: starts tipped back and lies flat as it scrolls into view.
+  var stage = document.getElementById("hero-stage");
+  var heroShot = stage && stage.querySelector(".shot-hero");
+  if (heroShot) {
+    layers.push({ custom: function () {
+      var vh2 = window.innerHeight;
+      var top = stage.getBoundingClientRect().top;
+      var p2 = Math.min(Math.max(1 - (top - 80) / (vh2 * 0.62), 0), 1);
+      heroShot.style.setProperty("--tilt", (16 * (1 - p2)).toFixed(2) + "deg");
+      heroShot.style.setProperty("--sc", (0.93 + 0.07 * p2).toFixed(4));
+    } });
+  }
+
+  // Product tour: pinned on wide screens; scroll progress picks the screen.
+  if (tour && tourSet) {
+    var tSticky = tour.querySelector(".tour-sticky");
+    var tBar = tour.querySelector(".tour-progress i");
+    var tCount = tour.querySelectorAll(".tour-step").length;
+    tourPinned = function () { return tour.offsetHeight - tSticky.offsetHeight > 40; };
+    layers.push({ custom: function () {
+      var travel = tour.offsetHeight - tSticky.offsetHeight;
+      if (travel <= 40) { return; }
+      var r = tour.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) { return; }
+      var p = Math.min(Math.max((78 - r.top) / travel, 0), 1);
+      if (tBar) { tBar.style.width = (p * 100).toFixed(1) + "%"; }
+      tourSet(Math.min(tCount - 1, Math.floor(p * tCount)));
+    } });
   }
 
   // the scene registers after the listeners, so the first frame runs last

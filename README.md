@@ -3,9 +3,10 @@
 The public site for **AIsopach** — the subsurface and land intelligence engine behind the AI Reservoir
 program. [Fifth Meridian Energy](https://fifthmeridian.ai) is the investment platform the engine feeds.
 
-The site is a deliberately thin public face: it makes the market case, names what is live today, and sends
-qualified readers into a gated access request. Nothing about the method, the training corpus or the basins
-under work appears here.
+The site is the marketing page for everything AIsopach makes: AIsopach Forecast (the reserves and economics
+app at app.aisopach.com), PayZone (AI asset evaluation) and the engine. It is one scrolling page: a product
+tour pinned to the scroll, layered parallax screenshots, the full feature list, the market case and the
+gated access request. Nothing about the engine's method, training corpus or basins under work appears here.
 
 ## What's in here
 
@@ -13,7 +14,8 @@ under work appears here.
 index.html            the whole page — one file, semantic HTML
 assets/css/site.css   one stylesheet, CSS custom properties, no framework
 assets/js/site.js     ~60 lines: mobile nav + the access form
-assets/img/           the mark, favicon and app icon (SVG, generated)
+assets/img/           the mark, favicon and app icon (SVG, generated), background photos
+assets/img/app/       interface screenshots: the app's demo project in its dark look, 1800 px JPEG
 CNAME                 aisopach.com — used by GitHub Pages
 robots.txt sitemap.xml
 docs/DEPLOY.md        GitHub Pages and S3 + CloudFront, step by step
