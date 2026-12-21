@@ -61,6 +61,39 @@ Keys:
 | `use_ownership` | names; separated | Versions the interests run on, tried in order. |
 | `use_costs` | names; separated | Versions the costs run on, tried in order. |
 | `use_prices` | names; separated | Versions the prices and market terms run on, tried in order. |
+| `active_scenario` | text | The scenario the project runs on (scenario_id or name from Scenarios; blank: Default). |
+| `min_irr_pct` | percent | Case selection hurdle: minimum return. |
+| `min_pv_ratio` | number | Case selection hurdle: minimum PV10 / capital. |
+| `max_payout_years` | number | Case selection hurdle: longest payout, years. |
+| `min_pv10` | number | Case selection hurdle: minimum PV10, $. |
+| `id_codes` | names; separated | The ID codes wells carry (semicolon separated; blank: the standard list). |
+| `reservoirs` | names; separated | The project's reservoirs (formations) list. |
+| `subcategories` | names; separated | The subcategories offered. |
+| `schedule_name` | text | Drilling schedule: its name (the wells, in order, are on Drilling order). |
+| `schedule_rigs` | whole number | Drilling schedule: rigs. |
+| `schedule_first_spud` | date YYYY-MM-DD | Drilling schedule: the first spud, YYYY-MM-DD. |
+| `schedule_days_per_well` | number | Drilling schedule: rig days a well, spud to rig release. |
+| `schedule_spud_to_first_prod_days` | number | Drilling schedule: days from spud to first production. |
+| `ni51` | yes or no | Report under NI 51-101 (Canada). |
+| `canada_cad_per_usd` | number | Canada: Canadian dollars per US dollar, for Crown royalties. |
+| `canada_price_escalation_pct` | percent | Canada: NI 51-101 forecast case price escalation a year. |
+| `canada_cost_escalation_pct` | percent | Canada: forecast case cost escalation a year. |
+| `canada_federal_tax_pct` | percent | Canada: federal corporate income tax rate. |
+| `canada_provincial_tax_pct_ab` | percent | Canada: Alberta corporate income tax rate. |
+| `canada_provincial_tax_pct_bc` | percent | Canada: British Columbia corporate income tax rate. |
+| `canada_provincial_tax_pct_sk` | percent | Canada: Saskatchewan corporate income tax rate. |
+| `canada_provincial_tax_pct_other` | percent | Canada: other provinces' corporate income tax rate. |
+| `canada_cde_share_pct` | percent | Canada: share of capital that is Canadian development expense. |
+| `canada_pool_cee` | number | Canada: opening CEE pool, C$. |
+| `canada_pool_cde` | number | Canada: opening CDE pool, C$. |
+| `canada_pool_cogpe` | number | Canada: opening COGPE pool, C$. |
+| `canada_pool_ucc41` | number | Canada: opening Class 41 UCC, C$. |
+| `canada_sk_incentive_rate_pct` | percent | Saskatchewan: incentive royalty rate. |
+| `canada_sk_incentive_m3` | number | Saskatchewan: incentive volume, m3. |
+| `canada_sk_min_rate_pct` | percent | Saskatchewan: lowest royalty rate. |
+| `canada_sk_max_rate_pct` | percent | Saskatchewan: highest royalty rate. |
+| `canada_sk_low_price_cad_m3` | number | Saskatchewan: price at the lowest rate, C$/m3. |
+| `canada_sk_high_price_cad_m3` | number | Saskatchewan: price at the highest rate, C$/m3. |
 | `oil_differential` | number | Added to the oil price, $/bbl (negative for a discount). |
 | `gas_differential` | number | Added to the gas price, $/MMBtu (negative for a discount). |
 | `btu_factor` | number | Gas heating value, MMBtu per mcf. |
@@ -164,6 +197,48 @@ One row per well (and per well and version). The facts, the interests, how each 
 | `severance_state` | text | Severance from this state's table (TX, NM, OK…) instead of the project's rates. |
 | `severance_incentive` | text | A state incentive's id (for example a high-cost gas exemption). |
 | `severance_incentive_until` | month YYYY-MM | The incentive runs to this month. |
+| `report_skip` | yes or no | Leave this well out of every report. |
+| `report_no_volumes` | yes or no | Show no volumes for this well on reports. |
+| `report_no_cash` | yes or no | Show no money for this well on reports. |
+| `report_gross_out_of_totals` | yes or no | Keep its gross volumes out of report totals. |
+| `location_system` | text | The coordinate system location_x and location_y are in: an EPSG code (EPSG:4267 NAD27 lat/long, EPSG:32039 Texas Central…) or custom. |
+| `location_custom` | text | A proj4 or WKT definition when location_system is custom. |
+| `location_x` | number | Surface x (easting or longitude) in location_system. |
+| `location_y` | number | Surface y (northing or latitude) in location_system. |
+| `location_bh_x` | number | Bottom-hole x in location_system. |
+| `location_bh_y` | number | Bottom-hole y in location_system. |
+| `legal_system` | one of: PLSS, DLS, NTS, Texas, Offshore, Other | The legal description's system. |
+| `legal_description` | text | Legal description (section, township, range; abstract and survey…). |
+| `ground_elevation_ft` | number | Ground elevation, ft. |
+| `well_number` | text | Well number. |
+| `well_status` | text | Well status (Producing, Shut in, Temporarily abandoned, Plugged, Drilling, Permitted, Injecting, Disposal, Location, or your own). |
+| `spud_date` | date YYYY-MM-DD | Spud date. |
+| `completion_date` | date YYYY-MM-DD | Completion date. |
+| `first_prod_date` | date YYYY-MM-DD | First production date. |
+| `total_depth_ft` | number | Total (measured) depth, ft. |
+| `tvd_ft` | number | True vertical depth, ft. |
+| `kb_elevation_ft` | number | Wellbore elevation, ft. |
+| `perf_top_ft` | number | Top perforation, ft. |
+| `perf_bottom_ft` | number | Bottom perforation, ft. |
+| `stages` | number | Frac stages. |
+| `proppant_lbs` | number | Proppant, lb. |
+| `frac_fluid_bbl` | number | Frac fluid, bbl. |
+| `zone_above` | text | Behind-pipe zone: the well of the zone above (well_id, api or name); this zone starts when that one stops. |
+| `zone_start` | one of: after, date | Behind-pipe zone: start after the zone above stops (after, the default) or on a date. |
+| `zone_start_month` | month YYYY-MM | Behind-pipe zone: the start month for a date start. |
+| `zone_delay_months` | number | Behind-pipe zone: months from the zone above stopping to first production here. |
+| `zone_recompletion_cost` | number | Behind-pipe zone: recompletion cost, $ 8/8. |
+| `canada_province` | one of: AB, BC, SK, other | Canadian Crown royalty: the province (AB, BC, SK or other). |
+| `crown_share` | decimal 0 to 1 | Canadian Crown royalty: share of the interest on Crown land, 0 to 1. |
+| `product_type` | one of: Light and medium crude oil, Heavy crude oil, Tight oil, Bitumen, Conventional natural gas, Shale gas, Coal bed methane | NI 51-101 product type. |
+| `tvd_m` | number | Canadian Crown royalty (C*): true vertical depth, m. |
+| `tll_m` | number | Canadian Crown royalty (C*): total lateral length, m. |
+| `proppant_t` | number | Canadian Crown royalty (C*): proppant placed, tonnes. |
+| `prior_revenue_cad` | number | Canadian Crown royalty (C*): revenue already earned before the effective date, C$. |
+| `dev_project` | text | Prospect: the development project it starts from (project_id or name from Development projects). |
+| `dev_offset_days` | number | Prospect: days after the project start that this case starts. |
+| `parent_well` | text | Child (incremental) case: its parent well (well_id, api or name). |
+| `parent_linked` | names; separated | Child case: the data kept linked to the parent, semicolon separated (forecast, ownership, costs, prices, info). |
 
 ## Production
 
@@ -577,8 +652,248 @@ Leases and units, with a lease-level economic limit when the wells on it stop to
 | `lease_plugging_cost` | number | Plugging the lease's own facilities, $. |
 | `notes` | text | Notes. |
 
+## Groups
+
+Group cases: the group is a row on Wells (its name, category, interests), and here its type and settings. Members are on Group members.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `group_type` (required) | one of: gel, allocGel, projection, aggregate, nonGel, waterflood, sumPlot, incomeTax | gel (one economic limit), allocGel (shared costs), projection (sum history, forecast the group), aggregate (sum history and forecasts), nonGel (sum to each member's limit), waterflood, sumPlot (graph only) or incomeTax (income tax on the combined cash flow). |
+| `replace_members` | yes or no | Projection, aggregate, non-GEL and waterflood: report the group instead of its members (blank: yes). |
+| `shared_cost_per_month` | number | GEL: group costs on no member, $ a month. |
+| `plugging_cost` | number | GEL: plugging the group's own facilities, $. |
+| `months_in_a_row` | whole number | GEL: months in a row of combined loss before the members stop. |
+| `allocation` | one of: boe, equal, nri | Allocation GEL: how shared costs are split. |
+| `compiled_at` | text | When the group's volumes were last compiled (kept so a group read back is not shown as out of date). |
+| `compiled_sig` | text | The compile check value written out with the group. |
+| `waterflood_fluid_qi` | number | Waterflood: total fluid per producing well, bbl a day, from the first forecast month. |
+| `waterflood_fluid_di` | number | Waterflood: its decline, nominal percent a year. |
+| `waterflood_fluid_b` | number | Waterflood: its b. |
+| `waterflood_fluid_dmin` | number | Waterflood: its terminal decline, nominal percent a year. |
+| `waterflood_gor_scf` | number | Waterflood: gas-oil ratio, scf/bbl. |
+| `income_tax` | yes or no | Income tax group: run income tax for this well. |
+| `federal_rate_pct` | percent | Income tax group: federal income tax rate. |
+| `state_rate_pct` | percent | Income tax group: state income tax rate. |
+| `idc_pct` | percent | Income tax group: intangible share of drilling cost. |
+| `idc_expensed_pct` | percent | Income tax group: share of IDC expensed in the year spent. |
+| `tangible_method` | one of: macrs7, uop | Income tax group: tangible depreciation: 7-year MACRS or units of production. |
+| `depletion_method` | one of: cost, percentage, greater | Income tax group: depletion: cost, percentage, or the greater of the two. |
+| `pct_depletion_rate_pct` | percent | Income tax group: percentage depletion rate. |
+| `pct_depletion_cap_pct` | percent | Income tax group: percentage depletion cap, percent of net income. |
+| `leasehold_cost` | number | Income tax group: leasehold cost for cost depletion, $. |
+| `loss_carryforward` | yes or no | Income tax group: carry losses forward. |
+| `severance_deductible` | yes or no | Income tax group: severance tax is deductible. |
+
+## Group members
+
+The wells in each group: the group in the key columns, a member (well_id, api or name) per row, in order.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `member` (required) | text | A member well: its well_id, api or name. |
+
+## Waterflood wells
+
+A waterflood group's producing well count from a month on (the last holds).
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `month` (required) | month YYYY-MM | From this month. |
+| `count` (required) | number | Producing wells. |
+
+## Waterflood WOR
+
+A waterflood group's water-oil ratio over time, bbl/bbl, in steps.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `step` | whole number | Order (blank: the order of the rows). |
+| `value` (required) | number | WOR at the start of the step. |
+| `end_value` | number | WOR at the end (blank: flat). |
+| `months` | number | Length, months (blank on the last: to the end). |
+
+## Scenarios
+
+Named scenarios: their own effective date, life, discounting, price deck, versions, hurdles and wells. The wells of a listed scenario are on Scenario wells.
+
+| Column | Type | What it means |
+|---|---|---|
+| `scenario_id` (required) | text | The scenario's id (any text, unique). |
+| `scenario_name` | text | Its name. |
+| `effective_month` | month YYYY-MM | Its effective date (blank: the project's). |
+| `max_life_months` | whole number | Longest life, months (blank: the project's). |
+| `discounting` | one of: midMonth, endMonth, continuous | Discounting (blank: the project's). |
+| `discount_date` | date YYYY-MM-DD | Discount date (blank: the project's). |
+| `price_deck` | text | A deck (deck_id or name), flat for the flat prices, blank for the project's. |
+| `version_names` | names; separated | Version names this scenario knows, semicolon separated. |
+| `use_forecast` | names; separated | Versions the forecast runs on, in order. |
+| `use_ownership` | names; separated | Versions the interests run on, in order. |
+| `use_costs` | names; separated | Versions the costs run on, in order. |
+| `use_prices` | names; separated | Versions prices run on, in order. |
+| `min_irr_pct` | percent | Hurdle: minimum return. |
+| `min_pv_ratio` | number | Hurdle: minimum PV10 / capital. |
+| `max_payout_years` | number | Hurdle: longest payout, years. |
+| `min_pv10` | number | Hurdle: minimum PV10, $. |
+| `wells` | one of: all, listed | all (every well, the default) or listed (the wells on Scenario wells). |
+| `link_settings` | text | Share another scenario's settings (its scenario_id). |
+| `link_cases` | text | Share another scenario's wells (its scenario_id). |
+| `notes` | text | Notes. |
+
+## Scenario wells
+
+The wells in each listed scenario, one row per scenario and well.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `scenario_id` (required) | text | The scenario (scenario_id or name). |
+
+## Development projects
+
+Development projects that prospects start from (Wells dev_project and dev_offset_days).
+
+| Column | Type | What it means |
+|---|---|---|
+| `project_id` (required) | text | The project's id (any text, unique). |
+| `project_name` | text | Its name. |
+| `start_date` (required) | date YYYY-MM-DD | Project start, YYYY-MM-DD. |
+
+## Risk trees
+
+A well's chance of success as a tree of chance factors: one row per node; the node with no parent is the root.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `node_id` (required) | text | The node's id (unique in the well's tree). |
+| `parent_node` | text | Its parent's node_id (blank for the root). |
+| `node_name` | text | Its name (source rock, trap, seal…). |
+| `chance` | decimal 0 to 1 | A leaf's chance, 0 to 1. |
+| `combine` | one of: all, any | How a branch's children combine: all must succeed, or any one. |
+
+## Daily production
+
+Daily production, gross, when it is kept (plotted with the monthly history).
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `date` (required) | date YYYY-MM-DD | The day. |
+| `oil_bbl` | number | Oil, bbl. |
+| `gas_mcf` | number | Gas, mcf. |
+| `water_bbl` | number | Water, bbl. |
+| `hours` | number | Hours on. |
+
+## Well tests
+
+Production tests: rates over a test period.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `test_id` | text | The test's id (blank: one is made). |
+| `date` (required) | date YYYY-MM-DD | Test date. |
+| `oil_bbl_per_day` | number | Oil rate, bbl a day. |
+| `gas_mcf_per_day` | number | Gas rate, mcf a day. |
+| `water_bbl_per_day` | number | Water rate, bbl a day. |
+| `hours` | number | Test length, hours. |
+| `choke` | text | Choke. |
+| `tubing_psi` | number | Tubing pressure, psi. |
+| `casing_psi` | number | Casing pressure, psi. |
+| `note` | text | A note. |
+
+## Memos
+
+Dated notes on a well; those marked print on reports.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `memo_id` | text | The memo's id (blank: one is made). |
+| `date` (required) | date YYYY-MM-DD | Date. |
+| `text` (required) | text | The note. |
+| `on_reports` | yes or no | Print it on reports. |
+| `by` | text | Who wrote it. |
+
+## Graph notes
+
+A well graph's title lines, notes at a point, and reference lines.
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+| `kind` (required) | one of: title_top, title_bottom, note, line | title_top, title_bottom, note (text at a month and rate) or line (a reference rate). |
+| `month` | month YYYY-MM | Note: the month. |
+| `rate` | number | Note or line: the rate, a day. |
+| `text` | text | The title, note or line label. |
+| `stream` | one of: oil, gas, water | The stream it belongs to. |
+
+## Type curves
+
+The project's library of type curves; their P10, P50 and P90 rates are on Type curve rates.
+
+| Column | Type | What it means |
+|---|---|---|
+| `tc_id` (required) | text | The type curve's id (any text, unique). |
+| `tc_name` | text | Its name. |
+| `created` | text | When it was made. |
+| `lateral_ft` | number | The lateral length its rates are normalised to, ft. |
+| `source` | one of: analogs, manual | Built from analog wells, or typed in. |
+| `analog_wells` | names; separated | The analog wells' well_id, semicolon separated. |
+| `notes` | text | Notes. |
+
+## Type curve rates
+
+Each type curve's decline by percentile and stream.
+
+| Column | Type | What it means |
+|---|---|---|
+| `tc_id` (required) | text | The type curve. |
+| `percentile` (required) | one of: p10, p50, p90 | p10, p50 or p90. |
+| `stream` (required) | one of: oil, gas | oil or gas. |
+| `qi` (required) | number | Initial rate, a day. |
+| `di` (required) | number | Initial decline, nominal percent a year. |
+| `b` (required) | number | b. |
+| `dmin` (required) | number | Terminal decline, nominal percent a year. |
+| `form` | one of: exponential, hyperbolic, harmonic | Force the Arps shape. |
+
+## Drilling order
+
+The drilling schedule's wells, in the order they are drilled (the schedule's rigs and pace are Project keys schedule_…).
+
+| Column | Type | What it means |
+|---|---|---|
+| `well_id` | text | The well's id in this workbook (any text, unique). Optional: rows can name the well by API or name instead. |
+| `api` | text | API / UWI number. |
+| `well_name` | text | Well name, as on the Wells sheet. |
+
 ## Not carried
 
-Group cases, behind-pipe zones, Canadian Crown royalty inputs, prospect and risk-tree links, scenarios, development
-projects, the type curve library, the drilling schedule, and daily data, tests, memos and graph notes are not in this
-workbook yet. Writing a project out lists what it holds of these on the Read me sheet.
+Everything that drives a forecast or the economics is in the workbook. What is not: forecast review marks, hurdles by
+subcategory, the exchange rate table, saved bookings, the bank terms, saved reports and export formats, lookup tables,
+saved import layouts, graph setups, the History log and display preferences. Writing a project out lists what it
+holds of these on the Read me sheet.

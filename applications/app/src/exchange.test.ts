@@ -12,6 +12,7 @@ import { crc32 } from "./xlsx.ts";
 import { readXlsx, readZip } from "./xlsxread.ts";
 import { type Book, demoBook, evaluate, type WellCase, withDefaults } from "./workbench.ts";
 import { richBook } from "./exchange.fixture.ts";
+import { scenarioBook } from "./scenarios.ts";
 
 // ---------- helpers ----------
 
@@ -59,12 +60,25 @@ function assertSameEconomics(a: Book, b: Book) {
 /** The inputs that drive economics, with what the workbook does not carry (ids it makes, where a well came from) taken out. */
 function inputsOf(b: Book) {
   const strip = (c: WellCase) => {
-    const { source: _s, leaseId: _l, fieldId: _f, location: _loc, ...rest } = c;
+    const { source: _s, leaseId: _l, fieldId: _f, ...rest } = c;
+    // An empty econ block (no case overrides) is the same as none.
+    if (rest.econ && !Object.keys(rest.econ).length) delete rest.econ;
     return { ...rest, projects: rest.projects?.map(({ id: _id, ...p }) => p) };
   };
   const { created: _c, ...settings } = { created: 0, ...b.settings, priceDecks: b.settings.priceDecks?.map(({ created: _x, ...d }) => d) };
   // null and missing mean the same to the app: both are left out here.
-  return JSON.parse(JSON.stringify({ cases: b.cases.map(strip), settings, leases: b.leases?.map(({ id: _i, fieldId: _f, auto: _a, ...l }) => l) }, (_k, v) => (v === null ? undefined : v)));
+  const whole = {
+    cases: b.cases.map(strip),
+    settings,
+    leases: b.leases?.map(({ id: _i, fieldId: _f, auto: _a, ...l }) => l),
+    fields: b.fields?.map(({ id: _i, ...f }) => f),
+    scenarios: b.scenarios,
+    scenarioId: b.scenarioId,
+    devProjects: b.devProjects,
+    typeCurves: b.typeCurves,
+    schedule: b.schedule,
+  };
+  return JSON.parse(JSON.stringify(whole, (_k, v) => (v === null ? undefined : v)));
 }
 
 // ---------- forwards and backwards ----------
@@ -84,6 +98,9 @@ test("a project using every sheet comes back with the same inputs and the same e
   assert.equal(back.name, "Rich");
   assert.deepEqual(inputsOf(back.book), inputsOf(book));
   assertSameEconomics(book, back.book);
+  // Every scenario runs to the same numbers too, not just the one the project is on.
+  assert.equal(back.book.scenarios?.length, 2);
+  for (const sc of book.scenarios!) assertSameEconomics(scenarioBook(book, sc), scenarioBook(back.book, back.book.scenarios!.find((x) => x.id === sc.id)!));
 });
 
 test("read in, written out and read in again: the workbook is the same, cell for cell", () => {
@@ -299,10 +316,43 @@ test("rows that point at nothing are refused: unknown wells, decks, areas, tax m
   has(errorsOf({ ...MIN, Forecast: "well_name,stream,set,kind,qi,di,b,dmin\nSMITH 2,oil,type_curve,arps,600,85,1.1,7" }), "needs both an oil and a gas");
 });
 
+test("group cases, zones, child cases, scenarios, risk trees, type curves and the schedule are checked", () => {
+  const W3 = "well_id,well_name,api,wi,nri,category\nS1,SMITH 1,42-001-00001,1,0.8,PDP\nS2,SMITH 2,42-001-00002,0.5,0.4,PUD";
+  // Wells sharing an API need their own well_id each; then rows elsewhere must use the well_id.
+  has(errorsOf({ ...MIN, Wells: "well_name,api,wi,nri\nSMITH 1,42-001-00001,1,0.8\nSMITH 1 ZONE,42-001-00001,1,0.8" }), "Wells line 3, api", "its own well_id");
+  has(errorsOf({ ...MIN, Wells: W3 + "\nZ1,SMITH 1 ZONE,42-001-00001,1,0.8,PDNP" }), "2 wells share API 42-001-00001", "by well_id");
+  // Behind-pipe zones.
+  has(errorsOf({ ...MIN, Wells: "well_id,well_name,wi,nri,zone_start\nS1,SMITH 1,1,0.8,after\nS2,SMITH 2,1,0.8," }), "needs zone_above");
+  has(errorsOf({ ...MIN, Wells: "well_id,well_name,wi,nri,zone_above\nS1,SMITH 1,1,0.8,NOPE\nS2,SMITH 2,1,0.8," }), 'zone_above "NOPE" is not a well');
+  has(errorsOf({ ...MIN, Wells: "well_id,well_name,wi,nri,zone_above\nS1,SMITH 1,1,0.8,S2\nS2,SMITH 2,1,0.8,S1" }), "loop back");
+  // Child cases.
+  has(errorsOf({ ...MIN, Wells: "well_id,well_name,wi,nri,parent_linked\nS1,SMITH 1,1,0.8,\nS2,SMITH 2,1,0.8,forecast" }), "parent_linked needs parent_well");
+  has(errorsOf({ ...MIN, Wells: "well_id,well_name,wi,nri,parent_well,parent_linked\nS1,SMITH 1,1,0.8,,\nS2,SMITH 2,1,0.8,S1,weather" }), "weather cannot be linked");
+  // Groups.
+  has(errorsOf({ ...MIN, Wells: W3, "Group members": "well_id,member\nS1,S2" }), "SMITH 1 is not a group");
+  has(errorsOf({ ...MIN, Wells: W3 + "\nG,Unit,,1,0.8,PDP", Groups: "well_id,group_type\nG,gel", "Group members": "well_id,member\nG,G" }), "cannot be its own member");
+  has(errorsOf({ ...MIN, Wells: W3 + "\nG,Unit,,1,0.8,PDP", Groups: "well_id,group_type\nG,gel", "Group members": "well_id,member\nG,S1\nG,S1" }), "SMITH 1 is in Unit twice");
+  has(errorsOf({ ...MIN, Wells: W3 + "\nG,Unit,,1,0.8,PDP", Groups: "well_id,group_type\nG,waterflood" }), "A waterflood group needs");
+  has(errorsOf({ ...MIN, Wells: W3 + "\nG,Unit,,1,0.8,PDP", Groups: "well_id,group_type\nG,gel", "Waterflood wells": "well_id,month,count\nG,2027-01,4" }), "Unit is not a waterflood group");
+  // Risk trees.
+  has(errorsOf({ ...MIN, Wells: W3, "Risk trees": "well_id,node_id,parent_node,node_name,chance\nS2,a,,Source,0.8\nS2,b,,Seal,0.7" }), "exactly one root", "it has 2");
+  has(errorsOf({ ...MIN, Wells: W3, "Risk trees": "well_id,node_id,parent_node,node_name,chance\nS2,a,,Source,0.8\nS2,b,zz,Seal,0.7" }), "parent_node zz is not a node");
+  // Scenarios.
+  has(errorsOf({ ...MIN, Project: MIN.Project + "\nactive_scenario,High" }), 'active_scenario "High" is not on Scenarios');
+  has(errorsOf({ ...MIN, Wells: W3, Scenarios: "scenario_id,scenario_name\nlow,Low", "Scenario wells": "well_id,scenario_id\nS1,high" }), "The scenario high is not on Scenarios");
+  has(errorsOf({ ...MIN, Scenarios: "scenario_id,scenario_name,link_cases\nlow,Low,low" }), 'link_cases "low" is not another scenario');
+  // Type curve library.
+  has(errorsOf({ ...MIN, "Type curves": "tc_id,tc_name\nt1,WCA", "Type curve rates": "tc_id,percentile,stream,qi,di,b,dmin\nt1,p50,oil,700,85,1.1,7" }), "WCA has no p10 oil row");
+  has(errorsOf({ ...MIN, "Type curve rates": "tc_id,percentile,stream,qi,di,b,dmin\nt9,p50,oil,700,85,1.1,7" }), "The type curve t9 is not on Type curves");
+  // Drilling schedule.
+  has(errorsOf({ ...MIN, Wells: W3, "Drilling order": "well_id\nS2" }), "The drilling schedule needs");
+  has(errorsOf({ ...MIN, Wells: W3, Project: MIN.Project + "\nschedule_rigs,1\nschedule_first_spud,2027-02-01\nschedule_days_per_well,20\nschedule_spud_to_first_prod_days,90", "Drilling order": "well_id\nS2\nS2" }), "SMITH 2 is on Drilling order twice");
+});
+
 test("unknown sheets and columns are skipped with a warning, not an error", () => {
-  const r = readProjectWorkbook(hand({ ...MIN, Wells: MIN.Wells.replace("loe_per_month", "loe_per_month,spud_date").replace(/4000/, "4000,2020-01-01").replace(/3000/, "3000,2021-01-01"), Notes: "hello\nworld", Budget: "a,b\n1,2" }));
+  const r = readProjectWorkbook(hand({ ...MIN, Wells: MIN.Wells.replace("loe_per_month", "loe_per_month,rig_name").replace(/4000/, "4000,Rig 7").replace(/3000/, "3000,Rig 9"), Notes: "hello\nworld", Budget: "a,b\n1,2" }));
   assert.deepEqual(r.errors, []);
-  assert.ok(r.warnings.some((w) => w.msg.includes("spud_date")));
+  assert.ok(r.warnings.some((w) => w.msg.includes("rig_name")));
   assert.ok(r.warnings.some((w) => w.msg.includes('"Budget"')));
 });
 
@@ -318,16 +368,17 @@ test("the blank template reads back as a valid (empty of errors) project", async
 
 test("docs/forecast/PROJECT-WORKBOOK.md is the guide the layout writes (regenerate it when the layout changes)", () => {
   const path = new URL("../../../docs/forecast/PROJECT-WORKBOOK.md", import.meta.url);
-  assert.equal(readFileSync(path, "utf8"), guideMarkdown());
+  // A Windows checkout may turn the line endings into CRLF; the text is what matters.
+  assert.equal(readFileSync(path, "utf8").replace(/\r\n/g, "\n"), guideMarkdown());
 });
 
 test("what a project holds that the workbook does not carry is said, not dropped silently", () => {
   const b = richBook();
   assert.deepEqual(notCarried(b), []);
-  b.cases[0]!.zone = { parentId: "demo-2" } as never;
-  b.scenarios = [{ id: "s", name: "Low" } as never];
+  b.cases[0]!.review = { status: "ok", at: "2026-12-01", asOf: "2026-11" };
+  b.bookings = [{ id: "b" } as never];
   const said = notCarried(b);
-  assert.ok(said.some((x) => x.includes("behind-pipe")) && said.some((x) => x.includes("scenarios")));
+  assert.ok(said.some((x) => x.includes("review")) && said.some((x) => x.includes("bookings")));
 });
 
 test("the same problem on many lines is said once, with the lines", () => {

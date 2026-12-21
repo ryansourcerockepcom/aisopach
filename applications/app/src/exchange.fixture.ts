@@ -5,6 +5,9 @@
 // a full workbook (Portfolio > Workbook out on a project built from it).
 import { type Book, demoBook, type WellCase, withDefaults } from "./workbench.ts";
 import { snapshotVersion } from "./qualifiers.ts";
+import { compileUnit, newUnit } from "./units.ts";
+import { addZone } from "./zones.ts";
+import { childCase } from "./prospects.ts";
 
 /** The demo project with every input the workbook carries switched on somewhere. */
 export function richBook(): Book {
@@ -179,6 +182,80 @@ export function richBook(): Book {
     v.costs!.econ = { ...v.costs!.econ, overheadPerMonth: 900, econLimit: { consecutiveMonths: 1 } };
   });
   s.qualifiers = { names: ["Year-end 2026"], use: { forecast: ["Year-end 2026"], costs: ["Year-end 2026"] } };
+
+  // Well facts kept beside the economics: report flags, a location in another system, wellbore, daily data, tests,
+  // memos and graph notes.
+  set("demo-1", (c) => {
+    c.report = { grossOutOfTotals: true };
+    c.location = { system: "EPSG:32039", x: 1_812_345.5, y: 10_456_789.25, bhX: 1_812_345.5, bhY: 10_449_000, legalSystem: "Texas", legal: "Sec 12, Blk 37, T-1-S, T&P RR Co Survey, A-123", elevationFt: 2810 };
+    c.wellbore = { wellNumber: "1H", status: "Producing", spudDate: "2024-03-02", completionDate: "2024-05-20", firstProdDate: "2024-06-01", totalDepthFt: 19250, tvdFt: 8950, elevationFt: 2835, perfTopFt: 9100, perfBottomFt: 19100, stages: 48, proppantLbs: 22_000_000, fluidBbl: 410_000 };
+    c.daily = [
+      { date: "2026-11-01", oil: 212, gas: 610, water: 380, hours: 24 },
+      { date: "2026-11-02", oil: 208.5, gas: 600, water: 377 },
+    ];
+    c.tests = [{ id: "t1", date: "2026-10-15", oil: 215, gas: 620, water: 390, hours: 24, choke: "32/64", tubingPsi: 180, casingPsi: 420, note: "After pump change" }];
+    c.memos = [{ id: "m1", date: "2026-11-20", text: "Rod lift job approved", onReports: true, by: "Messer" }];
+    c.graph = { titles: { top: ["{name}", "{field}"], bottom: ["As of {asOf}"] }, notes: [{ month: "2025-06", rate: 400, text: "Frac hit", stream: "oil" }], refs: [{ rate: 50, label: "Limit", stream: "oil" }] };
+  });
+
+  // Prospects: a development project, a case started from it, a risk tree, and a child (incremental) case.
+  b.devProjects = [{ id: "dp1", name: "2027 program", start: "2027-03-15" }];
+  set("demo-9", (c) => {
+    c.prospect = { projectId: "dp1", offsetDays: 45 };
+  });
+  set("demo-13", (c) => {
+    c.riskTree = { id: "root", name: "Prospect", combine: "all", children: [{ id: "src", name: "Source", p: 0.8 }, { id: "trap", name: "Trap and seal", combine: "any", children: [{ id: "t1", name: "Structural", p: 0.5 }, { id: "t2", name: "Stratigraphic", p: 0.3 }] }] };
+  });
+  const parent = b.cases.find((c) => c.id === "demo-10")!;
+  b.cases.push({ ...childCase(parent, ["forecast", "info"], "BLAKE 4H refrac"), id: "child-1", parent: { id: "demo-10", linked: ["forecast", "info"] } });
+
+  // A behind-pipe zone under BLAKE 2H.
+  const zoned = addZone(b, b.cases.find((c) => c.id === "demo-6")!, undefined, { recompleteUsd: 350_000, delayMonths: 2 });
+  b.cases = zoned.book.cases.map((c) => (c.id === zoned.zone.id ? { ...c, id: "zone-1" } : c));
+
+  // A Canadian well with Crown royalty inputs, and the Canadian settings.
+  b.cases.push({ ...structuredClone(b.cases.find((c) => c.id === "demo-8")!), id: "ab-1", name: "AB 14-22 Montney", state: "AB", country: "CA", canada: { province: "AB", crownShare: 1, productType: "Tight oil", tvdM: 2450, tllM: 2100, proppantT: 3200, priorRevenueCad: null } });
+  s.canada = { cadPerUsd: 1.38, federalTaxPct: 0.15, provincialTaxPct: { AB: 0.08, BC: 0.12, SK: 0.12, other: 0.11 }, openingPools: { cee: 1_000_000, cde: 2_500_000, cogpe: 0, ucc41: 400_000 } };
+
+  // Group cases: a GEL unit, an income tax group, an aggregate and a waterflood unit, compiled.
+  const gel = { ...newUnit(b, "gel", ["demo-3", "demo-4"], "TATUM GEL"), id: "g-gel" };
+  gel.unit = { ...gel.unit!, sharedFixedPerMonth: 3000, aroUsd: 60000, consecutiveMonths: 4 };
+  const tax = { ...newUnit(b, "incomeTax", ["demo-1", "demo-2"], "HENSLEY tax group"), id: "g-tax" };
+  tax.unit = { ...tax.unit!, tax: { federalRate: 0.21, stateRate: 0.02 } };
+  const agg = { ...newUnit(b, "aggregate", ["demo-5", "demo-6"], "BLAKE aggregate"), id: "g-agg" };
+  agg.unit = { ...agg.unit!, replaceMembers: false };
+  const wf = { ...newUnit(b, "waterflood", ["demo-14", "demo-15"], "SMITH flood"), id: "g-wf" };
+  b.cases.push(gel, tax, agg, wf);
+  for (const id of ["g-gel", "g-tax", "g-agg", "g-wf"]) {
+    const i = b.cases.findIndex((c) => c.id === id);
+    b.cases[i] = { ...b.cases[i]!, ...compileUnit(b, b.cases[i]!) };
+  }
+
+  // Scenarios, the type curve library and the drilling schedule.
+  b.scenarios = [
+    { id: "low", name: "Low case", deckId: "flat60", maxLifeMonths: 240, caseIds: ["demo-1", "demo-2", "demo-7"], hurdles: { minIrr: 0.1, maxPayoutYears: 5 } },
+    { id: "ye", name: "Year-end", asOf: "2026-12", discount: "endMonth", discountDate: "2026-12-31", deckId: "", qualifiers: { names: ["Year-end 2026"], use: { forecast: ["Year-end 2026"] } }, linkCases: "low", notes: "Flat prices" },
+  ];
+  b.scenarioId = "ye";
+  s.hurdles = { minIrr: 0.12, minPv10: 50000 };
+  s.idCodes = ["Property number", "AFE"];
+  s.reservoirs = ["Wolfcamp A", "Lower Spraberry"];
+  s.subcategories = ["Infill", "Step-out"];
+  b.typeCurves = [
+    {
+      id: "wca",
+      name: "Wolfcamp A 10k",
+      created: "2026-11-30T00:00:00.000Z",
+      wells: ["demo-1", "demo-3"],
+      lateralFt: 10000,
+      source: "analogs",
+      notes: "Midland Basin",
+      p10: { oil: { qi: 900, di: 0.8, b: 1.1, dmin: 0.07 }, gas: { qi: 2800, di: 0.75, b: 1.1, dmin: 0.07 } },
+      p50: { oil: { qi: 700, di: 0.85, b: 1.1, dmin: 0.07, form: "hyperbolic" }, gas: { qi: 2200, di: 0.8, b: 1.1, dmin: 0.07 } },
+      p90: { oil: { qi: 500, di: 0.9, b: 1, dmin: 0.07 }, gas: { qi: 1600, di: 0.85, b: 1, dmin: 0.07 } },
+    },
+  ];
+  b.schedule = { name: "2027 plan", rigs: 1, firstSpud: "2027-02-01", daysPerWell: 20, spudToFirstProdDays: 90, order: ["demo-7", "demo-9"] };
   return withDefaults(b);
 }
 
