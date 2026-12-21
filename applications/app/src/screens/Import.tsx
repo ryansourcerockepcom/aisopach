@@ -234,10 +234,11 @@ export function Import({
       </div>
       <ProjectImport book={book} setBook={setBook} sources={staged} clear={() => setStaged([])} />
       <MergePanel book={book} setBook={setBook} />
-      {!book.cases.length && (
+      {/* The demo replaces the whole project, so it is offered only while there is nothing to lose. */}
+      {!book.cases.length && !book.fields?.length && !book.leases?.length && (
         <p className="row">
           <button type="button" onClick={onDemo}>
-            Or load the demo book
+            Or fill this project with the demo wells
           </button>
         </p>
       )}

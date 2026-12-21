@@ -25,7 +25,10 @@ export function DashboardScreen({
   onStep,
   fields = [],
   onField,
+  onFields,
 }: {
+  /** Opens the project's fields and leases. */
+  onFields?: () => void;
   /** The project's fields by proved PV10, to open one in the tree. */
   fields?: { id: string | null; name: string; wells: number; pv1p: number }[];
   onField?: (id: string | null) => void;
@@ -38,36 +41,45 @@ export function DashboardScreen({
   onDemo: () => void;
   onImport: () => void;
 }) {
-  if (!book.cases.length)
+  if (!book.cases.length) {
+    // Home in a project with no wells yet: say what this project has and what to do next, in its own name.
+    const nFields = book.fields?.length ?? 0;
+    const nLeases = book.leases?.length ?? 0;
+    const built = nFields + nLeases > 0;
+    const has = [nFields && `${nFields} ${nFields === 1 ? "field" : "fields"}`, nLeases && `${nLeases} ${nLeases === 1 ? "lease" : "leases"}`]
+      .filter(Boolean)
+      .join(" and ");
     return (
       <section className="empty">
-        <p className="eyebrow">Start here</p>
-        <h1>Drop in your data, or try the demo book</h1>
+        <h1>No wells in this project yet</h1>
         <p className="lede">
-          Production in CSV, Excel, ARIES exports or case tables, reserve reports in PDF or Word. The engine fits every
-          well, runs the economics and books each case to its category under SEC or SPE-PRMS.
+          {built
+            ? `It has ${has} set up. Add wells to them and Home will show what the project is worth, its fields, and the next step.`
+            : "Add wells and Home will show what the project is worth, its fields, and the next step."}{" "}
+          Production in CSV or Excel, ARIES exports, a project workbook, or reserve reports in PDF or Word.
         </p>
-        <ol className="steps">
-          <li>
-            <b>Add your data.</b> Drop files in; the app finds the wells and months for you.
-          </li>
-          <li>
-            <b>Check the wells.</b> Each one gets a forecast you can adjust.
-          </li>
-          <li>
-            <b>Read the answer.</b> What it is worth, what could change it, and what to pay or borrow.
-          </li>
-        </ol>
         <div className="row">
           <button type="button" className="primary" onClick={onImport}>
-            Import files
+            Add wells
           </button>
-          <button type="button" onClick={onDemo}>
-            Load the demo book
-          </button>
+          {onFields && (
+            <button type="button" onClick={onFields}>
+              {built ? "See the fields and leases" : "Set up fields and leases first"}
+            </button>
+          )}
         </div>
+        {!built && (
+          <p className="muted small">
+            Just looking around?{" "}
+            <button type="button" className="link" onClick={onDemo}>
+              Fill this project with the demo wells
+            </button>
+            . You can undo it from History.
+          </p>
+        )}
       </section>
     );
+  }
   const sec = d.mode === "sec";
   const k = (key: string) => d.kpis.find((x) => x.key === key)?.value ?? 0;
   return (
