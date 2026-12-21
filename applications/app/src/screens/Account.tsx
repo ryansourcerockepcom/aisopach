@@ -88,7 +88,7 @@ export function Account({
               <>
                 <p>
                   {lic.plan.name}, {lic.status.replace("_", " ")}
-                  {lic.paid_through ? `, paid through ${lic.paid_through}` : ""}
+                  {lic.paid_through ? `, ${lic.plan.id === "free" ? "free" : "paid"} through ${lic.paid_through}` : ""}
                 </p>
                 <p className="muted">
                   {lic.seats} seat{lic.seats === 1 ? "" : "s"}, {info.users} in

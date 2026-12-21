@@ -91,6 +91,56 @@ pub async fn list<S: Store>(store: &S, user: &str) -> Result<Vec<Saved>, String>
     Ok(out)
 }
 
+/// Puts a copy of one person's project into another's account, under the same id, unless they have (or had) one by
+/// that id. False when the original is gone.
+pub async fn give_copy<S: Store, O: Objects>(
+    store: &S,
+    objects: &O,
+    owner: &str,
+    p: &str,
+    to: &Caller,
+    now_s: i64,
+) -> Result<bool, String> {
+    let me = to.user_id.as_str();
+    if !safe_id(me) {
+        return Ok(false);
+    }
+    if get(store, me, p).await?.is_some() {
+        return Ok(true);
+    }
+    let Some(from) = get(store, owner, p).await?.filter(|s| !s.deleted) else {
+        return Ok(false);
+    };
+    let Some(book) = objects.get(&from.key, PROJECT_MAX_BYTES).await? else {
+        return Ok(false);
+    };
+    let book = crate::free::clean_book(&book)?;
+    let key = format!(
+        "{}v1-{}.json",
+        prefix(me, p),
+        &uuid::Uuid::new_v4().simple().to_string()[..8]
+    );
+    let s = Saved {
+        id: p.to_string(),
+        version: 1,
+        key: key.clone(),
+        bytes: book.len() as u64,
+        saved_at: now_s,
+        history: vec![],
+        ..from
+    };
+    objects.put(&key, book).await?;
+    let j = serde_json::to_string(&s).map_err(|e| e.to_string())?;
+    if !store
+        .put_doc(&pk(me), &sk(p), &j, 1, Expect::Absent)
+        .await?
+    {
+        // Their other request put it there first; this copy is not needed.
+        objects.delete(&key).await?;
+    }
+    Ok(true)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveStart {

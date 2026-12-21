@@ -572,6 +572,19 @@ impl Objects for S3 {
         Ok(Some(bytes.to_vec()))
     }
 
+    async fn put(&self, key: &str, body: Vec<u8>) -> Result<(), String> {
+        self.client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .content_type("application/json")
+            .body(body.into())
+            .send()
+            .await
+            .map_err(|e| format!("put: {e}"))?;
+        Ok(())
+    }
+
     async fn scan_status(&self, key: &str) -> Result<Option<String>, String> {
         let out = self
             .client

@@ -20,6 +20,9 @@
 //! | `POST /v1/admin/promos`       | admin        | make a code for N free months (a Stripe coupon + promo code)  |
 //! | `POST /v1/admin/promos/{id}`  | admin        | switch a code on or off                                       |
 //! | `GET  /v1/admin/subscribers`  | admin        | the licence subscriptions in Stripe                           |
+//! | `GET  /v1/admin/free`         | admin        | the free licences given by email, and who has taken theirs up |
+//! | `POST /v1/admin/free`         | admin        | give an email a free licence and a copy of a project          |
+//! | `POST /v1/admin/free/remove`  | admin        | take a free licence back                                      |
 //!
 //! Every `/v1/admin/` path is refused before routing unless the caller's `sub` is in `Config::admins`.
 
@@ -27,6 +30,7 @@ pub mod admin;
 pub mod assist;
 pub mod aws;
 pub mod feedback;
+pub mod free;
 pub mod myevals;
 pub mod myprojects;
 pub mod payzone;
@@ -239,6 +243,8 @@ pub trait Objects {
         key: &str,
         max: u64,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, String>> + Send;
+    /// Writes one JSON object (a copy of a project for a new person).
+    fn put(&self, key: &str, body: Vec<u8>) -> impl Future<Output = Result<(), String>> + Send;
     /// A short-lived link to download one object.
     fn presign_get(&self, key: &str) -> impl Future<Output = Result<String, String>> + Send;
     /// Deletes one object (an old save of a person's project); a missing object is not an error.

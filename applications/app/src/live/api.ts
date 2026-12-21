@@ -239,6 +239,24 @@ export const setPromoActive = (s: Session, id: string, active: boolean) =>
 export const adminSubscribers = (s: Session) =>
   call<{ subscribers: Subscriber[] }>(s, "GET", "/v1/admin/subscribers").then((r) => r.subscribers);
 
+/** A free licence given to an email; taken up the first time that person is signed in. */
+export interface FreeLicence {
+  email: string;
+  /** YYYY-MM-DD, the last free day; null: no end. */
+  until: string | null;
+  project: { id: string; name: string } | null;
+  /** Unix seconds. */
+  madeAt: number;
+  takenAt: number | null;
+  projectGiven: boolean;
+}
+export const adminFree = (s: Session) =>
+  call<{ free: FreeLicence[] }>(s, "GET", "/v1/admin/free").then((r) => r.free);
+export const giveFree = (s: Session, f: { email: string; until?: string; projectId?: string }) =>
+  call<{ free: FreeLicence }>(s, "POST", "/v1/admin/free", f).then((r) => r.free);
+export const removeFree = (s: Session, email: string) =>
+  call<{ removed: string }>(s, "POST", "/v1/admin/free/remove", { email });
+
 // ---------- Requests and ideas from inside the app ----------
 
 export type RequestKind = "idea" | "change" | "problem" | "question";
