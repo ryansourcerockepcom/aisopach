@@ -53,8 +53,10 @@ policy_for() {
   local rw='"dynamodb:GetItem","dynamodb:PutItem","dynamodb:UpdateItem","dynamodb:DeleteItem","dynamodb:Query","dynamodb:Scan","dynamodb:ConditionCheckItem"'
   local ses="{\"Effect\":\"Allow\",\"Action\":\"ses:SendEmail\",\"Resource\":\"$SES_ARN\",\"Condition\":{\"StringEquals\":{\"ses:FromAddress\":\"$SENDER_ADDRESS\"}}}"
   # The stake probe reads one key and asks for TenantId alone (workspace_store.rs has_stake), never the licence.
+  # dynamodb:Attributes must also name the table's sort key (Key), or AWS denies the read: without it a first passkey
+  # added from an e-mailed-code session failed with "Failed to process authentication" (2026-12-21).
   local stake
-  stake="{\"Effect\":\"Allow\",\"Action\":\"dynamodb:GetItem\",\"Resource\":\"$(arn_table "$TABLE_ACCOUNTS")\",\"Condition\":{\"ForAllValues:StringEquals\":{\"dynamodb:Attributes\":[\"TenantId\"]}}}"
+  stake="{\"Effect\":\"Allow\",\"Action\":\"dynamodb:GetItem\",\"Resource\":\"$(arn_table "$TABLE_ACCOUNTS")\",\"Condition\":{\"ForAllValues:StringEquals\":{\"dynamodb:Attributes\":[\"TenantId\",\"Key\"]}}}"
   case $fn in
     ais-auth-Api)
       s+=("{\"Effect\":\"Allow\",\"Action\":[$rw],\"Resource\":[\"$USERS\",\"$USERS/index/*\"]}")
