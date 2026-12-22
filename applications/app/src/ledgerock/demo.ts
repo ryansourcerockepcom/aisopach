@@ -73,13 +73,13 @@ export function demoBook(on: string, by = "Demo"): Ledgerbook {
   };
   const nadia = grant(people.price, 240_000, 0.8, back(36), 0.42);
   grant(people.kim, 160_000, 0.8, back(30), 0.44);
-  grant(people.ruiz, 90_000, 1.65, back(9), 0.88);
   issue(people.blue, bb.id, "PB", 1_200_000, 6, back(18));
   issue(people.permian, bb.id, "PB", 400_000, 6, back(18));
   const berg = issue(people.berg, bb.id, "PB", 50_000, 6, back(18));
   run([{ type: "exercise", date: back(10), secId: nadia, qty: 60_000, sec: sec("CS"), form: "book", legends: both, paid: 48_000 }]);
-  run([{ type: "note", date: back(7), sec: sec("SAFE"), holderId: people.seed.id, kind: "safe", amount: 750_000, cap: 90_000_000, discount: 0, rate: 0, matures: "", approved: back(7, -4) }]);
   run([{ type: "note", date: back(10), sec: sec("NOTE"), holderId: people.lender.id, kind: "note", amount: 1_000_000, cap: 80_000_000, discount: 15, rate: 8, matures: addDays(on, 62), approved: back(10, -4) }]);
+  grant(people.ruiz, 90_000, 1.65, back(9), 0.88);
+  run([{ type: "note", date: back(7), sec: sec("SAFE"), holderId: people.seed.id, kind: "safe", amount: 750_000, cap: 90_000_000, discount: 0, rate: 0, matures: "", approved: back(7, -4) }]);
   // A finished transfer, and two on the desk.
   const checks = (n: number, day: string) => Object.fromEntries(CHECKS.slice(0, n).map((c) => [c.id, { by, at: `${day}T15:30:00.000Z` }]));
   const start = addBusinessDays(back(4), 1);

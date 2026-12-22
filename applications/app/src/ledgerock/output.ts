@@ -314,7 +314,7 @@ export function statementsPdf(book: Ledgerbook, holderIds: string[], on: string)
 
 /** A letter to each holder, one after the other, ready to print and post. */
 export function lettersPdf(book: Ledgerbook, m: Pick<Message, "subject" | "body" | "statement">, holderIds: string[], c: Context): Uint8Array {
-  const doc = new PdfDoc(m.subject, book.company.name);
+  const doc = new PdfDoc(fill(m.subject, { company: book.company.name }).replace(/[{}]/g, ""), book.company.name);
   for (const id of holderIds) {
     const h = book.holders.find((x) => x.id === id);
     if (!h) continue;

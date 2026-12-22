@@ -218,6 +218,16 @@ export function values(book: Ledgerbook, h: Holder, c: Context): Record<string, 
 }
 const BLANK = /\{\{\s*([^{}]+?)\s*\}\}/g;
 export const fill = (text: string, v: Record<string, string>) => text.replace(BLANK, (all, k: string) => v[k.toLowerCase()] ?? all);
+/** A sent message's subject for a list or a report: what is the same for everyone is filled in, the rest shows as the name of its blank. */
+export function subjectOf(book: Ledgerbook, m: Message): string {
+  const meeting = book.meetings.find((x) => x.id === m.meetingId);
+  const distribution = book.distributions.find((x) => x.id === m.distributionId);
+  const date = longDate(m.created.slice(0, 10));
+  const same: Record<string, string> = { company: book.company.name, contact: book.company.contact, date, month: date.replace(/ \d+,/, "") };
+  if (meeting) Object.assign(same, { meeting: meeting.title, "meeting date": longDate(meeting.date) });
+  if (distribution) Object.assign(same, { distribution: distribution.name, "pay date": longDate(distribution.pay) });
+  return m.subject.replace(BLANK, (_, k: string) => same[k.toLowerCase()] ?? `(${k})`);
+}
 /** Blanks nothing will fill, so a message never goes out with one showing. */
 export function unknownBlanks(text: string, v: Record<string, string>): string[] {
   return [...new Set([...text.matchAll(BLANK)].map((x) => x[1]!).filter((k) => !(k.toLowerCase() in v)))];

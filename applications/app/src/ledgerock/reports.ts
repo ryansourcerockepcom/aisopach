@@ -1,6 +1,7 @@
 // Every report Ledgerock makes. A report is a table worked out from the ledger as of a date, so any of them can be run
 // for any day in the past and come out as it stood. output.ts turns them into PDF, Excel and CSV.
 
+import { subjectOf } from "./messages.ts";
 import { INACTIVE_MONTHS, INQUIRY_DAYS, inquiryDue, isInactive, lastSeen, recordHolders, rule144From, rule701 } from "./compliance.ts";
 import { addDays, addMonths, businessDaysBetween, daysBetween } from "./dates.ts";
 import {
@@ -96,7 +97,7 @@ export function say(book: Ledgerbook, e: Entry, st: State): string {
     case "issue":
       return `Issued ${N(e.qty)} ${className(book, e.classId)} to ${who(e.holderId)} as ${e.sec.no}`;
     case "grant":
-      return `Granted ${e.kind.toUpperCase()} ${e.sec.no} to ${who(e.holderId)}: ${N(e.qty)} ${className(book, e.classId)} at $${e.strike}`;
+      return `Granted ${e.kind.toUpperCase()} ${e.sec.no} to ${who(e.holderId)}: ${N(e.qty)} ${className(book, e.classId)} at ${show(e.strike, "price")}`;
     case "note":
       return `Issued ${e.sec.no} to ${who(e.holderId)} for $${N(e.amount)}`;
     case "transfer":
@@ -104,7 +105,7 @@ export function say(book: Ledgerbook, e: Entry, st: State): string {
     case "cancel":
       return `Cancelled ${N(e.qty)} of ${no(e.secId)}${e.balance ? `, balance to ${e.balance.no}` : ""}: ${e.reason}`;
     case "repurchase":
-      return `Bought back ${N(e.qty)} of ${no(e.secId)} at $${e.price}${e.balance ? `, balance to ${e.balance.no}` : ""}`;
+      return `Bought back ${N(e.qty)} of ${no(e.secId)} at ${show(e.price, "price")}${e.balance ? `, balance to ${e.balance.no}` : ""}`;
     case "convert":
       return `Converted ${N(e.qty)} of ${no(e.secId)} into ${N(e.newQty)} ${className(book, e.classId)} as ${e.sec.no}`;
     case "exercise":
@@ -530,7 +531,7 @@ export const REPORTS: Report[] = [
       const rows: Cell[][] = [];
       for (const x of book.messages) {
         if (x.created.slice(0, 10) < a.from || x.created.slice(0, 10) > a.asOf) continue;
-        for (const y of x.deliveries) rows.push([x.created.slice(0, 10), x.subject, nameOf(book, y.holderId), y.channel === "email" ? "Email" : "Letter", STATE[y.state] ?? y.state, (y.opened ?? "").slice(0, 10), x.ack ? (y.acknowledged ?? "").slice(0, 10) || "Not yet" : "Not asked", y.error ?? ""]);
+        for (const y of x.deliveries) rows.push([x.created.slice(0, 10), subjectOf(book, x), nameOf(book, y.holderId), y.channel === "email" ? "Email" : "Letter", STATE[y.state] ?? y.state, (y.opened ?? "").slice(0, 10), x.ack ? (y.acknowledged ?? "").slice(0, 10) || "Not yet" : "Not asked", y.error ?? ""]);
       }
       return { cols: [d("Date"), long("Subject"), t("Holder"), t("Sent by"), t("Status"), d("Opened"), t("Confirmed"), long("Problem")], rows, notes: ["Opened means the holder opened their page from the message. Letters cannot be tracked."] };
     },
@@ -544,8 +545,8 @@ export const REPORTS: Report[] = [
         rows: c.rows.map((r): Cell[] => {
           const e = engagement(book, r.holderId, a.asOf);
           return [nameOf(book, r.holderId), share(r.full, c.full), e.sent, e.opened, e.asked, e.voted, e.wrote, e.last, e.score];
-        }).sort((x, y) => (y[8] as number) - (x[8] as number)),
-        notes: ["Score: up to 40 for opening emails, 40 for voting and 20 for contact within the last 18 months. With no emails or votes yet, the rest is scaled up."],
+        }).sort((x, y) => ((y[8] as number | null) ?? -1) - ((x[8] as number | null) ?? -1)),
+        notes: ["Score: up to 40 for opening emails, 40 for voting and 20 for contact within the last 18 months. Someone who has had only emails, or only votes, is scored on those. No score yet means neither."],
       };
     },
   },
@@ -584,7 +585,7 @@ export const REPORTS: Report[] = [
       for (const x of book.meetings) {
         if (x.date < a.from || x.record > a.asOf) continue;
         const r = result(book, x);
-        for (const y of r.tallies) rows.push([x.date, x.title, y.proposal.title, r.turnout, x.kind === "consent" ? "Not needed" : yes(r.quorum), y.for, y.against, y.abstain, y.share, y.passed ? "Passed" : x.closed ? "Failed" : "Open"]);
+        for (const y of r.tallies) rows.push([x.date, upper(x.title), y.proposal.title, r.turnout, x.kind === "consent" ? "Not needed" : yes(r.quorum), y.for, y.against, y.abstain, y.share, y.passed ? "Passed" : x.closed ? "Failed" : "Open"]);
       }
       return { cols: [d("Date"), t("Meeting"), t("Proposal"), pc("Turnout"), t("Quorum"), n("For", false), n("Against", false), n("Abstain", false), pc("In favor"), t("Result")], rows, notes: [] };
     },
@@ -597,7 +598,7 @@ export const REPORTS: Report[] = [
         if (x.date < a.from || x.record > a.asOf) continue;
         for (const v of result(book, x).voters) {
           const b = x.ballots[v.holderId];
-          for (const y of x.proposals) rows.push([x.title, y.title, nameOf(book, v.holderId), v.votes, b ? ({ for: "For", against: "Against", abstain: "Abstain" }[b.choices[y.id] ?? "abstain"]) : "Not voted", b ? b.at.slice(0, 16).replace("T", " ") : "", b ? (b.by === "holder" ? "The holder, online" : "Entered by the company") : ""]);
+          for (const y of x.proposals) rows.push([upper(x.title), y.title, nameOf(book, v.holderId), v.votes, b ? ({ for: "For", against: "Against", abstain: "Abstain" }[b.choices[y.id] ?? "abstain"]) : "Not voted", b ? b.at.slice(0, 16).replace("T", " ") : "", b ? (b.by === "holder" ? "The holder, online" : "Entered by the company") : ""]);
         }
       }
       return { cols: [t("Meeting"), t("Proposal"), t("Holder"), n("Votes", false), t("Vote"), t("When (UTC)"), t("How")], rows, notes: [] };
@@ -665,7 +666,8 @@ export function engagement(book: Ledgerbook, holderId: string, on: string) {
   const parts: [number, number][] = [[20, h && !isInactive(h, on) && lastSeen(h) ? 1 : 0]];
   if (mail.length) parts.push([40, opened / mail.length]);
   if (polls.length) parts.push([40, voted / polls.length]);
-  const score = Math.round((parts.reduce((a, [w, x]) => a + w * x, 0) / parts.reduce((a, [w]) => a + w, 0)) * 100);
+  // Nothing has been asked of them yet, so there is nothing to score.
+  const score = !mail.length && !polls.length ? null : Math.round((parts.reduce((a, [w, x]) => a + w * x, 0) / parts.reduce((a, [w]) => a + w, 0)) * 100);
   return { sent: mail.length, opened, asked: polls.length, voted, wrote, last: h ? lastSeen(h) : "", score };
 }
 
@@ -679,6 +681,9 @@ export function totalRow(x: Table): Cell[] | null {
   if (!x.cols.some((c) => c.sum) || x.rows.length < 2) return null;
   return x.cols.map((c, i) => (c.sum ? q6(x.rows.reduce((a, r) => a + (typeof r[i] === "number" ? (r[i] as number) : 0), 0)) : i === 0 ? "Total" : null));
 }
+/** Meeting names are kept as they read in a sentence ("the annual meeting"), so a heading or a cell needs the capital. */
+export const upper = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
 
 const N0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 });
 const N2 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

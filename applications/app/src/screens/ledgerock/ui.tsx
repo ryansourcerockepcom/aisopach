@@ -64,8 +64,8 @@ export function Text({ label, value, set, wide, hint, type = "text", placeholder
   );
 }
 /** A number box that keeps what is being typed until it reads as a number. */
-export function Num({ label, value, set, hint, blank }: { label: string; value: number | null; set: (v: number) => void; hint?: string; blank?: string }) {
-  const text = (v: number | null) => (v == null || (v === 0 && blank != null) ? "" : v.toLocaleString("en-US", { maximumFractionDigits: 8 }));
+export function Num({ label, value, set, hint, blank, plain }: { label: string; value: number | null; set: (v: number) => void; hint?: string; blank?: string; plain?: boolean }) {
+  const text = (v: number | null) => (v == null || (v === 0 && blank != null) ? "" : v.toLocaleString("en-US", { maximumFractionDigits: 8, useGrouping: !plain }));
   const [s, setS] = useState(text(value));
   const mine = useRef(value);
   useEffect(() => {

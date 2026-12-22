@@ -39,7 +39,9 @@ export function HolderSite() {
     );
   return (
     <div className="lr lrholder">
-      <HolderPage view={view} act={async (a) => setView(await holderCall(token, a))} />
+      <main id="content">
+        <HolderPage view={view} act={async (a) => setView(await holderCall(token, a))} />
+      </main>
       <PrintDisclaimer />
     </div>
   );
@@ -67,7 +69,7 @@ export function HolderPage({ view, act }: { view: HolderView; act?: (a: Record<s
     }
   };
   return (
-    <main className="lrhp" id="content">
+    <div className="lrhp">
       <header>
         <p className="lrdim">{p.company.name}</p>
         <h1>{p.name}</h1>
@@ -154,7 +156,7 @@ export function HolderPage({ view, act }: { view: HolderView; act?: (a: Record<s
         </p>
         <Disclaimer />
       </footer>
-    </main>
+    </div>
   );
 }
 

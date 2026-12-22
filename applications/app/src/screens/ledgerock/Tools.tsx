@@ -185,7 +185,7 @@ export function Reports({ c }: { c: Ctx }) {
       <button type="button" onClick={() => setFrom(firstDay(book, asOf))}>
         From the start
       </button>
-      <Num label="Tax year" value={year} set={(y) => y > 1900 && y < 2200 && setYear(y)} />
+      <Num label="Tax year" plain value={year} set={(y) => y > 1900 && y < 2200 && setYear(y)} />
     </div>
   );
   if (r && t)

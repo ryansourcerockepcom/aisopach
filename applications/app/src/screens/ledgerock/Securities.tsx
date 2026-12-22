@@ -77,7 +77,7 @@ export function Securities({ c }: { c: Ctx }) {
                   <td className="n">{x.price ? price(x.price) : ""}</td>
                   <td>{x.issued}</td>
                   <td>
-                    {x.closed ? <Tag kind="soft">{x.how || "Closed"}</Tag> : x.stopped ? <Tag kind="bad">Stop</Tag> : x.legends.length ? <Tag>Restricted</Tag> : <Tag kind="good">Free</Tag>}
+                    {x.closed ? <Tag kind="soft">{x.how || "Closed"}</Tag> : x.stopped ? <Tag kind="bad">Stop</Tag> : x.legends.length ? <Tag>Restricted</Tag> : <Tag kind="good">{x.kind === "stock" ? "Free to trade" : "Outstanding"}</Tag>}
                   </td>
                 </tr>
               ))}

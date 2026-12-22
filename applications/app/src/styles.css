@@ -5099,10 +5099,13 @@ ul.checks { list-style: none; padding-left: 0; }
   outline-color: #dcc2ff;
 }
 .lrshell {
+  display: block;
   background: #100d16;
   min-height: 100vh;
 }
 .lrshell .page {
+  display: block;
+  min-width: 0;
   max-width: none;
   padding: 0;
 }
@@ -5138,6 +5141,7 @@ ul.checks { list-style: none; padding-left: 0; }
   color-scheme: dark;
 }
 .lr {
+  display: flow-root;
   background: var(--lr-bg);
   min-height: 100vh;
   padding: 0 24px 48px;
@@ -5306,6 +5310,16 @@ ul.checks { list-style: none; padding-left: 0; }
   gap: 10px 20px;
   margin-bottom: 14px;
 }
+.lrhead h1::first-letter,
+.lritem b::first-letter {
+  text-transform: uppercase;
+}
+.lracts {
+  margin: 10px 0 12px;
+}
+:is(.lrhead, .lrbulk, .lrtools, footer, .lrdialog > *) > .lracts {
+  margin: 0;
+}
 .lrhead.small {
   margin-bottom: 4px;
 }
@@ -5333,7 +5347,7 @@ ul.checks { list-style: none; padding-left: 0; }
 :root:root:root .lr button.lrback {
   margin-bottom: 12px;
 }
-.lrtop .lrback.lrback.lrback.lrback {
+:root:root:root .lr .lrtop button.lrback {
   margin-bottom: 0;
 }
 .lrtools {
@@ -5595,6 +5609,17 @@ td .lrtag:first-child {
   border-radius: 10px;
   padding: 9px 13px;
 }
+.lrfirst {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+.lrtabs + .lrnote {
+  max-width: none;
+  margin-bottom: 16px;
+}
 .lrempty {
   color: var(--lr-dim);
   padding: 14px 4px;
@@ -5719,6 +5744,12 @@ td .lrtag:first-child {
 }
 .lrfind-list li:last-child {
   border-bottom: 0;
+}
+:is(.lr, .lrdialog) td:first-child:not(.n, :has(input)) {
+  min-width: 96px;
+}
+.lrfind-list .lrtag {
+  justify-self: start;
 }
 .lrfind-list p {
   color: var(--lr-dim);
@@ -5895,6 +5926,9 @@ td .lrtag:first-child {
   max-width: 1040px;
   margin: 0 auto;
 }
+.lrhome > section {
+  margin-bottom: 18px;
+}
 .lrhero {
   padding: 34px 0 26px;
 }
@@ -5914,8 +5948,23 @@ td .lrtag:first-child {
   margin-top: 30px;
   padding: 14px 0 0;
 }
-.lr .disclaimer b {
+.lr .disclaimer :is(b, summary) {
   color: var(--lr-text);
+}
+.lr .disclaimer p,
+.lrwhat.lrwhat {
+  max-width: 120ch;
+}
+.lr .disclaimer details {
+  border: 0;
+  padding: 0;
+}
+.lrwhat {
+  margin-top: 34px !important;
+  font-size: 12.5px;
+}
+.lrwhat + .disclaimer {
+  margin-top: 8px !important;
 }
 .lrhp {
   max-width: 860px;

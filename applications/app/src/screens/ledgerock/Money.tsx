@@ -486,15 +486,16 @@ function MeetingView({ c, m, onBack }: { c: Ctx; m: Meeting; onBack: () => void 
   );
 }
 function Paper({ m, name, save, onClose }: { m: Meeting; name: string; save: (c: Record<string, Choice>) => void; onClose: () => void }) {
-  const [v, setV] = useState<Record<string, Choice>>({ ...Object.fromEntries(m.proposals.map((p) => [p.id, "for" as Choice])) });
+  const [v, setV] = useState<Record<string, Choice | "">>({});
+  const full = m.proposals.every((p) => v[p.id]);
   return (
     <Dialog title={`Ballot for ${name}`} onClose={onClose}>
       {m.proposals.map((p, i) => (
-        <Pick key={p.id} label={`${i + 1}. ${p.title}`} wide value={v[p.id] ?? "for"} set={(x) => setV({ ...v, [p.id]: x })} options={[["for", "For"], ["against", "Against"], ["abstain", "Abstain"]]} />
+        <Pick key={p.id} label={`${i + 1}. ${p.title}`} wide value={v[p.id] ?? ""} set={(x) => setV({ ...v, [p.id]: x })} options={[["", "Pick one"], ["for", "For"], ["against", "Against"], ["abstain", "Abstain"]]} />
       ))}
       <p className="lrdim">Keep the signed ballot or proxy. The record shows you entered this one.</p>
       <footer>
-        <button type="button" className="primary" onClick={() => save(v)}>
+        <button type="button" className="primary" disabled={!full} onClick={() => save(v as Record<string, Choice>)}>
           Record it
         </button>
       </footer>

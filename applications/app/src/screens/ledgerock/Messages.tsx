@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { download } from "../../exportgate.ts";
 import { INQUIRY_DAYS, inquiryDue } from "../../ledgerock/compliance.ts";
 import { inOrder } from "../../ledgerock/ledger.ts";
-import { type Audience, audience, BLANKS, channelFor, compose, type Context, describe, EVERYONE, fill, type Filter, FILTERS, problemsWith, TEMPLATES, unknownBlanks, values } from "../../ledgerock/messages.ts";
+import { type Audience, audience, BLANKS, channelFor, compose, type Context, describe, EVERYONE, fill, type Filter, FILTERS, problemsWith, subjectOf, TEMPLATES, unknownBlanks, values } from "../../ledgerock/messages.ts";
 import type { Inquiry, Ledgerbook, Message, MessageState } from "../../ledgerock/model.ts";
 import { lettersPdf } from "../../ledgerock/output.ts";
 import { packetFor } from "../../ledgerock/portal.ts";
@@ -136,7 +136,7 @@ function Compose({ c, get, onSent }: { c: Ctx; get: () => Ledgerbook; onSent: (i
       return null;
     }
     const m = compose(book, { subject: subject.trim(), body, template: t.name, ack, statement, ...link }, who, ctx, new Date().toISOString());
-    c.change((b) => ({ ...b, messages: [...b.messages, m] }), "Messages", `Wrote "${m.subject}" to ${m.deliveries.length} (${m.audience})`);
+    c.change((b) => ({ ...b, messages: [...b.messages, m] }), "Messages", `Wrote "${subjectOf(book, m)}" to ${m.deliveries.length} (${m.audience})`);
     return m;
   };
   return (
@@ -265,7 +265,7 @@ function Sent({ c, get, open, setOpen }: { c: Ctx; get: () => Ledgerbook; open: 
         <button type="button" className="lrback" onClick={() => setOpen(null)}>
           Back to every message
         </button>
-        <h2>{m.subject}</h2>
+        <h2>{subjectOf(book, m)}</h2>
         <p className="lrdim">
           {m.created.slice(0, 10)}, {m.template}. To: {m.audience}.
         </p>
@@ -290,9 +290,9 @@ function Sent({ c, get, open, setOpen }: { c: Ctx; get: () => Ledgerbook; open: 
               type="button"
               onClick={() => {
                 const ids = letters.map((d) => d.holderId);
-                if (!download(`${slug(m.subject)}-letters.pdf`, lettersPdf(book, m, ids, ctx), "application/pdf")) return;
+                if (!download(`${slug(subjectOf(book, m))}-letters.pdf`, lettersPdf(book, m, ids, ctx), "application/pdf")) return;
                 const at = new Date().toISOString();
-                c.change((b) => ({ ...b, messages: b.messages.map((x) => (x.id !== m.id ? x : { ...x, deliveries: x.deliveries.map((d) => (ids.includes(d.holderId) ? { ...d, channel: "letter" as const, state: "printed" as MessageState, at } : d)) })) }), "Messages", `Made ${ids.length} letters for "${m.subject}"`);
+                c.change((b) => ({ ...b, messages: b.messages.map((x) => (x.id !== m.id ? x : { ...x, deliveries: x.deliveries.map((d) => (ids.includes(d.holderId) ? { ...d, channel: "letter" as const, state: "printed" as MessageState, at } : d)) })) }), "Messages", `Made ${ids.length} letters for "${subjectOf(book, m)}"`);
               }}
             >
               {N(letters.length)} letter{letters.length === 1 ? "" : "s"}, PDF
@@ -357,7 +357,7 @@ function Sent({ c, get, open, setOpen }: { c: Ctx; get: () => Ledgerbook; open: 
                 <td>{x.created.slice(0, 10)}</td>
                 <td>
                   <button type="button" className="lrlink" onClick={() => setOpen(x.id)}>
-                    {x.subject}
+                    {subjectOf(book, x)}
                   </button>
                 </td>
                 <td>{x.audience}</td>

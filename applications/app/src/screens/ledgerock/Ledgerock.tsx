@@ -101,6 +101,7 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
   /** One save at a time; when something changed while it ran, another follows. */
   const flush = useCallback(async (): Promise<boolean> => {
     window.clearTimeout(timer.current);
+    timer.current = 0;
     if (running.current) await running.current;
     const b = ref.current;
     if (!online(b) || !session) return false;
@@ -110,8 +111,8 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
       setSync("saving");
       try {
         const s = await saveBook(session, b, ver.current);
-        ver.current = s.version;
         if (ref.current?.id !== b.id) return true;
+        ver.current = s.version;
         dirty.current = ref.current !== b;
         stash(ref.current);
         setSync(dirty.current ? "saving" : "saved");
@@ -182,8 +183,9 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
       else setWhy(e instanceof Error ? e.message : "It could not be opened.");
     }
   };
-  const close = () => {
-    if (dirty.current) void flush();
+  const close = async () => {
+    // The save finishes first, so that the copy here is marked with the version the server gave it.
+    if (dirty.current) await flush();
     window.clearTimeout(timer.current);
     ref.current = null;
     setBook(null);
@@ -205,6 +207,8 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
     let live = true;
     const pull = async () => {
       if (stuck.current || document.hidden) return;
+      // Anything a lost connection left unsaved goes up now.
+      if (dirty.current && !timer.current) await flush();
       try {
         const ev = await inbox(session, bookId);
         if (!live || !ev.length || ref.current?.id !== bookId) return;
@@ -220,9 +224,12 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
     };
     void pull();
     const t = window.setInterval(() => void pull(), INBOX_EVERY);
+    const back = () => void pull();
+    window.addEventListener("online", back);
     return () => {
       live = false;
       window.clearInterval(t);
+      window.removeEventListener("online", back);
     };
   }, [bookId, session]);
 
@@ -277,7 +284,7 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
       if (e instanceof ApiError && e.status === 404) {
         forget(localStorage, who?.id ?? "", b.id);
         dirty.current = false;
-        close();
+        void close();
         setWhy("That company was deleted on another computer.");
       } else setToast("The newest copy could not be reached. Try again.");
     }
@@ -349,6 +356,16 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
             ))}
           </nav>
           {isDemo(ctx.book) && <p className="lrnote">This is a made-up company to look around in. It stays in this browser, and none of its messages are sent.</p>}
+          {!ctx.book.classes.length && tab !== "setup" && (
+            <div className="lrnote lrfirst">
+              <p>
+                <b>First, add a class of {ctx.book.company.tax === "partnership" ? "units" : "stock"}.</b> Shares, transfers and votes all need one.
+              </p>
+              <button type="button" className="primary" onClick={() => ctx.go("setup")}>
+                Go to Setup
+              </button>
+            </div>
+          )}
           <div className="lrbodywrap" key={`${tab}${visit}`}>
             {tab === "overview" && <Overview c={ctx} />}
             {tab === "cap" && <CapTab c={ctx} />}
@@ -384,7 +401,8 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
           </div>
         </>
       )}
-      <Disclaimer what={`${PRODUCT} is software for a company keeping its own ownership record. It is not a registered transfer agent, broker or law firm`} />
+      <p className="lrdim lrwhat">{PRODUCT} is software for a company keeping its own ownership record. It is not a registered transfer agent, broker or law firm.</p>
+      <Disclaimer />
     </div>
   );
 }

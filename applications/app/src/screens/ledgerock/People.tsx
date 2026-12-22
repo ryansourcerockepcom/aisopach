@@ -6,6 +6,7 @@ import { isInactive, lastSeen } from "../../ledgerock/compliance.ts";
 import { capTable, outstanding, replay } from "../../ledgerock/ledger.ts";
 import { type Holder, type HolderKind, newHolder, type Relationship, type TaxForm } from "../../ledgerock/model.ts";
 import { statementLines, statementsPdf } from "../../ledgerock/output.ts";
+import { subjectOf } from "../../ledgerock/messages.ts";
 import { engagement, HOLDER_KIND, nameOf, RELATION, say, STATE } from "../../ledgerock/reports.ts";
 import { revokePage } from "../../ledgerock/server.ts";
 import { packetFor } from "../../ledgerock/portal.ts";
@@ -341,7 +342,7 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
         </div>
         <div className="lrkpi">
           <span>Engagement</span>
-          <b>{e.score} / 100</b>
+          <b>{e.score == null ? "Not yet" : `${e.score} / 100`}</b>
           <small>
             opened {e.opened} of {e.sent}, voted {e.voted} of {e.asked}
           </small>
@@ -414,7 +415,7 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
             {mail.slice(0, 20).map(({ m, d }) => (
               <li key={m.id}>
                 <time>{m.created.slice(0, 10)}</time>
-                {m.subject} <Tag kind={d.state === "failed" ? "bad" : d.opened ? "good" : "soft"}>{d.acknowledged ? "Confirmed" : STATE[d.state]}</Tag>
+                {subjectOf(book, m)} <Tag kind={d.state === "failed" ? "bad" : d.opened ? "good" : "soft"}>{d.acknowledged ? "Confirmed" : STATE[d.state]}</Tag>
               </li>
             ))}
           </ol>
