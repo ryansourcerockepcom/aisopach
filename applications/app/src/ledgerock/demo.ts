@@ -10,10 +10,14 @@ import { compose, EVERYONE, TEMPLATES } from "./messages.ts";
 
 const A = (street: string, city: string, state: string, zip: string, country = "US") => ({ street, city, state, zip, country });
 
+export const DEMO = "lr-demo-";
+export const isDemo = (b: Pick<Ledgerbook, "id">) => b.id.startsWith(DEMO);
 export function demoBook(on: string, by = "Demo"): Ledgerbook {
   const at = `${on}T15:00:00.000Z`;
   const back = (months: number, days = 0) => addDays(addMonths(on, -months), days);
   let b = newBook("Red Mesa Energy, Inc. (demo)", "corporation", at);
+  // A demo stays in this browser: it is never saved to the server, and none of its messages are sent.
+  b.id = `${DEMO}${b.id.slice(3)}`;
   b.company = { ...b.company, state: "Delaware", formed: back(62), address: A("1200 Main Street, Suite 400", "Midland", "TX", "79701"), contact: "Dana Whitfield, Corporate Secretary", contactEmail: "holders@redmesa.example", contactPhone: "(555) 010-0140", totalAssets: 38_400_000, authorized: ["Dana Whitfield", "Luis Ortega"] };
   const common = newClass("Common", "CS", "common", { authorized: 20_000_000, par: 0.0001 });
   const a = newClass("Series A Preferred", "PA", "preferred", { authorized: 3_000_000, par: 0.0001, issuePrice: 2.5, convertsTo: common.id, seniority: 1 });

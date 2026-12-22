@@ -337,6 +337,8 @@ export interface Ledgerbook {
   activity: Activity[];
   worth: Worth;
   updated: string;
+  /** Things holders sent from their pages that are already in here, so none is taken in twice. */
+  taken?: string[];
 }
 
 export const RESTRICTED: Legend = {

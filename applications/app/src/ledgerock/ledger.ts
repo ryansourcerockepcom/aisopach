@@ -82,7 +82,22 @@ export const EVER = "9999-12-31";
 /** The order entries take effect: by date, and as written within a day. */
 export const inOrder = (es: readonly Entry[]) => [...es].sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
 
+/**
+ * Who owns what at the close of `asOf`. The answer is kept while the ledger, classes and plans are the same lists: one
+ * screen asks for the same date many times over. Nobody may change what it returns.
+ */
 export function replay(book: Pick<Ledgerbook, "entries" | "classes" | "plans">, asOf: string = EVER): State {
+  let k = kept.get(book.entries);
+  if (!k || k.classes !== book.classes || k.plans !== book.plans) kept.set(book.entries, (k = { classes: book.classes, plans: book.plans, days: new Map() }));
+  let st = k.days.get(asOf);
+  if (!st) {
+    if (k.days.size > 60) k.days.clear();
+    k.days.set(asOf, (st = replayed(book, asOf)));
+  }
+  return st;
+}
+const kept = new WeakMap<readonly Entry[], { classes: unknown; plans: unknown; days: Map<string, State> }>();
+function replayed(book: Pick<Ledgerbook, "entries" | "classes" | "plans">, asOf: string): State {
   const st: State = {
     asOf,
     secs: new Map(),
@@ -516,6 +531,12 @@ export interface Cap {
 }
 /** The cap table: every holder's shares by class, options, as-converted and fully diluted totals, and votes. */
 export function capTable(book: Ledgerbook, st: State): Cap {
+  let c = caps.get(st);
+  if (!c) caps.set(st, (c = countCap(book, st)));
+  return c;
+}
+const caps = new WeakMap<State, Cap>();
+function countCap(book: Ledgerbook, st: State): Cap {
   const cls = new Map(book.classes.map((c) => [c.id, c]));
   const rows = new Map<string, Cap["rows"][number]>();
   const row = (id: string) => {
