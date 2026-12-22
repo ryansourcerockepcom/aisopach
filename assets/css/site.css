@@ -781,8 +781,11 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .discover .row .num { color: var(--mod-text); }
 @media (max-width: 1000px) { .disc-lead { grid-template-columns: minmax(0, 1fr); } }
 
-/* ---- Each module's drawings and highlights use its own color. Buttons stay green site-wide. ---- */
+/* ---- Each module's drawings and highlights use its own color. So do its buttons and links. ---- */
 .module[data-mod="landman"] { --phos: var(--mod-landman); --phos-d: #2a5f99; --phos-g: #14304d; }
 .module[data-mod="discover"] { --phos: var(--mod-discover); --phos-d: #992a2a; --phos-g: #4d1616; }
-.module .btn { background: var(--mod-forecast); }
-.module .btn-ghost:hover { border-color: var(--mod-forecast); color: var(--mod-forecast); }
+.module[data-mod="payzone"] .pz-where a { color: var(--mod-payzone); }
+.module[data-mod="discover"] .btn { background: #ff7a75; }
+.module[data-mod="discover"] .btn:hover { background: #ff9590; }
+.module[data-mod="discover"] .btn-ghost { border-color: #ff7a75; color: #ff7a75; }
+.module[data-mod="discover"] .btn-ghost:hover { border-color: #ff9590; color: #ff9590; }
