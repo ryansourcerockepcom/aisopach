@@ -789,3 +789,5 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .module[data-mod="discover"] .btn:hover { background: #ff9590; }
 .module[data-mod="discover"] .btn-ghost { border-color: #ff7a75; color: #ff7a75; }
 .module[data-mod="discover"] .btn-ghost:hover { border-color: #ff9590; color: #ff9590; }
+#market { --phos: var(--mod-discover); --phos-d: #992a2a; --phos-g: #4d1616; }
+#market .eyebrow { color: #ff7a75; }
