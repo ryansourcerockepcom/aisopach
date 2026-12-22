@@ -93,10 +93,16 @@ impl Ses {
     }
 }
 
-impl crate::access::Mail for Ses {
-    async fn send(&self, reply_to: &str, subject: &str, text: &str) -> Result<(), String> {
+impl Ses {
+    async fn email(
+        &self,
+        from: String,
+        to: &str,
+        reply_to: &str,
+        subject: &str,
+        text: &str,
+    ) -> Result<(), String> {
         use aws_sdk_ses::types::{Body, Content, Destination, Message};
-        let (from, to) = (self.from.clone()?, self.to.clone()?);
         let content = |s: &str| {
             Content::builder()
                 .data(s)
@@ -106,7 +112,7 @@ impl crate::access::Mail for Ses {
         };
         self.client
             .send_email()
-            .source(format!("AIsopach website <{from}>"))
+            .source(from)
             .destination(Destination::builder().to_addresses(to).build())
             .reply_to_addresses(reply_to)
             .message(
@@ -119,6 +125,47 @@ impl crate::access::Mail for Ses {
             .await
             .map_err(|e| format!("ses: {}", aws_sdk_ses::error::DisplayErrorContext(&e)))?;
         Ok(())
+    }
+}
+
+impl crate::access::Mail for Ses {
+    async fn send(&self, reply_to: &str, subject: &str, text: &str) -> Result<(), String> {
+        let (from, to) = (self.from.clone()?, self.to.clone()?);
+        self.email(
+            format!("AIsopach website <{from}>"),
+            &to,
+            reply_to,
+            subject,
+            text,
+        )
+        .await
+    }
+}
+
+impl crate::ledgerock::HolderMail for Ses {
+    async fn send_to(
+        &self,
+        from_name: &str,
+        to: &str,
+        reply_to: &str,
+        subject: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        let from = self.from.clone()?;
+        // The name is quoted, so only characters that are safe inside quotes stay. It always says who delivers it.
+        let name: String = from_name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || " .,&'()-".contains(*c))
+            .take(80)
+            .collect();
+        self.email(
+            format!("\"{} via AIsopach\" <{from}>", name.trim()),
+            to,
+            reply_to,
+            subject,
+            text,
+        )
+        .await
     }
 }
 

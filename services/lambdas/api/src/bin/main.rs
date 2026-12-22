@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use api::aws::{Dynamo, LambdaJobs, S3, Ses, Stripe, load};
-use api::{Caller, Config, Req, access, routes};
+use api::{Caller, Config, Req, access, ledgerock, routes};
 use lambda_http::{Body, Error, Request, RequestExt, Response, service_fn};
 
 struct App {
@@ -78,6 +78,12 @@ async fn handle(app: &App, req: Request) -> Result<Response<Body>, Error> {
     };
     let out = if r.method == "POST" && r.path == access::PATH {
         access::route(&app.store, &app.mail, &r).await
+    } else if r.method == "POST" && r.path == ledgerock::HOLDER_PATH {
+        ledgerock::holder(&app.store, &r).await
+    } else if r.method == "POST"
+        && let Some(book) = ledgerock::send_path(&r.path)
+    {
+        ledgerock::send(&app.cfg, &app.store, &app.mail, &r, book).await
     } else {
         routes::route(&app.cfg, &app.store, &app.objects, &app.pay, &app.jobs, &r).await
     };

@@ -2802,3 +2802,325 @@ async fn the_admin_erases_an_account_only_after_its_days_to_renew() {
     let r = route(&c, &s, &o, &p, &s, &again).await;
     assert_eq!(r.body["access"]["state"], "locked");
 }
+
+// ---------- Ledgerock ----------
+
+#[derive(Default)]
+struct Post(Mutex<Vec<[String; 5]>>);
+impl crate::ledgerock::HolderMail for Post {
+    async fn send_to(&self, n: &str, to: &str, re: &str, s: &str, t: &str) -> Result<(), String> {
+        if to.starts_with("bounce") {
+            return Err("refused".into());
+        }
+        self.0
+            .lock()
+            .unwrap()
+            .push([n.into(), to.into(), re.into(), s.into(), t.into()]);
+        Ok(())
+    }
+}
+fn lr_book(hashes: &[&str]) -> Value {
+    let entries: Vec<Value> = hashes
+        .iter()
+        .enumerate()
+        .map(|(i, h)| json!({ "hash": h, "prev": if i == 0 { "0" } else { hashes[i - 1] } }))
+        .collect();
+    json!({ "id": "lr-1", "company": { "name": "Red Mesa" }, "entries": entries })
+}
+struct Lr {
+    c: Config,
+    s: Mem,
+    o: Bucket,
+    p: Pay,
+    m: Post,
+}
+impl Lr {
+    fn new() -> Self {
+        Lr {
+            c: cfg(Term::Annual, Seats::PerUser),
+            s: Mem::default(),
+            o: Bucket::default(),
+            p: Pay::default(),
+            m: Post::default(),
+        }
+    }
+    fn at(&self, method: &str, path: &str, body: Value) -> Req {
+        let mut r = req(method, path, &body.to_string(), Some("admin-sub"));
+        r.caller.as_mut().unwrap().user_id = "admin-sub".into();
+        r
+    }
+    async fn go(&self, method: &str, path: &str, body: Value) -> Resp {
+        let r = self.at(method, path, body);
+        route(&self.c, &self.s, &self.o, &self.p, &self.s, &r).await
+    }
+    async fn save(&self, base: u64, hashes: &[&str]) -> Resp {
+        self.go(
+            "POST",
+            "/v1/ledgerock/lr-1",
+            json!({ "baseVersion": base, "book": lr_book(hashes) }),
+        )
+        .await
+    }
+    async fn send(&self, message: &str, to: &str) -> Resp {
+        let r = self.at(
+            "POST",
+            "/v1/ledgerock/lr-1/send",
+            json!({ "message": message, "replyTo": "ir@redmesa.example", "emails": [{
+                "holder": "h-1", "to": to, "subject": "Notice\r\nBcc: x@y.z", "text": "Dear Jane",
+                "packet": { "name": "Jane", "messages": [{ "id": message }],
+                    "ballots": [{ "id": "v-1", "closes": "2026-12-20", "proposals": [{ "id": "a" }, { "id": "b" }] },
+                                { "id": "v-old", "closes": "2026-12-01", "proposals": [{ "id": "a" }] }] } }] }),
+        );
+        crate::ledgerock::send(&self.c, &self.s, &self.m, &r, "lr-1").await
+    }
+    /// The token in the last email sent.
+    fn token(&self) -> String {
+        let m = self.m.0.lock().unwrap();
+        let text = &m.last().unwrap()[4];
+        let at = text.find("https://app.example/holder#").unwrap() + 27;
+        text[at..at + 64].to_string()
+    }
+    async fn holder(&self, token: &str, mut body: Value) -> Resp {
+        body["token"] = json!(token);
+        crate::ledgerock::holder(
+            &self.s,
+            &req(
+                "POST",
+                crate::ledgerock::HOLDER_PATH,
+                &body.to_string(),
+                None,
+            ),
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn a_company_record_can_be_added_to_but_its_history_never_rewritten() {
+    let l = Lr::new();
+    assert_eq!(l.save(0, &["a", "b"]).await.status, 200);
+    let r = l.save(0, &["a", "b", "c"]).await;
+    assert_eq!((r.status, r.body["code"].as_str()), (409, Some("changed")));
+    for rewritten in [&["a"][..], &["a", "x"], &["x", "y", "z"]] {
+        let r = l.save(1, rewritten).await;
+        assert_eq!(r.body["code"], "ledger_changed", "{rewritten:?}");
+    }
+    let r = l.save(1, &["a", "b", "c"]).await;
+    assert_eq!((r.status, &r.body["version"]), (200, &json!(2)));
+    let r = l.go("GET", "/v1/ledgerock/lr-1", Value::Null).await;
+    assert_eq!(r.body["book"]["entries"].as_array().unwrap().len(), 3);
+    // Links that do not follow on are refused even in a first save.
+    let mut b = lr_book(&["a", "b"]);
+    b["id"] = json!("lr-2");
+    b["entries"][1]["prev"] = json!("q");
+    let r = l
+        .go(
+            "POST",
+            "/v1/ledgerock/lr-2",
+            json!({ "baseVersion": 0, "book": b }),
+        )
+        .await;
+    assert_eq!(r.body["code"], "ledger_changed");
+    // Another person's record is not there for this one.
+    let r = route(
+        &l.c,
+        &l.s,
+        &l.o,
+        &l.p,
+        &l.s,
+        &req("GET", "/v1/ledgerock/lr-1", "", Some("t9")),
+    )
+    .await;
+    assert_eq!(r.status, 404);
+}
+
+#[tokio::test]
+async fn old_saves_are_deleted_and_a_deleted_company_stays_deleted() {
+    let l = Lr::new();
+    for v in 0..(crate::ledgerock::KEEP as u64 + 3) {
+        assert_eq!(l.save(v, &["a"]).await.status, 200);
+    }
+    let gone = |l: &Lr| {
+        l.o.0
+            .lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.starts_with("deleted:"))
+            .count()
+    };
+    assert_eq!(gone(&l), 3);
+    assert_eq!(
+        l.go("DELETE", "/v1/ledgerock/lr-1", Value::Null)
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        l.go("GET", "/v1/ledgerock/lr-1", Value::Null).await.status,
+        404
+    );
+    assert_eq!(l.save(24, &["a"]).await.status, 410);
+    assert_eq!(
+        crate::ledgerock::erase_all(&l.s, &l.o, "admin-sub").await,
+        Ok(1)
+    );
+    assert!(l.s.docs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_holder_gets_one_email_and_what_they_do_reaches_the_company() {
+    let l = Lr::new();
+    assert_eq!(l.send("m-1", "jane@x.example").await.status, 404);
+    l.save(0, &["a"]).await;
+    let r = l.send("m-1", "jane@x.example").await;
+    assert_eq!(r.body["emails"][0]["sent"], true);
+    // Asked again, as after a lost answer: said to be sent, and not sent twice.
+    assert_eq!(
+        l.send("m-1", "jane@x.example").await.body["emails"][0]["sent"],
+        true
+    );
+    {
+        let m = l.m.0.lock().unwrap();
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0][0], "Red Mesa");
+        assert_eq!(m[0][3], "Notice  Bcc: x@y.z");
+    }
+    let t = l.token();
+    // Nothing kept on the server holds the link itself.
+    assert!(
+        l.s.docs
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|((p, k), (j, _))| !p.contains(&t) && !k.contains(&t) && !j.contains(&t))
+    );
+    let r = l.holder(&t, json!({ "do": "view" })).await;
+    assert_eq!((r.status, &r.body["page"]["name"]), (200, &json!("Jane")));
+    l.holder(&t, json!({ "do": "view" })).await;
+    assert_eq!(
+        l.holder(&t, json!({ "do": "ack", "message": "m-1" }))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        l.holder(&t, json!({ "do": "ack", "message": "m-9" }))
+            .await
+            .status,
+        400
+    );
+    for bad in [
+        json!({ "do": "vote", "meeting": "v-1", "choices": { "a": "for" } }),
+        json!({ "do": "vote", "meeting": "v-1", "choices": { "a": "for", "b": "maybe" } }),
+        json!({ "do": "vote", "meeting": "v-1", "choices": { "a": "for", "z": "for" } }),
+        json!({ "do": "vote", "meeting": "v-old", "choices": { "a": "for" } }),
+        json!({ "do": "vote", "meeting": "v-x", "choices": {} }),
+        json!({ "do": "write", "kind": "other", "text": "  " }),
+        json!({ "do": "drop" }),
+    ] {
+        assert_eq!(l.holder(&t, bad.clone()).await.status, 400, "{bad}");
+    }
+    let vote = json!({ "do": "vote", "meeting": "v-1", "choices": { "a": "for", "b": "against" } });
+    let r = l.holder(&t, vote).await;
+    assert_eq!(r.body["votes"]["v-1"]["b"], "against");
+    l.holder(
+        &t,
+        json!({ "do": "write", "kind": "payment", "text": "Where is my check?" }),
+    )
+    .await;
+    let r = l.go("GET", "/v1/ledgerock/lr-1/inbox", Value::Null).await;
+    let ev = r.body["events"].as_array().unwrap();
+    // One open a day, one receipt, one vote, one question.
+    let mut did: Vec<&str> = ev.iter().map(|e| e["do"].as_str().unwrap()).collect();
+    did.sort();
+    assert_eq!(did, ["ack", "open", "vote", "write"]);
+    assert!(ev.iter().all(|e| e["holder"] == "h-1"));
+    let ids: Vec<&Value> = ev.iter().map(|e| &e["id"]).collect();
+    l.go("POST", "/v1/ledgerock/lr-1/inbox", json!({ "done": ids }))
+        .await;
+    let r = l.go("GET", "/v1/ledgerock/lr-1/inbox", Value::Null).await;
+    assert_eq!(r.body["events"], json!([]));
+}
+
+#[tokio::test]
+async fn holder_links_expire_end_when_revoked_and_are_capped() {
+    let l = Lr::new();
+    l.save(0, &["a"]).await;
+    l.send("m-1", "jane@x.example").await;
+    let t = l.token();
+    let mut late = req(
+        "POST",
+        "/v1/holder",
+        &json!({ "token": t, "do": "view" }).to_string(),
+        None,
+    );
+    late.now_s += (crate::ledgerock::PAGE_DAYS + 1) * 86_400;
+    assert_eq!(crate::ledgerock::holder(&l.s, &late).await.status, 404);
+    for wrong in ["", "abc", &"0".repeat(64), &"é".repeat(32)] {
+        assert_eq!(l.holder(wrong, json!({ "do": "view" })).await.status, 404);
+    }
+    let mut last = 200;
+    for _ in 0..=crate::ledgerock::ACTS_PER_DAY {
+        last = l
+            .holder(&t, json!({ "do": "consent", "yes": true }))
+            .await
+            .status;
+    }
+    assert_eq!(last, 429);
+    l.go(
+        "POST",
+        "/v1/ledgerock/lr-1/revoke",
+        json!({ "holder": "h-1" }),
+    )
+    .await;
+    assert_eq!(l.holder(&t, json!({ "do": "view" })).await.status, 404);
+    // An address that fails is reported, and can be tried again.
+    let r = l.send("m-2", "bounce@x.example").await;
+    assert_eq!(r.body["emails"][0]["sent"], false);
+    assert_eq!(
+        l.send("m-2", "jane@x.example").await.body["emails"][0]["sent"],
+        true
+    );
+    assert_eq!(l.send("m-3", "not an email").await.status, 400);
+    // Deleting the company shuts its holders' pages.
+    let t = l.token();
+    l.go("DELETE", "/v1/ledgerock/lr-1", Value::Null).await;
+    assert_eq!(l.holder(&t, json!({ "do": "view" })).await.status, 404);
+}
+
+#[tokio::test]
+async fn sending_needs_a_licence_and_a_trial_sends_few() {
+    let l = Lr::new();
+    let send = |tenant: Option<&str>, n: usize| {
+        req("POST", "/v1/ledgerock/lr-1/send", &json!({ "message": format!("m-{n}"), "replyTo": "a@b.example",
+            "emails": (0..20).map(|i| json!({ "holder": format!("h-{i}"), "to": "j@x.example", "subject": "S", "text": "T", "packet": {} })).collect::<Vec<_>>() }).to_string(), tenant)
+    };
+    let go = async |r: &Req| crate::ledgerock::send(&l.c, &l.s, &l.m, r, "lr-1").await;
+    assert_eq!(go(&send(None, 0)).await.status, 401);
+    assert_eq!(go(&send(Some("u1"), 0)).await.status, 402);
+    // The first visit starts the trial.
+    route(
+        &l.c,
+        &l.s,
+        &l.o,
+        &l.p,
+        &l.s,
+        &req("GET", "/v1/me", "", Some("u1")),
+    )
+    .await;
+    let body = json!({ "baseVersion": 0, "book": lr_book(&["a"]) }).to_string();
+    let r = route(
+        &l.c,
+        &l.s,
+        &l.o,
+        &l.p,
+        &l.s,
+        &req("POST", "/v1/ledgerock/lr-1", &body, Some("u1")),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(go(&send(Some("u1"), 1)).await.status, 200);
+    let r = go(&send(Some("u1"), 2)).await;
+    assert_eq!((r.status, r.body["code"].as_str()), (429, Some("too_many")));
+    assert_eq!(l.m.0.lock().unwrap().len(), 20);
+}

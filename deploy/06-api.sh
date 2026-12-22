@@ -67,9 +67,11 @@ ensure_route() {
   fi
 }
 
-# Open: Stripe signs its webhook, and an access request comes from people with no account (capped per day).
+# Open: Stripe signs its webhook, an access request comes from people with no account (capped per day), and a holder's
+# page is opened by the long random link in their email (api/src/ledgerock.rs).
 ensure_route "POST /v1/billing/webhook"
 ensure_route "POST /v1/access"
+ensure_route "POST /v1/holder"
 
 step "JWT authorizer on the shared sign-in"
 # Unless names.env pins them, the issuer and audience are the sign-in pool and client 07-auth-stack.sh made.
@@ -128,6 +130,13 @@ done
 # Each person's own projects, saved on the server as they work (api/src/myprojects.rs). Only the caller's own.
 for key in "GET /v1/projects" "GET /v1/projects/{project}" "DELETE /v1/projects/{project}" \
     "POST /v1/projects/{project}/upload" "POST /v1/projects/{project}/commit"; do
+  ensure_route "$key" "$auth"
+done
+
+# Ledgerock: companies' ownership records, email to their holders, and what holders send back (api/src/ledgerock.rs).
+for key in "GET /v1/ledgerock" "GET /v1/ledgerock/{book}" "POST /v1/ledgerock/{book}" "DELETE /v1/ledgerock/{book}" \
+    "POST /v1/ledgerock/{book}/send" "POST /v1/ledgerock/{book}/pages" "POST /v1/ledgerock/{book}/revoke" \
+    "GET /v1/ledgerock/{book}/inbox" "POST /v1/ledgerock/{book}/inbox"; do
   ensure_route "$key" "$auth"
 done
 

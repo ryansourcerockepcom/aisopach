@@ -5,6 +5,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 init "$@"
 
 trust='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+# ais-api may email only the site's owner, unless HOLDER_MAIL is on: then Ledgerock may email a company's holders, whoever
+# they are, always from SENDER_ADDRESS (daily limits in api/src/ledgerock.rs).
+recipients=",\"ForAllValues:StringEquals\":{\"ses:Recipients\":[\"$ACCESS_REQUESTS_TO\"]}"
+[[ ${HOLDER_MAIL:-off} == on ]] && recipients=""
 policy=$(cat <<JSON
 {"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents"],
@@ -25,8 +29,7 @@ policy=$(cat <<JSON
               "arn:aws:lambda:$REGION:$ACCOUNT_ID:function:$FUNCTION_EVAL"]},
  {"Effect":"Allow","Action":["ses:SendEmail"],
   "Resource":"arn:aws:ses:$SES_REGION:$ACCOUNT_ID:identity/$SES_DOMAIN",
-  "Condition":{"StringEquals":{"ses:FromAddress":"$SENDER_ADDRESS"},
-               "ForAllValues:StringEquals":{"ses:Recipients":["$ACCESS_REQUESTS_TO"]}}}
+  "Condition":{"StringEquals":{"ses:FromAddress":"$SENDER_ADDRESS"}$recipients}}
 ]}
 JSON
 )
