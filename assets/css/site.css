@@ -768,3 +768,15 @@ form.access .btn { width: 100%; margin-top: 24px; }
   .site-nav a[data-mod] { gap: 6px; }
   .site-nav .btn { padding: 10px 14px; }
 }
+
+/* ---- Discover: the original site's story ---- */
+.disc-lead { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); align-items: center; }
+.disc-lead h2 { margin-top: 18px; }
+.disc-lead h2 em { font-style: normal; color: var(--phos); }
+.disc-lead .lede { margin-top: 18px; }
+.disc-stats { margin-top: clamp(44px, 5vw, 72px); padding-top: clamp(32px, 3.5vw, 48px); border-top: 1px solid var(--rule); }
+.discover .stat .lbl { font: 500 15.5px/1.4 var(--grot); letter-spacing: 0; text-transform: none; color: var(--white); }
+.discover .stat .sub, .discover .lock p, .discover .panel-bar { color: var(--fog); }
+.discover .stat .sub { font-size: 14px; }
+.discover .row .num { color: var(--mod-text); }
+@media (max-width: 1000px) { .disc-lead { grid-template-columns: minmax(0, 1fr); } }
