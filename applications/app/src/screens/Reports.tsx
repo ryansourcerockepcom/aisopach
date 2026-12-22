@@ -38,6 +38,7 @@ import { buildMore, MORE_REPORTS, type MoreId, type MoreOpts, type ReportBatch }
 import { deckPoints } from "../decks.ts";
 import { addMonths } from "../engine/engine.ts";
 import { evaluate, runOne } from "../workbench.ts";
+import { download, mayExport, printPage } from "../exportgate.ts";
 import { Disclaimer } from "./Disclaimer.tsx";
 
 type Props = {
@@ -47,18 +48,6 @@ type Props = {
   onOpen: (id: string) => void;
 };
 
-/** Hand the browser a file to save. */
-export function download(name: string, data: string | Uint8Array, mime: string) {
-  const blob = new Blob([data as BlobPart], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const FIELD_IDS = COLUMNS.filter((c) => c.kind !== "text").map((c) => c.id);
 const slug = (s: string) => s.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "report";
@@ -328,7 +317,7 @@ export function ReportView({ book, table: t, onOpen }: { book: Book; table: Repo
           {t.subtitle && <p className="muted small">{t.subtitle}</p>}
         </div>
         <div className="row noprint">
-          <button type="button" onClick={() => window.print()}>
+          <button type="button" onClick={printPage}>
             Print or save as PDF
           </button>
           <button type="button" onClick={() => download(`${slug(t.title)}.xlsx`, xlsx([tableSheet(t, d, brandLines(book))]), XLSX_MIME)}>
@@ -409,7 +398,7 @@ function ForecastPages({ book, runs, ids }: { book: Book; runs: Map<string, Case
           <Answer>
             {ids.length} forecast page{ids.length === 1 ? "" : "s"}. Print to get one well per page.
           </Answer>
-          <button type="button" onClick={() => window.print()}>
+          <button type="button" onClick={printPage}>
             Print or save as PDF
           </button>
           {ids.length > limit && (
@@ -804,7 +793,7 @@ function MoreReports({ book, setBook, runs, onOpen }: Props) {
   const allItems = [...Object.keys(READY_IDS), ...MORE_REPORTS.map((m) => `more:${m.id}`)];
   const runBatch = (b: ReportBatch, how: "xlsx" | "print") => {
     const tables = b.items.map((i) => tableFor(i, book, runs, o)).filter((x): x is ReportTable => !!x);
-    if (how === "print") return setPrintAll(tables);
+    if (how === "print") return mayExport() ? setPrintAll(tables) : undefined;
     download(`${slug(b.name)}-${book.settings.asOf}.xlsx`, xlsx(tables.map((x) => tableSheet(x, d, brandLines(book)))), XLSX_MIME);
   };
   const lo = o.loan ?? { principal: 1_000_000, ratePct: 8, share: 0.7 };
@@ -955,7 +944,7 @@ function MoreReports({ book, setBook, runs, onOpen }: Props) {
         <section className="printall">
           <div className="row noprint">
             <b>{printAll.length} reports</b>
-            <button type="button" onClick={() => window.print()}>
+            <button type="button" onClick={printPage}>
               Print or save as PDF
             </button>
             <button type="button" className="link" onClick={() => setPrintAll(null)}>

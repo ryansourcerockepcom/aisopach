@@ -11,7 +11,7 @@ import { createProject, deleteProject, type ProjectIndex, readBook, renameProjec
 import { evaluate, withDefaults } from "../workbench.ts";
 import { BadgeButton, ProjectBadge } from "./ProjectIcon.tsx";
 import { NeedsPassword, packProject, readTransferMeta, uniqueName, unpackProject } from "../transfer.ts";
-import { download } from "./Reports.tsx";
+import { download, mayExport } from "../exportgate.ts";
 import { notCarried, projectCsvZip, projectXlsx, templateXlsx } from "../exchange.ts";
 import { groupedProblems, readProjectWorkbook, readWorkbookFiles } from "../exchangeread.ts";
 
@@ -343,6 +343,7 @@ export function PortfolioScreen({
                             onClick={async () => {
                               const bk = readBook(kv, p.id);
                               if (!bk) return;
+                              if (!mayExport()) return;
                               const pw = prompt(`Transfer out "${p.name}". A password to lock the file (leave blank for none):`);
                               if (pw === null) return;
                               const bytes = await packProject(p.name, bk, pw);
@@ -365,6 +366,7 @@ export function PortfolioScreen({
                               onClick={() => {
                                 const bk = readBook(kv, p.id);
                                 if (!bk) return;
+                                if (!mayExport()) return;
                                 const b = withDefaults(bk);
                                 if (kind === "csv") download(`${fileSafe(p.name)} workbook.zip`, projectCsvZip(b, p.name), "application/zip");
                                 else download(`${fileSafe(p.name)} workbook.xlsx`, projectXlsx(b, p.name), XLSX_MIME);

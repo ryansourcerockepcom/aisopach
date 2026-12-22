@@ -48,7 +48,7 @@ import { jpegSize, PAGE_LABEL, type PageSize } from "../pdf.ts";
 import { assumptions, reportedCategories } from "../reports.ts";
 import { type Book, type CaseRun, declineSeries, newId, runOne } from "../workbench.ts";
 import { xlsx, zip } from "../xlsx.ts";
-import { download } from "./Reports.tsx";
+import { download, mayExport } from "../exportgate.ts";
 import { SECTIONS } from "../qualifiers.ts";
 import { Disclaimer } from "./Disclaimer.tsx";
 
@@ -180,7 +180,8 @@ export function ExportScreen({ book, setBook, runs, onOpen }: Props) {
   const preamble = (r: ExportResult) =>
     [book.brand?.company ? `Prepared by ${book.brand.company}` : "", r.spec.layout.title, `Effective ${book.settings.asOf} · ${unitsLine(r.spec)}`].filter(Boolean);
 
-  const act = async (what: string, f: () => Promise<void> | void) => {
+  const act = async (what: string, f: () => unknown) => {
+    if (!mayExport()) return;
     setBusy(what);
     setMsg(null);
     try {

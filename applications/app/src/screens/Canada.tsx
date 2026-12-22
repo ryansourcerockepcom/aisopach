@@ -24,7 +24,8 @@ import { ni51Tables, royaltySummary } from "../ni51.ts";
 import { tableSheet } from "../reports.ts";
 import { type Book, type CaseRun, runOne, type WellCase } from "../workbench.ts";
 import { xlsx } from "../xlsx.ts";
-import { download, ReportView } from "./Reports.tsx";
+import { download, printPage } from "../exportgate.ts";
+import { ReportView } from "./Reports.tsx";
 import { Disclaimer } from "./Disclaimer.tsx";
 
 type Props = { book: Book; setBook: (f: (b: Book) => Book) => void; runs: Map<string, CaseRun>; onOpen: (id: string) => void };
@@ -221,7 +222,7 @@ export function CanadaScreen({ book, setBook, runs, onOpen }: Props) {
           >
             Download the F1 tables (Excel)
           </button>
-          <button type="button" onClick={() => window.print()}>
+          <button type="button" onClick={printPage}>
             Print or save as PDF
           </button>
         </div>

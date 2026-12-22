@@ -2,7 +2,7 @@
 // The app's charts take their colours from CSS, so each element's computed style is
 // copied onto the clone; the saved file then looks the same anywhere it is opened.
 import { type ReactNode, useRef, useState } from "react";
-import { download } from "./screens/Reports.tsx";
+import { download, mayExport } from "./exportgate.ts";
 import { keyOf, pressed } from "./prefs.ts";
 
 const PROPS = [
@@ -95,12 +95,13 @@ export function GraphSaver({ name, children }: { name: string; children: ReactNo
     return { text: standaloneSvg(el), w: box.width, h: box.height };
   };
   const act = async (kind: "png" | "svg" | "copy" | "print") => {
+    if (!mayExport()) return;
     try {
       const g = svg();
       if (kind === "print") return printSvg(g.text, name);
-      if (kind === "svg") return download(`${file}.svg`, g.text, "image/svg+xml");
+      if (kind === "svg") return void download(`${file}.svg`, g.text, "image/svg+xml");
       const png = await svgToPng(g.text, g.w, g.h);
-      if (kind === "png") return download(`${file}.png`, new Uint8Array(await png.arrayBuffer()), "image/png");
+      if (kind === "png") return void download(`${file}.png`, new Uint8Array(await png.arrayBuffer()), "image/png");
       await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
       setNote("Copied. Paste it into Word, PowerPoint or an email.");
     } catch (e) {
