@@ -808,7 +808,7 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .xsec svg { display: block; width: 100%; height: clamp(400px, 46vw, 640px); border: 1px solid var(--rule); border-radius: 14px; }
 .xsec figcaption { margin-top: 14px; font-size: 14px; line-height: 1.6; color: var(--fog); }
 .motion-on .xs-pay { animation: xs-pulse 5s ease-in-out infinite; }
-@keyframes xs-pulse { 50% { fill-opacity: .68; } }
+@keyframes xs-pulse { 50% { fill-opacity: .48; } }
 .pipe-cap { flex-wrap: wrap; }
 .pipe-cap > div:nth-child(2) { flex: 1 1 260px; }
 .pipe-art { flex: 1 1 100%; }
