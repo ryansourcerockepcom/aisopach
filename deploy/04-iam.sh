@@ -22,7 +22,11 @@ policy=$(cat <<JSON
               "arn:aws:ssm:$REGION:$ACCOUNT_ID:parameter$SSM_PREFIX/stripe/*"]},
  {"Effect":"Allow","Action":["lambda:InvokeFunction"],
   "Resource":["arn:aws:lambda:$REGION:$ACCOUNT_ID:function:$FUNCTION_ASSIST",
-              "arn:aws:lambda:$REGION:$ACCOUNT_ID:function:$FUNCTION_EVAL"]}
+              "arn:aws:lambda:$REGION:$ACCOUNT_ID:function:$FUNCTION_EVAL"]},
+ {"Effect":"Allow","Action":["ses:SendEmail"],
+  "Resource":"arn:aws:ses:$SES_REGION:$ACCOUNT_ID:identity/$SES_DOMAIN",
+  "Condition":{"StringEquals":{"ses:FromAddress":"$SENDER_ADDRESS"},
+               "ForAllValues:StringEquals":{"ses:Recipients":["$ACCESS_REQUESTS_TO"]}}}
 ]}
 JSON
 )
@@ -47,7 +51,7 @@ if exists aws iam get-role --role-name "$ROLE_API"; then ok "exists"; else
   change "create $ROLE_API" aws iam create-role --role-name "$ROLE_API" \
     --assume-role-policy-document "$trust" --tags "Key=$TAG_KEY,Value=$TAG_VALUE"
 fi
-change "set its inline policy (logs, $TABLE_ACCOUNTS, reading a sign-in email from $TABLE_AUTH, $BUCKET_UPLOADS/tenants/* and projects/*, deleting old saves of people's own projects, $SSM_PREFIX config, start $FUNCTION_ASSIST and $FUNCTION_EVAL)" \
+change "set its inline policy (logs, $TABLE_ACCOUNTS, reading a sign-in email from $TABLE_AUTH, $BUCKET_UPLOADS/tenants/* and projects/*, deleting old saves of people's own projects, $SSM_PREFIX config, start $FUNCTION_ASSIST and $FUNCTION_EVAL, email $ACCESS_REQUESTS_TO from $SENDER_ADDRESS)" \
   aws iam put-role-policy --role-name "$ROLE_API" --policy-name "$ROLE_API-Access" --policy-document "$policy"
 
 step "role $ROLE_ASSIST"

@@ -12,9 +12,9 @@ Every name is in [`names.env`](names.env). Ryan confirmed them on 2026-12-18 (op
 | `01-tables.sh` | `ais-Accounts`: licences, the AI credit ledger, users. On-demand, deletion protection, PITR |
 | `02-storage.sh` | Upload bucket (private, encrypted, expiring, CORS for the app only) and the app's bucket |
 | `03-ssm.sh` | `/ais/config` (no plan on sale, AI off, until pricing is settled); checks the Stripe and Anthropic keys Ryan puts |
-| `04-iam.sh` | The API's role: its table, its upload prefix, its parameters, its logs |
+| `04-iam.sh` | The API's role: its table, its upload prefix, its parameters, its logs, email to `ACCESS_REQUESTS_TO` only |
 | `05-lambda.sh` | `ais-api`, `ais-assist` (Claude jobs, 5 min, at most 10 at once) and `ais-eval` (PayZone runs: the assist code, 15 min, at most 5 at once) from CodeBuild's zips (arm64) |
-| `06-api.sh` | HTTP API, CORS for the app, the Stripe webhook route, then the JWT routes once the sign-in pool exists |
+| `06-api.sh` | HTTP API, CORS for the app and the marketing page, the open routes (Stripe webhook, access request), then the JWT routes once the sign-in pool exists |
 | `07-auth-stack.sh` | The sign-in module's tables, pool and client, policy store, origin secret, alarm topic, runtime configuration |
 | `08-auth-lambdas.sh` | His three functions (repacked with their configuration), the pool's triggers, his API behind the origin check |
 

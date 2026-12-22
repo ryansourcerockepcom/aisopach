@@ -54,6 +54,7 @@ dependencies = [
  "aws-sdk-dynamodb",
  "aws-sdk-lambda",
  "aws-sdk-s3",
+ "aws-sdk-ses",
  "aws-sdk-ssm",
  "engine",
  "futures-util",

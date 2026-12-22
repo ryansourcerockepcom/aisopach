@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
-# 6. The HTTP API in front of ais-api: CORS for the app's origin only, a JWT authorizer on the shared sign-in's pool,
-# the signed-in routes behind it and the Stripe webhook open (checked by its signature in the function).
+# 6. The HTTP API in front of ais-api: CORS for the app and the marketing page, a JWT authorizer on the
+# shared sign-in's pool, the signed-in routes behind it, and two open routes: the Stripe webhook (checked by its
+# signature in the function) and the marketing page's access request.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 init "$@"
 
+# The marketing page calls one route, the open access request; every other route still needs the app's sign-in token.
+origins="https://$APP_DOMAIN,$SITE_ORIGINS"
+cors="AllowOrigins=$origins,AllowMethods=GET,POST,DELETE,AllowHeaders=authorization,content-type,MaxAge=3000"
 step "API $API_NAME"
 api_id=$(aws apigatewayv2 get-apis --region "$REGION" --query "Items[?Name=='$API_NAME'].ApiId | [0]" --output text)
 if [[ $api_id == None || -z $api_id ]]; then
-  change "create $API_NAME (HTTP, CORS https://$APP_DOMAIN)" aws apigatewayv2 create-api --region "$REGION" \
+  change "create $API_NAME (HTTP, CORS $origins)" aws apigatewayv2 create-api --region "$REGION" \
     --name "$API_NAME" --protocol-type HTTP --no-disable-execute-api-endpoint \
-    --cors-configuration "AllowOrigins=https://$APP_DOMAIN,AllowMethods=GET,POST,DELETE,AllowHeaders=authorization,content-type,MaxAge=3000" \
+    --cors-configuration "$cors" \
     --tags "$TAG_KEY=$TAG_VALUE"
   (( PLAN )) && { echo "   (the rest needs the API's id; run again after --apply)"; exit 0; }
   api_id=$(aws apigatewayv2 get-apis --region "$REGION" --query "Items[?Name=='$API_NAME'].ApiId | [0]" --output text)
 else
   ok "id $api_id"
-  # DELETE joined GET and POST with teams (leave a team, take a project out of it).
-  methods=$(aws apigatewayv2 get-api --region "$REGION" --api-id "$api_id" --query "CorsConfiguration.AllowMethods" --output text)
-  if [[ $methods == *DELETE* ]]; then ok "CORS allows DELETE"; else
-    change "CORS: allow DELETE" aws apigatewayv2 update-api --region "$REGION" --api-id "$api_id" \
-      --cors-configuration "AllowOrigins=https://$APP_DOMAIN,AllowMethods=GET,POST,DELETE,AllowHeaders=authorization,content-type,MaxAge=3000"
+  have=$(aws apigatewayv2 get-api --region "$REGION" --api-id "$api_id" \
+    --query "CorsConfiguration.[AllowOrigins,AllowMethods][]" --output text)
+  missing=""
+  for w in ${origins//,/ } GET POST DELETE; do
+    tr -s '[:space:]' '\n' <<<"$have" | grep -Fxq -- "$w" || missing+=" $w"
+  done
+  if [[ -z $missing ]]; then ok "CORS allows the app and the marketing page"; else
+    change "CORS: allow$missing" aws apigatewayv2 update-api --region "$REGION" --api-id "$api_id" \
+      --cors-configuration "$cors"
   fi
 fi
 
@@ -54,12 +62,14 @@ ensure_route() {
     change "route $key (JWT)" aws apigatewayv2 create-route --region "$REGION" --api-id "$api_id" \
       --route-key "$key" --target "integrations/$integ" --authorization-type JWT --authorizer-id "$auth"
   else
-    change "route $key (open: Stripe signs it)" aws apigatewayv2 create-route --region "$REGION" --api-id "$api_id" \
+    change "route $key (open)" aws apigatewayv2 create-route --region "$REGION" --api-id "$api_id" \
       --route-key "$key" --target "integrations/$integ"
   fi
 }
 
+# Open: Stripe signs its webhook, and an access request comes from people with no account (capped per day).
 ensure_route "POST /v1/billing/webhook"
+ensure_route "POST /v1/access"
 
 step "JWT authorizer on the shared sign-in"
 # Unless names.env pins them, the issuer and audience are the sign-in pool and client 07-auth-stack.sh made.

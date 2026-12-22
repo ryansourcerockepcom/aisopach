@@ -26,6 +26,7 @@
 //!
 //! Every `/v1/admin/` path is refused before routing unless the caller's `sub` is in `Config::admins`.
 
+pub mod access;
 pub mod admin;
 pub mod assist;
 pub mod aws;

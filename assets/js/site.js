@@ -1,7 +1,7 @@
 /* aisopach.com — the only script on the page.
    1. mobile nav toggle
-   2. the access form: POSTs JSON to window.AISOPACH_ACCESS_ENDPOINT when one is
-      configured, otherwise falls back to a prefilled mail draft so no lead is lost.
+   2. the access form: POSTs JSON to its data-endpoint (services/lambdas/api/src/access.rs),
+      which emails it to us. It never opens the visitor's own mail app.
    3. motion: parallax backgrounds, scroll reveals, count-up numerals.
       Transform/opacity only, one rAF loop, and all of it steps aside for
       prefers-reduced-motion. */
@@ -28,24 +28,14 @@
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (!form.reportValidity()) { return; }
       var data = {};
       new FormData(form).forEach(function (v, k) { data[k] = v; });
-      data.page = location.href;
-      data.at = new Date().toISOString();
-
-      var endpoint = window.AISOPACH_ACCESS_ENDPOINT;
-      if (!endpoint) {
-        var body = Object.keys(data).map(function (k) { return k + ": " + data[k]; }).join("\n");
-        window.location.href = "mailto:" + fallback
-          + "?subject=" + encodeURIComponent("Access request — " + (data.firm || data.name || "AIsopach"))
-          + "&body=" + encodeURIComponent(body);
-        if (msg) { msg.textContent = "Opening a mail draft — send it and we'll reply within 48 hours."; }
-        return;
-      }
+      if (msg) { msg.textContent = ""; }
 
       var btn = form.querySelector("button[type=submit]");
       if (btn) { btn.disabled = true; btn.textContent = "Sending…"; }
-      fetch(endpoint, {
+      fetch(form.getAttribute("data-endpoint"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data)
