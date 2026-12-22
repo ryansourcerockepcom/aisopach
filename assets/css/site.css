@@ -604,14 +604,18 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .mod-pop p { font-size: 14.5px; line-height: 1.55; color: var(--fog); margin-top: 8px; }
 .mod-pop a { display: inline-block; margin-top: 8px; padding: 6px 0; font-size: 14.5px; font-weight: 500; color: var(--mod); }
 .mod-pop a:hover { color: var(--white); }
+/* the whole card is the link */
+.mod-pop a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.mod-pop:hover { background: #10201f; }
+.mod-pop:hover a { color: var(--white); }
 .mod-state { font-size: 13px; font-weight: 500; color: var(--mod); }
 .mm-key { display: flex; flex-wrap: wrap; max-width: 350px; justify-content: center; gap: 10px; }
-.mm-key button {
+.mm-key a {
   display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 16px; cursor: pointer;
   border: 1px solid var(--rule); border-radius: 999px; background: rgba(10,20,22,.7); color: var(--white); font: 500 14.5px var(--grot);
 }
-.mm-key button:hover, .mm-key button.on { border-color: var(--mod); }
-.mm-key button:focus-visible { outline-color: var(--mod); }
+.mm-key a:hover, .mm-key a.on { border-color: var(--mod); }
+.mm-key a:focus-visible { outline-color: var(--mod); }
 .mm-key small { font-size: 13px; color: var(--fog); }
 .mm-key i, .mod-pip { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--mod); flex: 0 0 auto; box-sizing: border-box; }
 .mod-pip { margin-right: 10px; vertical-align: -1px; }
@@ -714,8 +718,6 @@ form.access .btn { width: 100%; margin-top: 24px; }
   font: 700 14px/1 var(--grot); letter-spacing: 0;
 }
 .soon .mod-n, [data-for="landman"] .mod-n, [data-for="discover"] .mod-n { background: transparent; border: 2px solid var(--mod); color: var(--mod-text); }
-.mod-dot .mod-n, .mod.soon .mod-dot .mod-n { position: absolute; inset: 0; width: auto; height: auto; border: 0; background: none; font-size: 32px; }
-.mm-key i.mod-n { display: inline-grid; width: 24px; height: 24px; }
 .prod .code { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .04em; color: var(--mod-text); }
 
 .module { border-left: 5px solid var(--mod); }
@@ -756,7 +758,6 @@ form.access .btn { width: 100%; margin-top: 24px; }
   .land-grid, .discover .cards-2 { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .mod-dot .mod-n, .mod.soon .mod-dot .mod-n { font-size: 24px; }
   .module { border-left-width: 4px; }
 }
 .module { scroll-margin-top: 78px; }
