@@ -145,12 +145,12 @@ svg { display: block; }
 }
 .hero-panel svg { width: 100%; height: auto; }
 /* the contours crawl slowly along themselves and breathe; markers blink in turn */
-.motion-on .hero-panel svg path[stroke="#34E27A"] { stroke-dasharray: 10 6; animation: contour-crawl 26s linear infinite, contour-breathe 9s ease-in-out infinite; }
-.motion-on .hero-panel svg path[stroke="#1C7F49"] { stroke-dasharray: 7 7; animation: contour-crawl 38s linear infinite reverse; }
+.motion-on .hero-panel svg path[stroke="#FF3B3B"] { stroke-dasharray: 10 6; animation: contour-crawl 26s linear infinite, contour-breathe 9s ease-in-out infinite; }
+.motion-on .hero-panel svg path[stroke="#992A2A"] { stroke-dasharray: 7 7; animation: contour-crawl 38s linear infinite reverse; }
 .motion-on .hero-panel svg path[stroke="#1B2C2F"] { stroke-dasharray: 4 8; animation: contour-crawl 60s linear infinite; }
-.motion-on .hero-panel svg circle[fill="#34E27A"] { animation: marker-blink 4.5s ease-in-out infinite; }
-.motion-on .hero-panel svg circle[fill="#34E27A"]:nth-of-type(3n) { animation-delay: -1.5s; }
-.motion-on .hero-panel svg circle[fill="#34E27A"]:nth-of-type(3n+1) { animation-delay: -3s; }
+.motion-on .hero-panel svg circle[fill="#FF3B3B"] { animation: marker-blink 4.5s ease-in-out infinite; }
+.motion-on .hero-panel svg circle[fill="#FF3B3B"]:nth-of-type(3n) { animation-delay: -1.5s; }
+.motion-on .hero-panel svg circle[fill="#FF3B3B"]:nth-of-type(3n+1) { animation-delay: -3s; }
 @keyframes contour-crawl { to { stroke-dashoffset: -160; } }
 @keyframes contour-breathe { 50% { opacity: .9; } }
 @keyframes marker-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
@@ -780,3 +780,9 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .discover .stat .sub { font-size: 14px; }
 .discover .row .num { color: var(--mod-text); }
 @media (max-width: 1000px) { .disc-lead { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Each module's drawings and highlights use its own color. Buttons stay green site-wide. ---- */
+.module[data-mod="landman"] { --phos: var(--mod-landman); --phos-d: #2a5f99; --phos-g: #14304d; }
+.module[data-mod="discover"] { --phos: var(--mod-discover); --phos-d: #992a2a; --phos-g: #4d1616; }
+.module .btn { background: var(--mod-forecast); }
+.module .btn-ghost:hover { border-color: var(--mod-forecast); color: var(--mod-forecast); }
