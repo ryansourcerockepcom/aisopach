@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use account::{Licence, LicenceStatus, Plan, Product, Seats, Term, entitled};
+use account::{Licence, LicenceStatus, Plan, Product, Seats, TRIAL_PLAN, Term, entitled};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue};
 
@@ -102,7 +102,8 @@ pub async fn take_up<S: Store, O: Objects>(
     req: &Req,
 ) -> Result<(), String> {
     let lic = store.licence(&caller.tenant_id).await?;
-    if lic.is_some() {
+    // A trial, running or over, gives way to the free licence.
+    if lic.as_ref().is_some_and(|l| l.plan.id != TRIAL_PLAN) {
         let users = store.users(&caller.tenant_id).await?;
         if entitled(lic.as_ref(), &req.today, users).is_ok() {
             return Ok(());
@@ -276,8 +277,9 @@ async fn remove<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
         && lic.plan.id == FREE_PLAN
     {
         lic.status = LicenceStatus::Cancelled;
-        // A cancelled licence runs to its last day; a free one stops now.
-        lic.paid_through = None;
+        // A cancelled licence runs to its last day; a free one stops now, so its last day was yesterday. The days to
+        // renew count from there.
+        lic.paid_through = Some(account::term_end(&req.today, 0));
         store.put_licence(&lic).await?;
     }
     store.delete_doc(PK, &sk(&email)).await?;

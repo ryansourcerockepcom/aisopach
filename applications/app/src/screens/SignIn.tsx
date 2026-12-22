@@ -239,6 +239,7 @@ export function SignIn({
         {step.at === "signup" && (
           <>
             <h1>Create an account</h1>
+            <p className="muted">Free for 14 days, no card needed. After that you need a licence to keep using your account.</p>
             <label className="field">
               <span>E-mail</span>
               <input

@@ -1,5 +1,5 @@
 use account::{
-    Entry, EntryKind, LicenceStatus, Product, Refusal, Term, entitled, entitled_to,
+    Access, Entry, EntryKind, LicenceStatus, Product, Refusal, Term, access, entitled, entitled_to,
     licence_from_checkout, renew, verify_stripe,
 };
 use serde::Deserialize;
@@ -58,16 +58,34 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     }
     // A free licence waiting under this person's email is theirs from their first visit. The app asks for the account
     // and the projects at once, so both look: whichever comes first, the starter project is in the first list.
-    if req.method == "GET"
-        && matches!(path, "/v1/me" | "/v1/projects")
-        && !is_admin(cfg, caller)
-        && let Err(e) = crate::free::take_up(store, objects, caller, req).await
+    if req.method == "GET" && matches!(path, "/v1/me" | "/v1/projects") && !is_admin(cfg, caller) {
+        match crate::free::take_up(store, objects, caller, req).await {
+            // Nothing waiting and no licence: their first visit starts the free trial.
+            Ok(()) => {
+                if let Err(e) = crate::trial::start(store, caller, req).await {
+                    eprintln!("trial not started: {e}");
+                }
+            }
+            // They still get in; the next visit tries again.
+            Err(e) => eprintln!("free licence not given: {e}"),
+        }
+    }
+    // A locked account's saved work stays shut until it has a licence again.
+    if ["/v1/teams", "/v1/evaluations", "/v1/projects"]
+        .iter()
+        .any(|p| {
+            path.strip_prefix(p)
+                .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+        })
+        && let Err(r) = crate::trial::shut(cfg, store, caller, req).await
     {
-        // They still get in; the next visit tries again.
-        eprintln!("free licence not given: {e}");
+        return r;
     }
     if path == "/v1/admin/free" || path.starts_with("/v1/admin/free/") {
         return crate::free::route(store, caller, req, path).await;
+    }
+    if path == "/v1/admin/ended" || path.starts_with("/v1/admin/ended/") {
+        return crate::ended::route(store, objects, caller, req, path).await;
     }
     if path == "/v1/teams" || path.starts_with("/v1/teams/") {
         return crate::teams::route(store, objects, caller, req, path).await;
@@ -278,6 +296,16 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
     } else {
         entitled(lic.as_ref(), &req.today, users)
     };
+    let standing = if admin {
+        Access::Open
+    } else {
+        access(lic.as_ref(), &req.today)
+    };
+    let (state, until) = match standing {
+        Access::Open => ("open", None),
+        Access::Grace { until } => ("grace", until),
+        Access::Locked => ("locked", None),
+    };
     resp(
         200,
         json!({
@@ -291,6 +319,8 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
                 "payzone": admin || entitled_to(lic.as_ref(), &req.today, users, Product::Payzone).is_ok(),
             },
             "reason": ent.err().map(|r| json!({ "code": r.code, "message": r.message })),
+            // "grace": over, with until `until` to renew; "locked": nothing opens until they buy.
+            "access": { "state": state, "until": until },
             "licence": lic,
             "users": users,
             "creditMicros": ledger.balance(),
@@ -552,7 +582,7 @@ async fn checkout<S: Store, P: Payments>(
     }
 }
 
-fn day_of(unix: i64) -> Option<String> {
+pub(crate) fn day_of(unix: i64) -> Option<String> {
     let d = time::OffsetDateTime::from_unix_timestamp(unix).ok()?.date();
     Some(format!(
         "{:04}-{:02}-{:02}",
@@ -690,6 +720,10 @@ async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &
             ("customer.subscription.deleted", "licence") | ("charge.refunded", "licence") => {
                 let mut lic = store.licence(tenant).await?.ok_or("no licence to end")?;
                 lic.status = if kind == "charge.refunded" {
+                    // Over today: the days to renew count from here.
+                    if lic.paid_through.as_ref().is_none_or(|end| *end > day) {
+                        lic.paid_through = Some(day.clone());
+                    }
                     LicenceStatus::Refunded
                 } else {
                     LicenceStatus::Cancelled

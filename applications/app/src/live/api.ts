@@ -31,6 +31,8 @@ export interface Me {
   /** Which products this account opens (absent from an older server: then `entitled` opens both). */
   products?: { reserves: boolean; payzone: boolean };
   reason: { code: string; message: string } | null;
+  /** What the account may do with its saved work (absent from an older server). `until`: the last day to renew. */
+  access?: { state: "open" | "grace" | "locked"; until: string | null };
   licence: {
     plan: Plan;
     status: "active" | "past_due" | "cancelled" | "refunded";
@@ -262,6 +264,23 @@ export const giveFree = (s: Session, f: { email: string; until?: string; project
   call<{ free: FreeLicence }>(s, "POST", "/v1/admin/free", f).then((r) => r.free);
 export const removeFree = (s: Session, email: string) =>
   call<{ removed: string }>(s, "POST", "/v1/admin/free/remove", { email });
+
+/** An account whose licence has ended. `until`: the last day to renew; `locked` once that has passed. */
+export interface EndedAccount {
+  tenantId: string;
+  email: string | null;
+  company: boolean;
+  plan: string;
+  ended: string | null;
+  until: string | null;
+  locked: boolean;
+  erasedAt: number | null;
+}
+export const adminEnded = (s: Session) =>
+  call<{ ended: EndedAccount[] }>(s, "GET", "/v1/admin/ended").then((r) => r.ended);
+/** Erases the account's projects and data for good. The server refuses unless its days to renew have passed. */
+export const eraseAccount = (s: Session, tenantId: string) =>
+  call<{ erasedAt: number; projects: number; evaluations: number }>(s, "POST", "/v1/admin/ended/delete", { tenantId });
 
 // ---------- Requests and ideas from inside the app ----------
 

@@ -29,6 +29,7 @@
 pub mod admin;
 pub mod assist;
 pub mod aws;
+pub mod ended;
 pub mod feedback;
 pub mod free;
 pub mod myevals;
@@ -36,6 +37,7 @@ pub mod myprojects;
 pub mod payzone;
 pub mod routes;
 pub mod teams;
+pub mod trial;
 
 use std::future::Future;
 
@@ -151,6 +153,11 @@ pub trait Store {
     fn licence(&self, tenant: &str)
     -> impl Future<Output = Result<Option<Licence>, String>> + Send;
     fn put_licence(&self, lic: &Licence) -> impl Future<Output = Result<(), String>> + Send;
+    /// Every account's licence, for the admin.
+    fn licences(&self) -> impl Future<Output = Result<Vec<Licence>, String>> + Send;
+    /// Writes a tenant's first licence; false, and nothing written, when it already has one of any kind.
+    fn put_first_licence(&self, lic: &Licence)
+    -> impl Future<Output = Result<bool, String>> + Send;
     fn ledger(&self, tenant: &str) -> impl Future<Output = Result<Ledger, String>> + Send;
     /// Books one entry; false when its reference was already booked (idempotent).
     fn book(&self, tenant: &str, e: &Entry) -> impl Future<Output = Result<bool, String>> + Send;

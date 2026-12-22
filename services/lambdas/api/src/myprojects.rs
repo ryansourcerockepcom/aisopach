@@ -141,6 +141,50 @@ pub async fn give_copy<S: Store, O: Objects>(
     Ok(true)
 }
 
+/// Erases every project a person has: each kept save, then the entry, which stays only as a "deleted" mark so their
+/// computers drop their copies too. Returns how many there were. Safe to run again if it stops part way.
+pub async fn erase_all<S: Store, O: Objects>(
+    store: &S,
+    objects: &O,
+    user: &str,
+    now_s: i64,
+) -> Result<usize, String> {
+    let mut n = 0;
+    for (k, j, ver) in store.docs(&pk(user), "PROJ#").await? {
+        let s: Saved = serde_json::from_str(&j).map_err(|e| format!("{user}/{k}: {e}"))?;
+        if s.key.is_empty() {
+            continue;
+        }
+        for key in std::iter::once(&s.key).chain(&s.history) {
+            // Only ever this person's own saves.
+            if key.starts_with(&format!("projects/users/{user}/")) {
+                objects.delete(key).await?;
+            }
+        }
+        let gone = Saved {
+            id: s.id,
+            name: String::new(),
+            version: s.version + 1,
+            key: String::new(),
+            bytes: 0,
+            wells: 0,
+            saved_at: now_s,
+            info: serde_json::Value::Null,
+            deleted: true,
+            history: vec![],
+        };
+        let j = serde_json::to_string(&gone).map_err(|e| e.to_string())?;
+        if !store
+            .put_doc(&pk(user), &k, &j, gone.version, Expect::Version(ver))
+            .await?
+        {
+            return Err(format!("{user}/{k} changed while it was being erased"));
+        }
+        n += 1;
+    }
+    Ok(n)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SaveStart {

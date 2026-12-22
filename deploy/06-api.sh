@@ -101,7 +101,8 @@ done
 # function itself refuses anyone whose sub is not in the config's "admins" (deploy/14-admin.sh).
 for key in "GET /v1/admin/plans" "POST /v1/admin/plans" "GET /v1/admin/promos" "POST /v1/admin/promos" \
     "POST /v1/admin/promos/{id}" "GET /v1/admin/subscribers" \
-    "GET /v1/admin/free" "POST /v1/admin/free" "POST /v1/admin/free/remove"; do
+    "GET /v1/admin/free" "POST /v1/admin/free" "POST /v1/admin/free/remove" \
+    "GET /v1/admin/ended" "POST /v1/admin/ended/delete"; do
   ensure_route "$key" "$auth"
 done
 

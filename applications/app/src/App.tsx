@@ -1,5 +1,5 @@
 import { fxAt, hurdleFails, hurdlesFor, pressed } from "./prefs.ts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { withAudit } from "./audit.ts";
 import type { ReportingMode } from "./engine/classification.ts";
 import { LIVE, intake, me, proposeExtraction, proposeMapping } from "./live/api.ts";
@@ -21,7 +21,8 @@ import type { CaseSet } from "./operators.ts";
 import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { WellMapScreen } from "./screens/WellMap.tsx";
-import { LicenceNotice } from "./screens/LicenceNotice.tsx";
+import { LicenceNotice, LockedScreen } from "./screens/LicenceNotice.tsx";
+import { daysTo, forgetLicence, gateNow, onGate } from "./exportgate.ts";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
@@ -204,6 +205,8 @@ function useHelp() {
 
 /** The person's account (licence, AI credit, passkeys, sign out), on every screen once signed in. */
 function AccountButton({ onClick, current }: { onClick: () => void; current?: boolean }) {
+  const { trialEnds } = useSyncExternalStore(onGate, gateNow);
+  const left = trialEnds ? daysTo(trialEnds) : 0;
   return (
     <button
       type="button"
@@ -213,6 +216,7 @@ function AccountButton({ onClick, current }: { onClick: () => void; current?: bo
       title="Your licence, AI credit, passkeys and sign out"
     >
       Account
+      {trialEnds && <span className="trialdays">Trial: {left ? `${left} day${left === 1 ? "" : "s"} left` : "last day"}</span>}
     </button>
   );
 }
@@ -277,15 +281,34 @@ export function App() {
     };
     // A slow or unreachable server does not keep anyone out: the app opens on this browser's copy and keeps trying.
     const t = setTimeout(open, 20_000);
-    void whoAmI(session)
-      .then((user) => c.start(user))
-      .catch(() => undefined)
+    // The licence is asked for alongside, so a locked account never shows its projects first.
+    void Promise.allSettled([me(session), whoAmI(session).then((user) => c.start(user))])
       .finally(() => {
         clearTimeout(t);
         open();
       });
     return () => clearTimeout(t);
   }, [session, state, ask]);
+  const locked = useSyncExternalStore(onGate, gateNow).state === "locked";
+  useEffect(() => {
+    if (state === "out") forgetLicence();
+  }, [state]);
+  const signOut = () => {
+    cloud?.close();
+    setCloud(null);
+    setToAccount(0);
+    void session?.signOut().then(() => setState("out"));
+  };
+  // Locked: syncing stops with it. Once they buy, the projects come down again as at sign-in.
+  const wasLocked = useRef(false);
+  useEffect(() => {
+    if (locked) cloud?.close();
+    else if (wasLocked.current && state === "in") {
+      setCloud(null);
+      setState("loading");
+    }
+    wasLocked.current = locked;
+  }, [locked, cloud, state]);
   if (session && state === "checking") return <div className="signin muted">Loading…</div>;
   if (session && ask && state !== "out")
     return (
@@ -304,17 +327,11 @@ export function App() {
   if (session && state === "out") return <SignIn session={session} onSignedIn={() => setState("loading")} />;
   return (
     <>
-      <Projects
-        session={session}
-        cloud={cloud}
-        toAccount={toAccount}
-        onSignOut={() => {
-          cloud?.close();
-          setCloud(null);
-          setToAccount(0);
-          void session?.signOut().then(() => setState("out"));
-        }}
-      />
+      {session && locked ? (
+        <LockedScreen session={session} onSignOut={signOut} />
+      ) : (
+        <Projects session={session} cloud={cloud} toAccount={toAccount} onSignOut={signOut} />
+      )}
       {session && <LicenceNotice session={session} onAccount={() => setToAccount((n) => n + 1)} />}
     </>
   );

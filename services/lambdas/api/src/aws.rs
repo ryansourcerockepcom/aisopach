@@ -204,6 +204,62 @@ impl Store for Dynamo {
         Ok(())
     }
 
+    async fn licences(&self) -> Result<Vec<Licence>, String> {
+        let mut out = Vec::new();
+        let mut start = None;
+        loop {
+            let page = self
+                .client
+                .scan()
+                .table_name(&self.table)
+                .filter_expression("#k = :l")
+                .projection_expression("#d")
+                .expression_attribute_names("#k", "Key")
+                .expression_attribute_names("#d", "Data")
+                .expression_attribute_values(":l", s("LICENCE"))
+                .set_exclusive_start_key(start)
+                .send()
+                .await
+                .map_err(|e| format!("scan licences: {e}"))?;
+            for item in page.items() {
+                if let Some(json) = item.get("Data").and_then(|d| d.as_s().ok()) {
+                    match serde_json::from_str(json) {
+                        Ok(l) => out.push(l),
+                        Err(e) => eprintln!("licence skipped: {e}"),
+                    }
+                }
+            }
+            start = page.last_evaluated_key;
+            if start.is_none() {
+                return Ok(out);
+            }
+        }
+    }
+
+    async fn put_first_licence(&self, lic: &Licence) -> Result<bool, String> {
+        let json = serde_json::to_string(lic).map_err(|e| e.to_string())?;
+        match self
+            .client
+            .put_item()
+            .table_name(&self.table)
+            .item("TenantId", s(&lic.tenant_id))
+            .item("Key", s("LICENCE"))
+            .item("Data", s(&json))
+            .condition_expression("attribute_not_exists(TenantId)")
+            .send()
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(e)
+                if e.as_service_error()
+                    .is_some_and(|x| x.is_conditional_check_failed_exception()) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(format!("put first licence: {e}")),
+        }
+    }
+
     async fn ledger(&self, tenant: &str) -> Result<Ledger, String> {
         let mut entries = Vec::new();
         let mut start = None;

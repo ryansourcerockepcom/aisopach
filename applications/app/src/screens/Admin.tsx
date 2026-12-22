@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  type EndedAccount,
   type FreeLicence,
   type Plan,
   type Promo,
   type Subscriber,
+  adminEnded,
   adminFree,
   adminPlans,
   adminPromos,
   adminSubscribers,
   createPromo,
   dollars,
+  eraseAccount,
   giveFree,
   removeFree,
   saveAdminPlans,
   setPromoActive,
 } from "../live/api.ts";
+import { daysTo } from "../exportgate.ts";
 import type { Session } from "../live/auth.ts";
 import { remoteFor } from "../live/cloud.ts";
 
@@ -46,6 +50,7 @@ export function Admin({ session }: { session: Session }) {
       <FreeLicences session={session} />
       <Promos session={session} />
       <Subscribers session={session} />
+      <EndedAccounts session={session} />
     </>
   );
 }
@@ -286,6 +291,105 @@ function FreeLicences({ session }: { session: Session }) {
                         Take back
                       </button>
                     )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Licences that have ended: how long each has left to renew, and erasing those whose time is up. */
+function EndedAccounts({ session }: { session: Session }) {
+  const [list, setList] = useState<EndedAccount[] | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  useEffect(() => {
+    adminEnded(session).then(setList, (e: Error) => setError(e.message));
+  }, [session]);
+  async function erase(a: EndedAccount) {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      const r = await eraseAccount(session, a.tenantId);
+      setList((all) => (all ?? []).map((x) => (x.tenantId === a.tenantId ? { ...x, erasedAt: r.erasedAt } : x)));
+      setDone(
+        `Deleted ${a.email ?? a.tenantId}: ${r.projects} project${r.projects === 1 ? "" : "s"} and ${r.evaluations} evaluation${r.evaluations === 1 ? "" : "s"}.`,
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      setAsking(null);
+    }
+  }
+  return (
+    <section className="panel">
+      <h2>Ended licences</h2>
+      <p className="muted small">
+        An ended licence leaves 30 days to renew, then the account locks. Nothing is deleted until you delete it here.
+        Deleting erases the person's projects, evaluations and AI results for good. Their sign-in stays, so they can still
+        come back and buy, but they get no new free trial.
+      </p>
+      {done && <p className="notes">{done}</p>}
+      {error && (
+        <p className="warn" role="alert">
+          {error}
+        </p>
+      )}
+      {list === null && !error && <p className="muted">Loading…</p>}
+      {list?.length === 0 && <p className="muted">None.</p>}
+      {!!list?.length && (
+        <div className="scroll">
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Plan</th>
+                <th>Ended</th>
+                <th>Standing</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((a) => (
+                <tr key={a.tenantId}>
+                  <td>{a.email ?? (a.company ? `Company ${a.tenantId.slice(3)}` : a.tenantId)}</td>
+                  <td>{a.plan}</td>
+                  <td>{a.ended ?? ""}</td>
+                  <td>
+                    {a.erasedAt
+                      ? `Deleted ${day(a.erasedAt)}`
+                      : a.locked
+                        ? "Locked"
+                        : a.until
+                          ? `${daysTo(a.until)} days left to renew`
+                          : "Ended, no end date on record"}
+                  </td>
+                  <td>
+                    {a.locked &&
+                      !a.company &&
+                      !a.erasedAt &&
+                      (asking === a.tenantId ? (
+                        <>
+                          <button type="button" disabled={busy} onClick={() => void erase(a)}>
+                            Delete for good
+                          </button>{" "}
+                          <button type="button" disabled={busy} onClick={() => setAsking(null)}>
+                            Keep
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" disabled={busy} onClick={() => setAsking(a.tenantId)}>
+                          Delete…
+                        </button>
+                      ))}
                   </td>
                 </tr>
               ))}
