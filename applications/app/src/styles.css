@@ -2028,6 +2028,10 @@ table.mini td.num {
   border-right: 1px solid var(--rule);
   white-space: nowrap;
 }
+/* Outside the one-line classic status bar, the notice at the end takes as many lines as it needs. */
+:root:not([data-look="classic"]) .foot .cell.grow {
+  white-space: normal;
+}
 .foot .cell.grow {
   flex: 1;
   border-right: 0;
@@ -2102,6 +2106,19 @@ table.mini td.num {
   .wellpane,
   .foot .cell {
     display: none;
+  }
+}
+@media screen and (max-width: 900px) {
+  .foot,
+  [data-look="classic"] .foot {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .foot .cell.grow,
+  :root[data-look="classic"] .foot .cell.grow {
+    flex-basis: 100%;
+    white-space: normal;
   }
 }
 /* Graph toolbar and curve styles */
@@ -2363,6 +2380,33 @@ table.mini td.num {
   border-radius: 10px;
 }
 /* ---------- portfolio, breadcrumb, asset tree, project builder ---------- */
+/* Inside a project the top bar holds the most: in a narrower window it takes a second line instead of overlapping. */
+@media (max-width: 1500px) {
+  .top {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .topright {
+    flex-wrap: wrap;
+  }
+  .topright > *,
+  .topright button {
+    white-space: nowrap;
+  }
+}
+/* The side menu sticks under the top bar, which is two lines tall here. */
+@media (min-width: 901px) and (max-width: 1500px) {
+  .side {
+    top: 104px;
+    max-height: calc(100vh - 104px);
+  }
+}
+@media (min-width: 901px) and (max-width: 1400px) {
+  [data-look="classic"] .side {
+    top: 83px;
+    max-height: calc(100vh - 83px);
+  }
+}
 .crumbs {
   display: flex;
   align-items: center;
@@ -2440,6 +2484,17 @@ table.mini td.num {
 }
 .rowacts .link + .link {
   margin-left: 10px;
+}
+.grid.portfolio .rowacts {
+  min-width: 190px;
+  white-space: normal;
+}
+.grid.portfolio .rowacts .link {
+  margin: 0 10px 0 0;
+  white-space: nowrap;
+}
+.grid.portfolio .rowacts .row {
+  flex-wrap: wrap;
 }
 .copypanel {
   border-top: 1px solid var(--rule);
@@ -2867,11 +2922,12 @@ table.steps input[type="month"] {
   position: relative;
   display: inline-flex;
 }
+/* In the browser's top layer (popover), placed under its badge by ProjectIcon.tsx, so a scrolling table can't cut it off. */
 .badgepop {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 30;
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: inherit;
   width: 300px;
   padding: 12px;
   background: var(--ink-1);
@@ -3576,6 +3632,11 @@ table.grid tr.grp td {
 }
 .kv span {
   color: var(--fog);
+}
+/* A table wider than its panel scrolls inside the panel instead of running over its edge. */
+.tablewrap {
+  max-width: 100%;
+  overflow-x: auto;
 }
 .tablewrap.short {
   max-height: 320px;

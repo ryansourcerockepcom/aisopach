@@ -1,5 +1,5 @@
 // A project's picture (an oil and gas symbol on its colour) and the picker that chooses it.
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { colorOf, iconOf, PROJECT_COLORS, PROJECT_ICONS, type ProjectLook } from "../projecticons.ts";
 
 export function ProjectBadge({ look, size = 28, label }: { look: ProjectLook; size?: number; label?: string }) {
@@ -68,13 +68,29 @@ export function IconPicker({ value, onChange }: { value: ProjectLook; onChange: 
 export function BadgeButton({ look, onChange, size = 28, name }: { look: ProjectLook; onChange: (look: ProjectLook) => void; size?: number; name: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  // Under the badge, or above it when there is no room below, and never off the side of the window.
+  useLayoutEffect(() => {
+    const el = pop.current;
+    if (!open || !el || !box.current) return;
+    el.showPopover();
+    const at = box.current.getBoundingClientRect();
+    const below = at.bottom + 6;
+    const top = below + el.offsetHeight > window.innerHeight - 8 ? at.top - 6 - el.offsetHeight : below;
+    el.style.top = `${Math.max(8, top)}px`;
+    el.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - el.offsetWidth - 8))}px`;
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // The picker does not move with the page, so scrolling the page or the table puts it away.
+    const scrolled = (e: Event) => !pop.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", esc);
+    document.addEventListener("scroll", scrolled, true);
     return () => {
+      document.removeEventListener("scroll", scrolled, true);
       document.removeEventListener("mousedown", away);
       document.removeEventListener("keydown", esc);
     };
@@ -86,7 +102,7 @@ export function BadgeButton({ look, onChange, size = 28, name }: { look: Project
         <span className="sr">Change the icon and colour of {name}</span>
       </button>
       {open && (
-        <div className="badgepop" role="dialog" aria-label={`Icon and colour of ${name}`}>
+        <div className="badgepop" ref={pop} popover="manual" role="dialog" aria-label={`Icon and colour of ${name}`}>
           <IconPicker value={look} onChange={onChange} />
         </div>
       )}
