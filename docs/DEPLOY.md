@@ -49,7 +49,7 @@ changes its Pages addresses, its own docs are the source of truth.)
 
 - `https://aisopach.com` and `https://www.aisopach.com` both load
 - the padlock is present
-- the access form opens a mail draft (or posts to your endpoint — README, step 2)
+- the access form says "Received" and its email arrives (README, step 2)
 
 ---
 
@@ -124,16 +124,8 @@ SES (still in sandbox) is allowed to send to it.
 
 ## The access form endpoint
 
-The page ships with no backend. Options, cheapest first:
+The form posts to `POST https://api.aisopach.com/v1/access` (`services/lambdas/api/src/access.rs`). `ais-api` saves the
+request in `ais-Accounts` (partition `ACCESS`) and emails it through SES to `ACCESS_REQUESTS_TO` in `deploy/names.env`,
+with the visitor as Reply-To. One address can send 5 a day, everyone together 100. Deploy: `deploy/` 04, 00, 05, 06, then the page.
 
-1. **Mail fallback (default).** No setup. Opens the visitor's mail client with the fields prefilled. Fine
-   for launch, loses anyone without a configured mail client.
-2. **Hosted form endpoint** (Formspree, Basin, Getform). Set `window.AISOPACH_ACCESS_ENDPOINT` to the URL
-   they give you. Five minutes, handles spam, emails you each submission.
-3. **API Gateway + Lambda → SES + DynamoDB.** A dozen lines of Lambda: validate, write the row, send the
-   notification. Right answer once the list matters, and it keeps the leads inside your own account.
-4. **A route on the Fifth Meridian platform.** It already has the database, SES and admin UI — an
-   `/api/access-request` endpoint there would put engine leads and investor records in one place. Needs CORS
-   for `https://aisopach.com`.
-
-Whatever you choose, remember the page promises a reply in 48 hours.
+The page promises a reply in 48 hours.

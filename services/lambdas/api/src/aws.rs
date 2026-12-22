@@ -73,6 +73,55 @@ pub async fn load(sdk: &aws_config::SdkConfig) -> Result<(Config, String, String
     Ok((cfg, key, hook))
 }
 
+// ---------- SES ----------
+
+/// Email to the site's owner (`access`): from and to come from the environment, never from a request.
+pub struct Ses {
+    client: aws_sdk_ses::Client,
+    from: Result<String, String>,
+    to: Result<String, String>,
+}
+
+impl Ses {
+    /// A missing address fails the access request that needs it, not the whole API's start.
+    pub fn new(sdk: &aws_config::SdkConfig) -> Self {
+        Ses {
+            client: aws_sdk_ses::Client::new(sdk),
+            from: env("AIS_MAIL_FROM"),
+            to: env("AIS_ACCESS_TO"),
+        }
+    }
+}
+
+impl crate::access::Mail for Ses {
+    async fn send(&self, reply_to: &str, subject: &str, text: &str) -> Result<(), String> {
+        use aws_sdk_ses::types::{Body, Content, Destination, Message};
+        let (from, to) = (self.from.clone()?, self.to.clone()?);
+        let content = |s: &str| {
+            Content::builder()
+                .data(s)
+                .charset("UTF-8")
+                .build()
+                .map_err(|e| e.to_string())
+        };
+        self.client
+            .send_email()
+            .source(format!("AIsopach website <{from}>"))
+            .destination(Destination::builder().to_addresses(to).build())
+            .reply_to_addresses(reply_to)
+            .message(
+                Message::builder()
+                    .subject(content(subject)?)
+                    .body(Body::builder().text(content(text)?).build())
+                    .build(),
+            )
+            .send()
+            .await
+            .map_err(|e| format!("ses: {}", aws_sdk_ses::error::DisplayErrorContext(&e)))?;
+        Ok(())
+    }
+}
+
 // ---------- DynamoDB ----------
 
 /// One table, partition `TenantId`, sort `Key`: `LICENCE`, `LEDGER#<reference>`, `USER#<user id>`. The JSON of

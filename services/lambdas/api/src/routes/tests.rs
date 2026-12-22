@@ -2478,3 +2478,83 @@ async fn a_free_licence_ends_on_its_last_day_and_never_replaces_a_bought_one() {
     let me = route(&c, &s, &o, &p, &s, &later).await;
     assert_eq!(me.body["entitled"], false, "over, and not taken up again");
 }
+
+#[derive(Default)]
+struct Outbox {
+    sent: Mutex<Vec<[String; 3]>>,
+    down: bool,
+}
+impl crate::access::Mail for Outbox {
+    async fn send(&self, reply_to: &str, subject: &str, text: &str) -> Result<(), String> {
+        if self.down {
+            return Err("ses is down".into());
+        }
+        self.sent
+            .lock()
+            .unwrap()
+            .push([reply_to.into(), subject.into(), text.into()]);
+        Ok(())
+    }
+}
+fn access_req(email: &str) -> Req {
+    let body = json!({
+        "name": "Jane\r\nBcc: x@y.z", "firm": "Whitfield Capital", "email": email,
+        "interest": "Basin list", "contact_ok": "yes", "page": "https://aisopach.com/"
+    });
+    req("POST", crate::access::PATH, &body.to_string(), None)
+}
+
+#[tokio::test]
+async fn an_access_request_is_kept_and_emailed_with_the_sender_as_reply_to() {
+    let (s, m) = (Mem::default(), Outbox::default());
+    let r = crate::access::route(&s, &m, &access_req("jane@whitfield.com")).await;
+    assert_eq!(r.status, 201);
+    let sent = m.sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0][0], "jane@whitfield.com");
+    assert_eq!(
+        sent[0][1],
+        "Access request: Jane  Bcc: x@y.z, Whitfield Capital"
+    );
+    assert!(sent[0][2].contains("Role: (not given)"));
+    assert!(sent[0][2].contains("Basin list"));
+    assert_eq!(s.docs.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_access_request_is_kept_when_its_email_fails_and_the_sender_is_told() {
+    let (s, m) = (
+        Mem::default(),
+        Outbox {
+            down: true,
+            ..Default::default()
+        },
+    );
+    let r = crate::access::route(&s, &m, &access_req("jane@whitfield.com")).await;
+    assert_eq!(r.status, 502);
+    assert_eq!(s.docs.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn bad_and_repeated_access_requests_send_nothing() {
+    let (s, m) = (Mem::default(), Outbox::default());
+    for bad in ["", "jane", "jane@host", "a@b.c,d@e.f", "a@b.c\nBcc: d@e.f"] {
+        let r = crate::access::route(&s, &m, &access_req(bad)).await;
+        assert_eq!(r.status, 400, "{bad}");
+    }
+    let r = crate::access::route(&s, &m, &req("POST", crate::access::PATH, "{}", None)).await;
+    assert_eq!(r.status, 400);
+    for _ in 0..crate::access::PER_EMAIL_DAY {
+        let r = crate::access::route(&s, &m, &access_req("jane@whitfield.com")).await;
+        assert_eq!(r.status, 201);
+    }
+    let r = crate::access::route(&s, &m, &access_req("JANE@whitfield.com")).await;
+    assert_eq!(r.status, 429);
+    for i in crate::access::PER_EMAIL_DAY..crate::access::PER_DAY {
+        let r = crate::access::route(&s, &m, &access_req(&format!("p{i}@firm.com"))).await;
+        assert_eq!(r.status, 201);
+    }
+    let r = crate::access::route(&s, &m, &access_req("late@firm.com")).await;
+    assert_eq!(r.status, 429);
+    assert_eq!(m.sent.lock().unwrap().len(), crate::access::PER_DAY);
+}

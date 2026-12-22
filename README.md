@@ -67,16 +67,9 @@ code**, not images — they scale, theme with the palette and cost nothing to lo
 
 1. **Numbers in the E-03 card** — 24-hour runsheet turnaround and a 70% land-acquisition cost reduction — are
    claims about the live suite. Keep them current.
-2. **Wire the form.** Out of the box the access form opens a prefilled mail draft to
-   `access@aisopach.com` (set via `data-fallback-email` on the `<form>`). To capture submissions properly,
-   set an endpoint before `site.js` loads:
-
-   ```html
-   <script>window.AISOPACH_ACCESS_ENDPOINT = "https://api.aisopach.com/access";</script>
-   ```
-
-   Any endpoint that accepts `POST` with a JSON body works — API Gateway + Lambda, a Formspree/Basin form
-   endpoint, or a route on the Fifth Meridian platform.
+2. **The access form** posts to `https://api.aisopach.com/v1/access` (`data-endpoint` on the `<form>`), which saves the
+   request and emails it to `ACCESS_REQUESTS_TO` in `deploy/names.env`, with the visitor as Reply-To. Deploy the API
+   (04, 00, 05, 06) before the page. If a send fails, the page shows the address in `data-fallback-email`.
 3. **Check the mailbox** in `data-fallback-email` exists and is monitored — the page promises a 48-hour reply.
 4. **Add an OG image.** `og:image` is intentionally absent; a 1200×630 PNG at `assets/img/og.png` plus one
    meta tag completes the social card.

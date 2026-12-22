@@ -21,6 +21,7 @@ aws-sdk-dynamodb = "1"
 aws-sdk-s3 = "1"
 aws-sdk-ssm = "1"
 aws-sdk-lambda = "1"
+aws-sdk-ses = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
 uuid = { version = "1", features = ["v4"] }
