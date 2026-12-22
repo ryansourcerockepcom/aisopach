@@ -1,5 +1,6 @@
 // ais-api (services/lambdas/api) at VITE_API_BASE, e.g. https://api.aisopach.com. With no base the app runs on its
 // own: the book in this browser, text files read here, no sign-in (the demo and local use).
+import { noteLicence } from "../exportgate.ts";
 import type { ServerSheet } from "../workbench.ts";
 import type { Session } from "./auth.ts";
 
@@ -104,7 +105,12 @@ export async function call<T>(
   return data as T;
 }
 
-export const me = (s: Session) => call<Me>(s, "GET", "/v1/me");
+/** The account's standing. Each answer also settles whether the app may export and print. */
+export const me = async (s: Session) => {
+  const m = await call<Me>(s, "GET", "/v1/me");
+  noteLicence(m);
+  return m;
+};
 
 /** Stripe Checkout for the licence (a plan: monthly or annual) or a credit pack; the browser goes there next. */
 export const checkout = (s: Session, product: string, opts: { seats?: number; plan?: string } = {}) =>

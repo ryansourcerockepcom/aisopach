@@ -21,6 +21,7 @@ import type { CaseSet } from "./operators.ts";
 import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { WellMapScreen } from "./screens/WellMap.tsx";
+import { LicenceNotice } from "./screens/LicenceNotice.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
@@ -41,7 +42,7 @@ import { ChecksScreen } from "./screens/Checks.tsx";
 import { HistoryScreen } from "./screens/History.tsx";
 import { Palette, type PaletteItem } from "./screens/Palette.tsx";
 import { backupJson } from "./reports.ts";
-import { download } from "./screens/Reports.tsx";
+import { download } from "./exportgate.ts";
 import { newWell } from "./wells.ts";
 import { DecksScreen } from "./screens/Decks.tsx";
 import { SettingsScreen } from "./screens/Settings.tsx";
@@ -259,6 +260,7 @@ export function App() {
   // goes up a moment after it is made (live/cloud.ts).
   const [cloud, setCloud] = useState<Cloud | null>(null);
   // A bot sent the person here to approve it: that comes first, once they are signed in.
+  const [toAccount, setToAccount] = useState(0);
   const [ask, setAsk] = useState(() => (LIVE ? askedIn(location.search) : null));
   useEffect(() => {
     if (session) void session.restore().then((ok) => setState(ok ? "loading" : "out"));
@@ -301,15 +303,20 @@ export function App() {
   if (session && state === "loading") return <div className="signin muted">Loading your projects…</div>;
   if (session && state === "out") return <SignIn session={session} onSignedIn={() => setState("loading")} />;
   return (
-    <Projects
-      session={session}
-      cloud={cloud}
-      onSignOut={() => {
-        cloud?.close();
-        setCloud(null);
-        void session?.signOut().then(() => setState("out"));
-      }}
-    />
+    <>
+      <Projects
+        session={session}
+        cloud={cloud}
+        toAccount={toAccount}
+        onSignOut={() => {
+          cloud?.close();
+          setCloud(null);
+          setToAccount(0);
+          void session?.signOut().then(() => setState("out"));
+        }}
+      />
+      {session && <LicenceNotice session={session} onAccount={() => setToAccount((n) => n + 1)} />}
+    </>
   );
 }
 
@@ -318,7 +325,18 @@ type Entry = { tab?: Tab; sub?: string; open?: string; importInto?: Target | nul
 const LAST_TAB = (id: string) => `aisopach-forecast/project/${id}/tab`;
 
 /** Each project is its own book; switching project opens the workbench afresh on that book. */
-function Projects({ session, cloud, onSignOut }: { session: Session | null; cloud: Cloud | null; onSignOut: () => void }) {
+function Projects({
+  session,
+  cloud,
+  toAccount,
+  onSignOut,
+}: {
+  session: Session | null;
+  cloud: Cloud | null;
+  /** Goes up each time the licence notice sends the person to their account page. */
+  toAccount: number;
+  onSignOut: () => void;
+}) {
   const [projects, setProjects] = useState<ProjectIndex>(() => loadIndex(localStorage));
   // When the server's copy replaces a project here (saved from another computer), the list and an open project reload.
   const [rev, setRev] = useState(0);
@@ -344,6 +362,12 @@ function Projects({ session, cloud, onSignOut }: { session: Session | null; clou
         ? "payzone"
         : "portfolio",
   );
+  useEffect(() => {
+    if (!toAccount) return;
+    setProjects(loadIndex(localStorage));
+    setPage("account");
+    window.scrollTo(0, 0);
+  }, [toAccount]);
   // Someone whose plan is PayZone alone lives in PayZone (and their account page); everyone else has both.
   const [pzOnly, setPzOnly] = useState(false);
   useEffect(() => {

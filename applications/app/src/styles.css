@@ -5060,3 +5060,17 @@ ul.checks { list-style: none; padding-left: 0; }
 .pzsync ~ .pzacct {
   margin-left: 12px;
 }
+
+/* A licence that has ended: the browser's own Print command gives this line, not the page. */
+.licencenotice {
+  width: min(480px, 94vw);
+}
+@media print {
+  html[data-licence-ended] body > * {
+    display: none !important;
+  }
+  html[data-licence-ended] body::before {
+    content: "Printing from AIsopach needs a current licence. Renew it on your Account page.";
+    font-size: 14pt;
+  }
+}

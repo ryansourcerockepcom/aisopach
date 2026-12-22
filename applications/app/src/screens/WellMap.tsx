@@ -5,7 +5,7 @@ import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useStat
 import { bottomHole, type LatLon, toGeoJson, toKml, toLocationCsv, wellPoint } from "../coords.ts";
 import { resourceClass } from "../engine/engine.ts";
 import type { Book, WellCase } from "../workbench.ts";
-import { download } from "./Reports.tsx";
+import { download } from "../exportgate.ts";
 
 /**
  * Background maps, all free to use in a paid product. USGS National Map services are US public domain (USGS asks

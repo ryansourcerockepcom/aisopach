@@ -22,17 +22,10 @@ import {
   type ViewLayout,
   viewsFile,
 } from "../caselist.ts";
+import { download } from "../exportgate.ts";
 import { usd } from "../format.ts";
 import type { CaseRun, WellCase } from "../workbench.ts";
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 const uid = () => Math.random().toString(36).slice(2, 9);
 const SUMMABLE = LIST_FIELDS.filter((f) => f.kind === "money" || f.kind === "num");
 
@@ -168,7 +161,7 @@ export function ListTools(p: ListToolsProps) {
           onChange={(e) => {
             const v = e.target.value;
             if (v === "save") saveView();
-            else if (v === "export") download("views.json", viewsFile(views));
+            else if (v === "export") download("views.json", viewsFile(views), "application/json");
             else if (v === "import") fileRef.current?.click();
             else if (v.startsWith("v:")) {
               const b = BUILTIN_VIEWS.find((x) => x.id === v);

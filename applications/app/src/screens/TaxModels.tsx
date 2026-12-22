@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { SeveranceRates, StreamBasis, Streams, TaxScale } from "../engine/engine.ts";
 import { STATE_SEVERANCE } from "../engine/severance.ts";
 import { type Settings, stateTaxTable, type TaxModel } from "../workbench.ts";
-import { download } from "./Reports.tsx";
+import { download } from "../exportgate.ts";
 
 const pctIn = (v: number | null | undefined) => (v == null ? "" : +(v * 100).toFixed(6));
 const pctOut = (s: string) => (s === "" ? null : Number(s) / 100);

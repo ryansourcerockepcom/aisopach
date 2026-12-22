@@ -16,7 +16,7 @@ import { Answer, Term } from "../help.tsx";
 import { canChange, lockBooking } from "../audit.ts";
 import { backupJson } from "../reports.ts";
 import type { Book, CaseRun } from "../workbench.ts";
-import { download } from "./Reports.tsx";
+import { download } from "../exportgate.ts";
 import { Disclaimer } from "./Disclaimer.tsx";
 
 type View = "base" | "roll" | "lookback";

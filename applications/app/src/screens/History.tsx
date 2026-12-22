@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { auditCsv } from "../audit.ts";
 import type { Book } from "../workbench.ts";
-import { download } from "./Reports.tsx";
+import { download } from "../exportgate.ts";
 
 const PAGE = 200;
 

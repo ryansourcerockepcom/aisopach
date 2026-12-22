@@ -12,7 +12,7 @@ import { BULK_FIELDS, BULK_GROUPS, type BulkField, bulkEditMany, copyWell, newWe
 import { type Book, type CaseRun, isCostFree, type WellCase } from "../workbench.ts";
 import { addZone, removeZone, wellOf } from "../zones.ts";
 import { WellDetail } from "./WellDetail.tsx";
-import { download } from "./Reports.tsx";
+import { download } from "../exportgate.ts";
 import { applyProjection, projectionCsv, readProjectionCsv } from "../projcsv.ts";
 import { caseListCsv } from "../caselist.ts";
 import { hurdleFails, hurdlesFor, keyOf, pressed } from "../prefs.ts";

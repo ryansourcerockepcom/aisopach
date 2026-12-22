@@ -42,7 +42,7 @@ import {
 import { fromDrop, fromInput, merge, type RoomFile } from "../payzonefiles.ts";
 import { xlsx } from "../xlsx.ts";
 import { Disclaimer } from "./Disclaimer.tsx";
-import { download } from "./Reports.tsx";
+import { download, printPage } from "../exportgate.ts";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const COLORS: Record<ScenarioName, string> = { Low: "#6aa8ff", Base: "#f2b233", High: "#3ccf91" };
@@ -623,7 +623,7 @@ function EvalView({ saved, onChange }: { saved: SavedEval; onChange: (i: EvalInp
           <button type="button" className="pzprimary ghost" onClick={() => download(`${stem}.payzone.json`, evalFile(inp), "application/json")}>
             Evaluation file
           </button>
-          <button type="button" className="pzprimary ghost" onClick={() => window.print()}>
+          <button type="button" className="pzprimary ghost" onClick={printPage}>
             Print or PDF
           </button>
         </div>
