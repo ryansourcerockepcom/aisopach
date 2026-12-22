@@ -103,13 +103,14 @@
   }
 
   /* ---- the logo's module dots ----
-     Pointing at a dot, focusing it or tapping it opens its card; the key under
-     the logo opens the same cards. One card at a time. A short delay on leaving
-     gives the pointer time to reach the link in the card. */
+     Pointing at a dot, or focusing it, opens its card; the key under the logo
+     opens the same cards. Dots, key and cards are links to the module's section.
+     On a touch screen the first tap opens the card and the next one follows the
+     link. A short delay on leaving gives the pointer time to reach the card. */
   var mark = document.getElementById("modules");
   if (mark) {
     var mods = [].slice.call(mark.querySelectorAll(".mod"));
-    var keys = [].slice.call(mark.querySelectorAll(".mm-key button"));
+    var keys = [].slice.call(mark.querySelectorAll(".mm-key a"));
     var openMod = null, leaving = 0;
     var showMod = function (name) {
       clearTimeout(leaving);
@@ -117,7 +118,6 @@
       mods.forEach(function (m) {
         var on = m.getAttribute("data-mod") === name;
         m.classList.toggle("open", on);
-        m.querySelector(".mod-dot").setAttribute("aria-expanded", on ? "true" : "false");
       });
       keys.forEach(function (k) { k.classList.toggle("on", k.getAttribute("data-for") === name); });
     };
@@ -126,19 +126,19 @@
       leaving = setTimeout(function () { showMod(null); }, 260);
     };
     var wire = function (el, trigger, name) {
-      // the pointer opens it on hover, so a mouse click must not close it again
       var byTouch = false;
       trigger.addEventListener("pointerdown", function (e) { byTouch = e.pointerType === "touch"; });
       el.addEventListener("pointerenter", function (e) { if (e.pointerType !== "touch") { showMod(name); } });
       el.addEventListener("pointerleave", function (e) { if (e.pointerType !== "touch") { hideSoon(); } });
-      trigger.addEventListener("click", function () {
-        showMod(byTouch && openMod === name ? null : name);
+      trigger.addEventListener("click", function (e) {
+        if (byTouch && openMod !== name) { e.preventDefault(); showMod(name); } else { showMod(null); }
         byTouch = false;
       });
     };
     mods.forEach(function (m) { wire(m, m.querySelector(".mod-dot"), m.getAttribute("data-mod")); });
     keys.forEach(function (k) { wire(k, k, k.getAttribute("data-for")); });
     mods.forEach(function (m) {
+      m.querySelector(".mod-pop a").addEventListener("click", function () { showMod(null); });
       m.querySelector(".mod-dot").addEventListener("focus", function (e) {
         if (e.target.matches(":focus-visible")) { showMod(m.getAttribute("data-mod")); }
       });
