@@ -51,7 +51,7 @@ fn each_licence_model_gates_access_its_own_way() {
         "per company covers every user"
     );
     assert_eq!(
-        entitled(Some(&year), "2027-12-17", 1).unwrap_err().code,
+        entitled(Some(&year), "2027-12-19", 1).unwrap_err().code,
         "licence_expired"
     );
 
@@ -254,4 +254,64 @@ fn a_reserves_licence_opens_payzone_and_a_payzone_licence_opens_only_payzone() {
     )
     .unwrap();
     assert_eq!(old.product, Product::Reserves);
+}
+
+#[test]
+fn an_ended_licence_has_30_days_to_renew_then_locks() {
+    let mut l = licence_from_checkout(
+        "t",
+        &Plan {
+            id: "monthly".into(),
+            name: "x".into(),
+            price_cents: 7_900,
+            term: Term::Monthly,
+            seats: Seats::PerUser,
+            starter_credit_micros: 0,
+            product: Product::Reserves,
+        },
+        "2026-11-21",
+        1,
+    )
+    .unwrap();
+    assert_eq!(l.paid_through.as_deref(), Some("2026-12-20"));
+    // While Stripe collects the renewal nothing changes for a running subscription.
+    assert_eq!(access(Some(&l), "2026-12-22"), Access::Open);
+    let grace = Access::Grace {
+        until: Some("2027-01-19".into()),
+    };
+    assert_eq!(access(Some(&l), "2026-12-23"), grace);
+    // Stripe said it is over: from the next day.
+    l.status = LicenceStatus::Cancelled;
+    assert_eq!(access(Some(&l), "2026-12-20"), Access::Open);
+    assert_eq!(access(Some(&l), "2026-12-21"), grace);
+    assert_eq!(access(Some(&l), "2027-01-19"), grace);
+    assert_eq!(access(Some(&l), "2027-01-20"), Access::Locked);
+    // Paying late opens it again.
+    let back = renew(&l, "2027-02-10").unwrap();
+    assert_eq!(access(Some(&back), "2027-02-10"), Access::Open);
+    // Never licensed: not locked here (the trial starts on their first visit).
+    assert_eq!(access(None, "2027-02-10"), Access::Open);
+}
+
+#[test]
+fn a_trial_locks_the_day_after_it_ends() {
+    let mut l = licence_from_checkout(
+        "t",
+        &Plan {
+            id: TRIAL_PLAN.into(),
+            name: "Free trial".into(),
+            price_cents: 1,
+            term: Term::OneTime,
+            seats: Seats::PerCompany,
+            starter_credit_micros: 0,
+            product: Product::Reserves,
+        },
+        "2026-12-22",
+        1,
+    )
+    .unwrap();
+    l.paid_through = Some(days_after("2026-12-22", 14));
+    assert_eq!(l.paid_through.as_deref(), Some("2027-01-05"));
+    assert_eq!(access(Some(&l), "2027-01-05"), Access::Open);
+    assert_eq!(access(Some(&l), "2027-01-06"), Access::Locked);
 }

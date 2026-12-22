@@ -292,7 +292,8 @@ export const GUIDES: Guide[] = [
     title: "Account",
     what: "Your licence and AI credits, how you sign in, and the bots you connected.",
     steps: [
-      "Buy or renew the licence. Once it ends, exporting, printing and backups stop until you renew; you can still open and edit your projects.",
+      "New here? The first 14 days are free. After that the account is locked until you buy a licence.",
+      "Buy or renew the licence. Once it ends, importing, exporting, printing and backups stop, and you have 30 days to renew. After that the account is locked, and the account and its data can be deleted.",
       "Top up AI credit for the AI features, when they are on.",
       "Under Connected bots, connect your own bot (Grok, Claude) so it can run reserves and reports on your projects, or disconnect one.",
     ],

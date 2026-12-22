@@ -60,6 +60,9 @@ impl Product {
     }
 }
 
+/// The plan id of the free trial, kept as a licence like any other (`api::trial`).
+pub const TRIAL_PLAN: &str = "trial";
+
 /// What the checkout sells. Loaded from SSM as JSON.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Plan {
@@ -226,6 +229,45 @@ fn next_day(d: &str) -> String {
     }
 }
 
+/// Days a running subscription stays open past its last paid day, while Stripe collects the renewal.
+pub const RENEWAL_DAYS: u32 = 2;
+/// Days an ended licence leaves to renew before the account is locked (Messer, 2026-12-22).
+pub const GRACE_DAYS: u32 = 30;
+
+/// What an account may do with the work it already has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Access {
+    Open,
+    /// The licence is over: projects open and save, nothing comes in or goes out. Locked after `until` (YYYY-MM-DD;
+    /// None when no end date is on record, which never locks).
+    Grace {
+        until: Option<String>,
+    },
+    /// Nothing opens until they buy: the trial is over, or the days to renew are.
+    Locked,
+}
+
+pub fn access(lic: Option<&Licence>, today: &str) -> Access {
+    // One user: too many people for the seats refuses the tools, but is not an ended licence.
+    match (entitled(lic, today, 1), lic) {
+        (Err(r), _) if r.code == "trial_ended" => Access::Locked,
+        (Err(r), Some(l)) if matches!(r.code, "licence_expired" | "licence_ended") => {
+            let until = l.paid_through.as_ref().map(|d| days_after(d, GRACE_DAYS));
+            if until.as_deref().is_some_and(|u| today > u) {
+                Access::Locked
+            } else {
+                Access::Grace { until }
+            }
+        }
+        _ => Access::Open,
+    }
+}
+
+/// The day `days` after `d`.
+pub fn days_after(d: &str, days: u32) -> String {
+    (0..days).fold(d.to_string(), |d, _| next_day(&d))
+}
+
 /// May this tenant use the evaluation tools today, with this many users signed up?
 pub fn entitled(lic: Option<&Licence>, today: &str, users: u32) -> Result<(), Refusal> {
     let Some(lic) = lic else {
@@ -246,9 +288,21 @@ pub fn entitled(lic: Option<&Licence>, today: &str, users: u32) -> Result<(), Re
             format!("The licence starts on {}.", lic.starts),
         ));
     }
+    // Stripe collects a renewal some hours into the day after the last paid one, so a running subscription is not over
+    // until that has had time to arrive. One that ended for good is marked Cancelled and gets no such days.
+    let slack = match (lic.status, lic.plan.term) {
+        (LicenceStatus::Active, Term::Monthly | Term::Annual) => RENEWAL_DAYS,
+        _ => 0,
+    };
     if let Some(end) = &lic.paid_through
-        && today > end.as_str()
+        && today > days_after(end, slack).as_str()
     {
+        if lic.plan.id == TRIAL_PLAN {
+            return Err(refuse(
+                "trial_ended",
+                format!("Your free trial ended on {end}. Buy a licence to carry on."),
+            ));
+        }
         return Err(refuse(
             "licence_expired",
             format!("The licence ran through {end}. Renew to continue."),

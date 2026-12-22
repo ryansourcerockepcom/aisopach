@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type Me, type Plan, checkout, dollars, me } from "../live/api.ts";
+import { longDay } from "../exportgate.ts";
 import type { Session } from "../live/auth.ts";
 import { Bots } from "./Bots.tsx";
 import type { Passkey, Profile } from "../../../../services/lambdas/shared-auth/ui/src/client.ts";
@@ -86,14 +87,31 @@ export function Account({
             <h2>Licence</h2>
             {lic ? (
               <>
+                {lic.plan.id === "trial" && lic.paid_through ? (
+                  <p>
+                    {info.entitled
+                      ? `Free trial, through ${longDay(lic.paid_through)}. After that you need a licence to get into your account.`
+                      : `Your free trial ended on ${longDay(lic.paid_through)}.`}
+                  </p>
+                ) : (
                 <p>
                   {lic.plan.name}, {lic.status.replace("_", " ")}
                   {lic.paid_through ? `, ${lic.plan.id === "free" ? "free" : "paid"} through ${lic.paid_through}` : ""}
                 </p>
-                <p className="muted">
-                  {lic.seats} seat{lic.seats === 1 ? "" : "s"}, {info.users} in
-                  use.
-                </p>
+                )}
+                {info.access?.state === "grace" && (
+                  <p className="warn">
+                    This licence has ended, so importing, exporting and printing are off.
+                    {info.access.until &&
+                      ` Renew by ${longDay(info.access.until)}, or your access will be blocked and your account and data can be deleted.`}
+                  </p>
+                )}
+                {lic.plan.id !== "trial" && (
+                  <p className="muted">
+                    {lic.seats} seat{lic.seats === 1 ? "" : "s"}, {info.users} in
+                    use.
+                  </p>
+                )}
               </>
             ) : (
               <p className="muted">
@@ -103,7 +121,7 @@ export function Account({
             {info.isAdmin && (
               <p className="muted small">You are the admin: the app is yours to use without a licence.</p>
             )}
-            {!info.entitled && <Plans plans={info.plans ?? (info.plan ? [info.plan] : [])} busy={busy} buy={buy} />}
+            {(!info.entitled || lic?.plan.id === "trial") && !info.isAdmin && <Plans plans={info.plans ?? (info.plan ? [info.plan] : [])} busy={busy} buy={buy} />}
             {info.entitled && info.products && !info.products.reserves && (
               <p className="muted small">
                 Your plan opens PayZone. AIsopach Reserves includes PayZone: to move up, cancel the PayZone plan under

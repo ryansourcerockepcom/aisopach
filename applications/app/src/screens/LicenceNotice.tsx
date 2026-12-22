@@ -1,13 +1,20 @@
-import { useEffect, useSyncExternalStore } from "react";
-import { closeNotice, forgetLicence, gateNow, onGate } from "../exportgate.ts";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { closeNotice, daysTo, gateNow, guardImports, longDay, onGate } from "../exportgate.ts";
 import { me } from "../live/api.ts";
 import type { Session } from "../live/auth.ts";
+import { Account } from "./Account.tsx";
 
 const HOUR = 3_600_000;
 
-/** Keeps the licence's standing current while the app is open, and says why when an export or print is stopped. */
+/**
+ * Keeps the licence's standing current while the app is open. Once a licence has ended it says so at every sign-in, with
+ * the last day to renew, and again when an import, export or print is stopped.
+ */
 export function LicenceNotice({ session, onAccount }: { session: Session; onAccount: () => void }) {
-  const { ended, asked } = useSyncExternalStore(onGate, gateNow);
+  const { state, why, until, notice } = useSyncExternalStore(onGate, gateNow);
+  // Back from paying: Stripe's word can take a few seconds to reach the account, so ask often for a couple of minutes.
+  const [paid] = useState(() => new URLSearchParams(location.search).get("checkout") === "done");
+  useEffect(() => guardImports(document), []);
   // A licence can run out, or be renewed in another tab, while this one stays open. `me` notes each answer.
   useEffect(() => {
     let last = Date.now();
@@ -18,22 +25,31 @@ export function LicenceNotice({ session, onAccount }: { session: Session; onAcco
     };
     const t = setInterval(check, HOUR / 6);
     document.addEventListener("visibilitychange", check);
-    void me(session).catch(() => {});
     return () => {
       clearInterval(t);
       document.removeEventListener("visibilitychange", check);
-      forgetLicence();
     };
   }, [session]);
+  const over = state !== "open";
+  useEffect(() => {
+    if (!paid || !over) return;
+    let n = 0;
+    const t = setInterval(() => {
+      if (++n > 40) clearInterval(t);
+      else void me(session).catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [paid, over, session]);
   // Just renewed? Ask again before turning someone away; a good licence closes the notice by itself.
   useEffect(() => {
-    if (!asked) return;
-    void me(session).catch(() => {});
+    if (!notice) return;
+    if (notice === "stopped") void me(session).catch(() => {});
     const k = (e: KeyboardEvent) => e.key === "Escape" && closeNotice();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [asked, session]);
-  if (!ended || !asked) return null;
+  }, [notice, session]);
+  if (state !== "grace" || !notice || (paid && notice === "sign-in")) return null;
+  const left = until ? daysTo(until) : null;
   return (
     <div
       className="modal"
@@ -43,12 +59,23 @@ export function LicenceNotice({ session, onAccount }: { session: Session; onAcco
       onMouseDown={(e) => e.target === e.currentTarget && closeNotice()}
     >
       <div className="modal-box licencenotice">
-        <h2>Exporting and printing need a current licence</h2>
-        <p>{ended}</p>
-        <p className="muted">Your projects are safe, and you can still open and edit them.</p>
+        <h2>{notice === "stopped" ? "Importing, exporting and printing need a current licence" : "Your licence has ended"}</h2>
+        {until ? (
+          <p>
+            <b>
+              Renew by {longDay(until)} ({left ? `${left} day${left === 1 ? "" : "s"} left` : "today is the last day"}).
+            </b>{" "}
+            After that your access will be blocked, and your account and data can be deleted.
+          </p>
+        ) : (
+          <p>{why}</p>
+        )}
+        <p className="muted">
+          Until you renew, you can open and edit your projects, but importing, exporting and printing are off.
+        </p>
         <div className="row end">
           <button type="button" onClick={closeNotice}>
-            Close
+            Not now
           </button>
           <button
             type="button"
@@ -63,6 +90,32 @@ export function LicenceNotice({ session, onAccount }: { session: Session; onAcco
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** All that opens once a trial, or the days to renew a licence, have run out: why, and the account page to buy on. */
+export function LockedScreen({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+  const { why } = useSyncExternalStore(onGate, gateNow);
+  return (
+    <div className="shell">
+      <header className="top">
+        <div className="brand">
+          <img src="/mark.svg" alt="" width={28} height={28} />
+          <span className="word">
+            <b>AI</b>sopach
+          </span>
+          <span className="product">Forecast</span>
+        </div>
+      </header>
+      <main className="page" id="content" tabIndex={-1}>
+        <section className="panel lockedpanel" role="status">
+          <h1>Your account is locked</h1>
+          <p>{why}</p>
+          <p className="muted">You get back in as soon as you have a licence. Choose a plan below.</p>
+        </section>
+        <Account session={session} onSignOut={onSignOut} />
+      </main>
     </div>
   );
 }

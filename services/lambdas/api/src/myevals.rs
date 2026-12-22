@@ -32,6 +32,15 @@ fn summary(v: &Value) -> Value {
     })
 }
 
+/// Erases every evaluation a person has saved; returns how many.
+pub async fn erase_all<S: Store>(store: &S, user: &str) -> Result<usize, String> {
+    let all = store.docs(&pk(user), "EVAL#").await?;
+    for (k, _, _) in &all {
+        store.delete_doc(&pk(user), k).await?;
+    }
+    Ok(all.len())
+}
+
 pub async fn route<S: Store + Sync>(store: &S, caller: &Caller, req: &Req, path: &str) -> Resp {
     match run(store, caller, req, path).await {
         Ok(r) => r,
