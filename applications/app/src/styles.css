@@ -5065,6 +5065,15 @@ ul.checks { list-style: none; padding-left: 0; }
 .licencenotice {
   width: min(480px, 94vw);
 }
+.lockedpanel {
+  margin-bottom: 16px;
+}
+.trialdays {
+  margin-left: 8px;
+  color: #ffb000;
+  font-weight: 600;
+  white-space: nowrap;
+}
 @media print {
   html[data-licence-ended] body > * {
     display: none !important;

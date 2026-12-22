@@ -89,6 +89,17 @@ impl Store for Mem {
             .insert(l.tenant_id.clone(), l.clone());
         Ok(())
     }
+    async fn licences(&self) -> Result<Vec<Licence>, String> {
+        Ok(self.licences.lock().unwrap().values().cloned().collect())
+    }
+    async fn put_first_licence(&self, l: &Licence) -> Result<bool, String> {
+        let mut m = self.licences.lock().unwrap();
+        if m.contains_key(&l.tenant_id) {
+            return Ok(false);
+        }
+        m.insert(l.tenant_id.clone(), l.clone());
+        Ok(true)
+    }
     async fn ledger(&self, t: &str) -> Result<Ledger, String> {
         Ok(self
             .ledgers
@@ -337,7 +348,8 @@ async fn signed_out_and_unlicensed_callers_are_refused_before_anything_runs() {
         (402, Some("no_licence"))
     );
     let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("t1"))).await;
-    assert_eq!(me.body["entitled"], false);
+    // Opening the app is what starts the free trial.
+    assert_eq!(me.body["licence"]["plan"]["id"], "trial");
     assert_eq!(me.body["isAdmin"], false);
     assert_eq!(me.body["plan"]["price_cents"], 19_900);
 }
@@ -2374,10 +2386,10 @@ async fn a_free_licence_waits_for_an_email_and_comes_with_a_copy_of_a_project() 
         409
     );
 
-    // Someone else gets nothing, even with the email in their token: only the verified profile counts.
+    // Someone else gets only the trial, even with the email in their token: only the verified profile counts.
     let mut other = by("other", "GET", "/v1/me");
     other.caller.as_mut().unwrap().email = Some("friend@example.com".into());
-    assert_eq!(go(other).await.body["entitled"], false);
+    assert_eq!(go(other).await.body["licence"]["plan"]["id"], "trial");
 
     // The person signs up: their first project list already has the copy, and they are licensed.
     s.emails
@@ -2557,4 +2569,236 @@ async fn bad_and_repeated_access_requests_send_nothing() {
     let r = crate::access::route(&s, &m, &access_req("late@firm.com")).await;
     assert_eq!(r.status, 429);
     assert_eq!(m.sent.lock().unwrap().len(), crate::access::PER_DAY);
+}
+
+#[tokio::test]
+async fn a_new_person_gets_one_14_day_trial_then_everything_shuts_until_they_buy() {
+    let (c, s, o, p) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let on = |day: &str, method: &str, path: &str, body: &str| {
+        let mut r = req(method, path, body, Some("new"));
+        r.today = day.into();
+        r
+    };
+    let upload = r#"{"name":"a.xlsx","bytes":10}"#;
+    // The first look starts it; it opens everything a licence does.
+    let me = route(&c, &s, &o, &p, &s, &on("2026-12-17", "GET", "/v1/me", "")).await;
+    assert_eq!(me.body["entitled"], true);
+    assert_eq!(me.body["licence"]["plan"]["id"], "trial");
+    assert_eq!(me.body["licence"]["paid_through"], "2026-12-31");
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &on("2026-12-31", "POST", "/v1/uploads", upload),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &on("2026-12-31", "GET", "/v1/projects", ""),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+
+    // The day after, it is over, and coming back does not start another.
+    let me = route(&c, &s, &o, &p, &s, &on("2027-01-01", "GET", "/v1/me", "")).await;
+    assert_eq!(me.status, 200);
+    assert_eq!(me.body["entitled"], false);
+    assert_eq!(me.body["reason"]["code"], "trial_ended");
+    assert_eq!(me.body["access"]["state"], "locked");
+    for (m, path, body) in [
+        ("GET", "/v1/projects", ""),
+        ("GET", "/v1/projects/p1", ""),
+        ("POST", "/v1/projects/p1/upload", "{}"),
+        ("GET", "/v1/teams", ""),
+        ("GET", "/v1/evaluations", ""),
+    ] {
+        let r = route(&c, &s, &o, &p, &s, &on("2027-01-01", m, path, body)).await;
+        assert_eq!(
+            (r.status, &r.body["code"]),
+            (402, &json!("locked")),
+            "{m} {path}"
+        );
+    }
+    // They can still buy and still ask for help.
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &on(
+            "2027-01-01",
+            "POST",
+            "/v1/billing/checkout",
+            r#"{"product":"licence"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &on("2027-01-01", "GET", "/v1/requests/mine", ""),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+
+    // Buying opens it all again.
+    let lic = account::licence_from_checkout("new", c.plan.as_ref().unwrap(), "2027-01-01", 1);
+    s.put_licence(&lic.unwrap()).await.unwrap();
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &on("2027-01-01", "GET", "/v1/projects", ""),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+}
+
+#[tokio::test]
+async fn a_trial_never_replaces_a_licence_and_a_free_licence_replaces_a_trial() {
+    let (c, s, o, p) = (
+        cfg(Term::Annual, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    // A bought licence that ran out gets no trial. For 30 days its projects still open, but no file comes in.
+    let old = account::licence_from_checkout("old", c.plan.as_ref().unwrap(), "2025-12-15", 1);
+    s.put_licence(&old.unwrap()).await.unwrap();
+    let on = |day: &str, method: &str, path: &str, body: &str| {
+        let mut r = req(method, path, body, Some("old"));
+        r.today = day.into();
+        r
+    };
+    let me = route(&c, &s, &o, &p, &s, &on("2026-12-20", "GET", "/v1/me", "")).await;
+    assert_eq!(me.body["reason"]["code"], "licence_expired");
+    assert_eq!(
+        me.body["access"],
+        json!({ "state": "grace", "until": "2027-01-13" })
+    );
+    let up = r#"{"name":"a.xlsx","bytes":10}"#;
+    let r = route(
+        &c,
+        &s,
+        &o,
+        &p,
+        &s,
+        &on("2026-12-20", "POST", "/v1/uploads", up),
+    )
+    .await;
+    assert_eq!(r.status, 402);
+    for (day, status) in [("2027-01-13", 200), ("2027-01-14", 402)] {
+        let r = route(&c, &s, &o, &p, &s, &on(day, "GET", "/v1/projects", "")).await;
+        assert_eq!(r.status, status, "{day}");
+    }
+    // The admin gets none.
+    let mut a = req("GET", "/v1/me", "", Some("admin-sub"));
+    a.caller.as_mut().unwrap().user_id = "admin-sub".into();
+    let me = route(&c, &s, &o, &p, &s, &a).await;
+    assert_eq!(me.body["licence"], Value::Null);
+
+    // On a trial when the admin gives them a free licence: the next visit takes it up.
+    s.emails
+        .lock()
+        .unwrap()
+        .insert("u1".into(), "pat@example.com".into());
+    route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("new"))).await;
+    let mut g = req(
+        "POST",
+        "/v1/admin/free",
+        r#"{"email":"pat@example.com"}"#,
+        Some("admin-sub"),
+    );
+    g.caller.as_mut().unwrap().user_id = "admin-sub".into();
+    assert_eq!(route(&c, &s, &o, &p, &s, &g).await.status, 200);
+    let me = route(&c, &s, &o, &p, &s, &req("GET", "/v1/me", "", Some("new"))).await;
+    assert_eq!(me.body["licence"]["plan"]["id"], "free");
+}
+
+#[tokio::test]
+async fn the_admin_erases_an_account_only_after_its_days_to_renew() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    // u1's licence ran through 2026-11-14; 30 days to renew end 2026-12-14. u2 is still in theirs.
+    for (t, from) in [("u1", "2026-10-15"), ("u2", "2026-11-10")] {
+        let l = account::licence_from_checkout(t, c.plan.as_ref().unwrap(), from, 1).unwrap();
+        s.put_licence(&l).await.unwrap();
+    }
+    s.emails
+        .lock()
+        .unwrap()
+        .insert("u1".into(), "pat@example.com".into());
+    for u in ["u1", "u2"] {
+        let saved = json!({ "id": "p1", "name": "Mine", "version": 2, "key": format!("projects/users/{u}/p1/v2.json"),
+            "bytes": 5, "wells": 1, "savedAt": 1, "history": [format!("projects/users/{u}/p1/v1.json")] });
+        let pk = format!("USERPROJ#{u}");
+        s.put_doc(&pk, "PROJ#p1", &saved.to_string(), 2, crate::Expect::Any)
+            .await
+            .unwrap();
+    }
+    let me = &admin_req("GET", "/v1/admin/ended", "");
+    let r = route(&c, &s, &o, &p, &s, me).await;
+    assert_eq!(r.body["ended"][0]["email"], "pat@example.com");
+    assert_eq!(r.body["ended"][0]["locked"], true);
+    assert_eq!(r.body["ended"][1]["locked"], false);
+
+    let del = |t: &str| {
+        let b = json!({ "tenantId": t }).to_string();
+        admin_req("POST", "/v1/admin/ended/delete", &b)
+    };
+    // Still in the days to renew, a company, or someone who is not the admin: nothing goes.
+    assert_eq!(route(&c, &s, &o, &p, &s, &del("u2")).await.status, 409);
+    assert_eq!(route(&c, &s, &o, &p, &s, &del("nobody")).await.status, 409);
+    assert_eq!(route(&c, &s, &o, &p, &s, &del("CO#acme")).await.status, 400);
+    let mut other = del("u1");
+    other.caller.as_mut().unwrap().user_id = "u9".into();
+    assert_eq!(route(&c, &s, &o, &p, &s, &other).await.status, 403);
+    assert!(o.0.lock().unwrap().is_empty());
+
+    let r = route(&c, &s, &o, &p, &s, &del("u1")).await;
+    assert_eq!((r.status, &r.body["projects"]), (200, &json!(1)));
+    let gone: Vec<String> = {
+        let mut g: Vec<_> = o.0.lock().unwrap().keys().cloned().collect();
+        g.sort();
+        g
+    };
+    assert_eq!(
+        gone,
+        [
+            "deleted:projects/users/u1/p1/v1.json",
+            "deleted:projects/users/u1/p1/v2.json"
+        ]
+    );
+    assert!(crate::myprojects::list(&s, "u1").await.unwrap().is_empty());
+    assert_eq!(crate::myprojects::list(&s, "u2").await.unwrap().len(), 1);
+    let r = route(&c, &s, &o, &p, &s, me).await;
+    assert_eq!(r.body["ended"][0]["erasedAt"], NOW);
+    // The ended licence stays, so signing in again starts no trial.
+    let mut again = req("GET", "/v1/me", "", Some("u1"));
+    again.now_s += 1;
+    let r = route(&c, &s, &o, &p, &s, &again).await;
+    assert_eq!(r.body["access"]["state"], "locked");
 }
