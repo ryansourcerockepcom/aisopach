@@ -791,3 +791,34 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .module[data-mod="discover"] .btn-ghost:hover { border-color: #ff9590; color: #ff9590; }
 #market { --phos: var(--mod-discover); --phos-d: #992a2a; --phos-g: #4d1616; }
 #market .eyebrow { color: #ff7a75; }
+
+/* ---- Discover: photography and step drawings ---- */
+.disc-hero { padding-top: clamp(80px, 9vw, 150px); padding-bottom: clamp(64px, 7vw, 110px); }
+.bg-photo.seis img { opacity: .95; }
+.disc-hero .hero-panel { background: rgba(10, 20, 22, .78); }
+.chap-photo { min-height: clamp(340px, 34vw, 520px); display: flex; align-items: flex-end; background: var(--ink-0); }
+.chap-photo > .wrap { width: 100%; }
+.bg-photo.ridge img { top: -22%; height: 144%; opacity: .85; -webkit-mask-image: none; mask-image: none; filter: hue-rotate(-14deg) saturate(1.15); }
+.bg-photo.ridge::after { background: linear-gradient(180deg, rgba(4,9,10,.15) 0%, rgba(4,9,10,.1) 40%, rgba(4,9,10,.88) 100%); }
+.chap-photo .chap-l, .chap-photo .chap-nav a { color: var(--white); }
+.chap-photo .chap-k { color: var(--white); }
+.chap-photo .tag { background: rgba(4, 9, 10, .75); }
+.chap-photo .mod-n { background: rgba(4, 9, 10, .7); }
+.xsec { margin: clamp(36px, 4vw, 56px) 0 clamp(12px, 2vw, 28px); }
+.xsec svg { display: block; width: 100%; height: clamp(400px, 46vw, 640px); border: 1px solid var(--rule); border-radius: 14px; }
+.xsec figcaption { margin-top: 14px; font-size: 14px; line-height: 1.6; color: var(--fog); }
+.motion-on .xs-pay { animation: xs-pulse 5s ease-in-out infinite; }
+@keyframes xs-pulse { 50% { fill-opacity: .68; } }
+.pipe-cap { flex-wrap: wrap; }
+.pipe-cap > div:nth-child(2) { flex: 1 1 260px; }
+.pipe-art { flex: 1 1 100%; }
+.pipe-art svg { display: block; width: 100%; height: auto; }
+.motion-on .scan { animation: scan-down 4.5s linear infinite; }
+@keyframes scan-down { to { transform: translateY(248px); } }
+@media (min-width: 761px) {
+  .pipe-cap { flex-wrap: nowrap; }
+  .pipe-art { flex: 0 1 52%; }
+  .motion-on .pipe-captions { min-height: clamp(260px, 30vw, 400px); }
+}
+@media (min-width: 761px) and (max-height: 760px) { .pipe-art { flex-basis: 36%; } .motion-on .pipe-captions { min-height: 240px; } .pipe-sticky { gap: 16px; } .pipe > div { padding: 18px 22px; } }
+@media (prefers-reduced-motion: reduce) { .xs-pay, .scan { animation: none !important; } }

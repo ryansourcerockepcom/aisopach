@@ -236,7 +236,7 @@ function Home({ session, isAdmin, list, onOpen, onRemove }: { session: Session |
       <section className="pzhero">
         <div>
           <h1>
-            Drop the data room. <span className="gold">Find the pay.</span>
+            Drop in the data room. <span className="gold">Know what to bid.</span>
           </h1>
           <p>
             Put in everything the seller sent, in whatever form it came: check stubs, production reports, spreadsheets, leases, unit designations,
@@ -249,7 +249,7 @@ function Home({ session, isAdmin, list, onOpen, onRemove }: { session: Session |
             <b>1</b> Drop the files
           </li>
           <li>
-            <b>2</b> See the price before it runs
+            <b>2</b> See what it costs before it runs
           </li>
           <li>
             <b>3</b> Get the dashboard, memo and workbook
