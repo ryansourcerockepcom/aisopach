@@ -2803,11 +2803,11 @@ async fn the_admin_erases_an_account_only_after_its_days_to_renew() {
     assert_eq!(r.body["access"]["state"], "locked");
 }
 
-// ---------- Ledgerock ----------
+// ---------- Corestake ----------
 
 #[derive(Default)]
 struct Post(Mutex<Vec<[String; 5]>>);
-impl crate::ledgerock::HolderMail for Post {
+impl crate::corestake::HolderMail for Post {
     async fn send_to(&self, n: &str, to: &str, re: &str, s: &str, t: &str) -> Result<(), String> {
         if to.starts_with("bounce") {
             return Err("refused".into());
@@ -2856,7 +2856,7 @@ impl Lr {
     async fn save(&self, base: u64, hashes: &[&str]) -> Resp {
         self.go(
             "POST",
-            "/v1/ledgerock/lr-1",
+            "/v1/corestake/lr-1",
             json!({ "baseVersion": base, "book": lr_book(hashes) }),
         )
         .await
@@ -2864,14 +2864,14 @@ impl Lr {
     async fn send(&self, message: &str, to: &str) -> Resp {
         let r = self.at(
             "POST",
-            "/v1/ledgerock/lr-1/send",
+            "/v1/corestake/lr-1/send",
             json!({ "message": message, "replyTo": "ir@redmesa.example", "emails": [{
                 "holder": "h-1", "to": to, "subject": "Notice\r\nBcc: x@y.z", "text": "Dear Jane",
                 "packet": { "name": "Jane", "messages": [{ "id": message }],
                     "ballots": [{ "id": "v-1", "closes": "2026-12-20", "proposals": [{ "id": "a" }, { "id": "b" }] },
                                 { "id": "v-old", "closes": "2026-12-01", "proposals": [{ "id": "a" }] }] } }] }),
         );
-        crate::ledgerock::send(&self.c, &self.s, &self.m, &r, "lr-1").await
+        crate::corestake::send(&self.c, &self.s, &self.m, &r, "lr-1").await
     }
     /// The token in the last email sent.
     fn token(&self) -> String {
@@ -2882,11 +2882,11 @@ impl Lr {
     }
     async fn holder(&self, token: &str, mut body: Value) -> Resp {
         body["token"] = json!(token);
-        crate::ledgerock::holder(
+        crate::corestake::holder(
             &self.s,
             &req(
                 "POST",
-                crate::ledgerock::HOLDER_PATH,
+                crate::corestake::HOLDER_PATH,
                 &body.to_string(),
                 None,
             ),
@@ -2907,7 +2907,7 @@ async fn a_company_record_can_be_added_to_but_its_history_never_rewritten() {
     }
     let r = l.save(1, &["a", "b", "c"]).await;
     assert_eq!((r.status, &r.body["version"]), (200, &json!(2)));
-    let r = l.go("GET", "/v1/ledgerock/lr-1", Value::Null).await;
+    let r = l.go("GET", "/v1/corestake/lr-1", Value::Null).await;
     assert_eq!(r.body["book"]["entries"].as_array().unwrap().len(), 3);
     // Links that do not follow on are refused even in a first save.
     let mut b = lr_book(&["a", "b"]);
@@ -2916,7 +2916,7 @@ async fn a_company_record_can_be_added_to_but_its_history_never_rewritten() {
     let r = l
         .go(
             "POST",
-            "/v1/ledgerock/lr-2",
+            "/v1/corestake/lr-2",
             json!({ "baseVersion": 0, "book": b }),
         )
         .await;
@@ -2928,7 +2928,7 @@ async fn a_company_record_can_be_added_to_but_its_history_never_rewritten() {
         &l.o,
         &l.p,
         &l.s,
-        &req("GET", "/v1/ledgerock/lr-1", "", Some("t9")),
+        &req("GET", "/v1/corestake/lr-1", "", Some("t9")),
     )
     .await;
     assert_eq!(r.status, 404);
@@ -2937,7 +2937,7 @@ async fn a_company_record_can_be_added_to_but_its_history_never_rewritten() {
 #[tokio::test]
 async fn old_saves_are_deleted_and_a_deleted_company_stays_deleted() {
     let l = Lr::new();
-    for v in 0..(crate::ledgerock::KEEP as u64 + 3) {
+    for v in 0..(crate::corestake::KEEP as u64 + 3) {
         assert_eq!(l.save(v, &["a"]).await.status, 200);
     }
     let gone = |l: &Lr| {
@@ -2950,18 +2950,18 @@ async fn old_saves_are_deleted_and_a_deleted_company_stays_deleted() {
     };
     assert_eq!(gone(&l), 3);
     assert_eq!(
-        l.go("DELETE", "/v1/ledgerock/lr-1", Value::Null)
+        l.go("DELETE", "/v1/corestake/lr-1", Value::Null)
             .await
             .status,
         200
     );
     assert_eq!(
-        l.go("GET", "/v1/ledgerock/lr-1", Value::Null).await.status,
+        l.go("GET", "/v1/corestake/lr-1", Value::Null).await.status,
         404
     );
     assert_eq!(l.save(24, &["a"]).await.status, 410);
     assert_eq!(
-        crate::ledgerock::erase_all(&l.s, &l.o, "admin-sub").await,
+        crate::corestake::erase_all(&l.s, &l.o, "admin-sub").await,
         Ok(1)
     );
     assert!(l.s.docs.lock().unwrap().is_empty());
@@ -3028,7 +3028,7 @@ async fn a_holder_gets_one_email_and_what_they_do_reaches_the_company() {
         json!({ "do": "write", "kind": "payment", "text": "Where is my check?" }),
     )
     .await;
-    let r = l.go("GET", "/v1/ledgerock/lr-1/inbox", Value::Null).await;
+    let r = l.go("GET", "/v1/corestake/lr-1/inbox", Value::Null).await;
     let ev = r.body["events"].as_array().unwrap();
     // One open a day, one receipt, one vote, one question.
     let mut did: Vec<&str> = ev.iter().map(|e| e["do"].as_str().unwrap()).collect();
@@ -3036,9 +3036,9 @@ async fn a_holder_gets_one_email_and_what_they_do_reaches_the_company() {
     assert_eq!(did, ["ack", "open", "vote", "write"]);
     assert!(ev.iter().all(|e| e["holder"] == "h-1"));
     let ids: Vec<&Value> = ev.iter().map(|e| &e["id"]).collect();
-    l.go("POST", "/v1/ledgerock/lr-1/inbox", json!({ "done": ids }))
+    l.go("POST", "/v1/corestake/lr-1/inbox", json!({ "done": ids }))
         .await;
-    let r = l.go("GET", "/v1/ledgerock/lr-1/inbox", Value::Null).await;
+    let r = l.go("GET", "/v1/corestake/lr-1/inbox", Value::Null).await;
     assert_eq!(r.body["events"], json!([]));
 }
 
@@ -3054,13 +3054,13 @@ async fn holder_links_expire_end_when_revoked_and_are_capped() {
         &json!({ "token": t, "do": "view" }).to_string(),
         None,
     );
-    late.now_s += (crate::ledgerock::PAGE_DAYS + 1) * 86_400;
-    assert_eq!(crate::ledgerock::holder(&l.s, &late).await.status, 404);
+    late.now_s += (crate::corestake::PAGE_DAYS + 1) * 86_400;
+    assert_eq!(crate::corestake::holder(&l.s, &late).await.status, 404);
     for wrong in ["", "abc", &"0".repeat(64), &"é".repeat(32)] {
         assert_eq!(l.holder(wrong, json!({ "do": "view" })).await.status, 404);
     }
     let mut last = 200;
-    for _ in 0..=crate::ledgerock::ACTS_PER_DAY {
+    for _ in 0..=crate::corestake::ACTS_PER_DAY {
         last = l
             .holder(&t, json!({ "do": "consent", "yes": true }))
             .await
@@ -3069,7 +3069,7 @@ async fn holder_links_expire_end_when_revoked_and_are_capped() {
     assert_eq!(last, 429);
     l.go(
         "POST",
-        "/v1/ledgerock/lr-1/revoke",
+        "/v1/corestake/lr-1/revoke",
         json!({ "holder": "h-1" }),
     )
     .await;
@@ -3084,7 +3084,7 @@ async fn holder_links_expire_end_when_revoked_and_are_capped() {
     assert_eq!(l.send("m-3", "not an email").await.status, 400);
     // Deleting the company shuts its holders' pages.
     let t = l.token();
-    l.go("DELETE", "/v1/ledgerock/lr-1", Value::Null).await;
+    l.go("DELETE", "/v1/corestake/lr-1", Value::Null).await;
     assert_eq!(l.holder(&t, json!({ "do": "view" })).await.status, 404);
 }
 
@@ -3092,10 +3092,10 @@ async fn holder_links_expire_end_when_revoked_and_are_capped() {
 async fn sending_needs_a_licence_and_a_trial_sends_few() {
     let l = Lr::new();
     let send = |tenant: Option<&str>, n: usize| {
-        req("POST", "/v1/ledgerock/lr-1/send", &json!({ "message": format!("m-{n}"), "replyTo": "a@b.example",
+        req("POST", "/v1/corestake/lr-1/send", &json!({ "message": format!("m-{n}"), "replyTo": "a@b.example",
             "emails": (0..20).map(|i| json!({ "holder": format!("h-{i}"), "to": "j@x.example", "subject": "S", "text": "T", "packet": {} })).collect::<Vec<_>>() }).to_string(), tenant)
     };
-    let go = async |r: &Req| crate::ledgerock::send(&l.c, &l.s, &l.m, r, "lr-1").await;
+    let go = async |r: &Req| crate::corestake::send(&l.c, &l.s, &l.m, r, "lr-1").await;
     assert_eq!(go(&send(None, 0)).await.status, 401);
     assert_eq!(go(&send(Some("u1"), 0)).await.status, 402);
     // The first visit starts the trial.
@@ -3115,7 +3115,7 @@ async fn sending_needs_a_licence_and_a_trial_sends_few() {
         &l.o,
         &l.p,
         &l.s,
-        &req("POST", "/v1/ledgerock/lr-1", &body, Some("u1")),
+        &req("POST", "/v1/corestake/lr-1", &body, Some("u1")),
     )
     .await;
     assert_eq!(r.status, 200);

@@ -5084,7 +5084,7 @@ ul.checks { list-style: none; padding-left: 0; }
   }
 }
 
-/* ---------- Ledgerock: a company's ownership record. Its own dark-and-violet look whatever the app's skin, the way
+/* ---------- Corestake: a company's ownership record. Its own dark-and-violet look whatever the app's skin, the way
    PayZone has gold. ---------- */
 :root:root:root .lrbtn {
   background: linear-gradient(180deg, #2b2338 0%, #14101c 100%);

@@ -2,14 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { download } from "../../exportgate.ts";
-import { INQUIRY_DAYS, inquiryDue } from "../../ledgerock/compliance.ts";
-import { inOrder } from "../../ledgerock/ledger.ts";
-import { type Audience, audience, BLANKS, channelFor, compose, type Context, describe, EVERYONE, fill, type Filter, FILTERS, problemsWith, subjectOf, TEMPLATES, unknownBlanks, values } from "../../ledgerock/messages.ts";
-import type { Inquiry, Ledgerbook, Message, MessageState } from "../../ledgerock/model.ts";
-import { lettersPdf } from "../../ledgerock/output.ts";
-import { packetFor } from "../../ledgerock/portal.ts";
-import { nameOf, RELATION, STATE } from "../../ledgerock/reports.ts";
-import { BATCH, sendEmails } from "../../ledgerock/server.ts";
+import { INQUIRY_DAYS, inquiryDue } from "../../corestake/compliance.ts";
+import { inOrder } from "../../corestake/ledger.ts";
+import { type Audience, audience, BLANKS, channelFor, compose, type Context, describe, EVERYONE, fill, type Filter, FILTERS, problemsWith, subjectOf, TEMPLATES, unknownBlanks, values } from "../../corestake/messages.ts";
+import type { Inquiry, Ledgerbook, Message, MessageState } from "../../corestake/model.ts";
+import { lettersPdf } from "../../corestake/output.ts";
+import { packetFor } from "../../corestake/portal.ts";
+import { nameOf, RELATION, STATE } from "../../corestake/reports.ts";
+import { BATCH, sendEmails } from "../../corestake/server.ts";
 import { ApiError } from "../../live/api.ts";
 import { type Ctx, Empty, Field, N, Pick, slug, Tag, Text, Tick, Why } from "./ui.tsx";
 

@@ -13,7 +13,7 @@ export interface Kept {
   dirty: boolean;
 }
 type Box = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-const ROOT = "aisopach-forecast/ledgerock";
+const ROOT = "aisopach-forecast/corestake";
 const listKey = (who: string) => `${ROOT}/${who || "local"}/list`;
 const bookKey = (who: string, id: string) => `${ROOT}/${who || "local"}/book/${id}`;
 

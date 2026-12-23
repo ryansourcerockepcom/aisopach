@@ -1,4 +1,4 @@
-// Company records, holder emails and holders' pages on the server (services/lambdas/api/src/ledgerock.rs).
+// Company records, holder emails and holders' pages on the server (services/lambdas/api/src/corestake.rs).
 
 import { API_BASE, ApiError, call } from "../live/api.ts";
 import type { Session } from "../live/auth.ts";
@@ -13,7 +13,7 @@ export interface ServerBook {
   savedAt: number;
   deleted: boolean;
 }
-const R = "/v1/ledgerock";
+const R = "/v1/corestake";
 export const onServer = async (s: Session) => (await call<{ books: ServerBook[] }>(s, "GET", R)).books;
 export const fetchBook = (s: Session, id: string) => call<{ book: Ledgerbook; version: number }>(s, "GET", `${R}/${id}`);
 export const saveBook = (s: Session, b: Ledgerbook, baseVersion: number) => call<ServerBook>(s, "POST", `${R}/${b.id}`, { baseVersion, book: b });
@@ -22,7 +22,7 @@ export const inbox = async (s: Session, id: string) => (await call<{ events: Hol
 export const clearInbox = (s: Session, id: string, done: string[]) => call(s, "POST", `${R}/${id}/inbox`, { done });
 export const pushPages = (s: Session, id: string, pages: { holder: string; packet: Packet }[]) => call(s, "POST", `${R}/${id}/pages`, { pages });
 export const revokePage = (s: Session, id: string, holder: string) => call(s, "POST", `${R}/${id}/revoke`, { holder });
-/** Emails the server takes in one request (BATCH in ledgerock.rs). */
+/** Emails the server takes in one request (BATCH in corestake.rs). */
 export const BATCH = 20;
 export interface OutEmail {
   holder: string;

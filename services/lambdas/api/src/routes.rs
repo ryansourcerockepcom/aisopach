@@ -75,7 +75,7 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
         "/v1/teams",
         "/v1/evaluations",
         "/v1/projects",
-        crate::ledgerock::ROOT,
+        crate::corestake::ROOT,
     ]
     .iter()
     .any(|p| {
@@ -97,8 +97,8 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     if path == "/v1/evaluations" || path.starts_with("/v1/evaluations/") {
         return crate::myevals::route(store, caller, req, path).await;
     }
-    if path == crate::ledgerock::ROOT || path.starts_with("/v1/ledgerock/") {
-        return crate::ledgerock::route(cfg, store, objects, caller, req, path).await;
+    if path == crate::corestake::ROOT || path.starts_with("/v1/corestake/") {
+        return crate::corestake::route(cfg, store, objects, caller, req, path).await;
     }
     if path == "/v1/projects" || path.starts_with("/v1/projects/") {
         return crate::myprojects::route(store, objects, caller, req, path).await;

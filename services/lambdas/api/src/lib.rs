@@ -24,8 +24,8 @@
 //! | `POST /v1/admin/free`         | admin        | give an email a free licence and a copy of a project          |
 //! | `POST /v1/admin/free/remove`  | admin        | take a free licence back                                      |
 //!
-//! | `/v1/ledgerock…`              | signed in    | company ownership records, holder emails, inbox (`ledgerock`)  |
-//! | `POST /v1/holder`             | a page link  | one shareholder's own page (`ledgerock::holder`)              |
+//! | `/v1/corestake…`              | signed in    | company ownership records, holder emails, inbox (`corestake`)  |
+//! | `POST /v1/holder`             | a page link  | one shareholder's own page (`corestake::holder`)              |
 //!
 //! Every `/v1/admin/` path is refused before routing unless the caller's `sub` is in `Config::admins`.
 
@@ -33,10 +33,10 @@ pub mod access;
 pub mod admin;
 pub mod assist;
 pub mod aws;
+pub mod corestake;
 pub mod ended;
 pub mod feedback;
 pub mod free;
-pub mod ledgerock;
 pub mod myevals;
 pub mod myprojects;
 pub mod payzone;

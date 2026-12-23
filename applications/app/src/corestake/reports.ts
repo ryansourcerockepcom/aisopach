@@ -1,4 +1,4 @@
-// Every report Ledgerock makes. A report is a table worked out from the ledger as of a date, so any of them can be run
+// Every report Corestake makes. A report is a table worked out from the ledger as of a date, so any of them can be run
 // for any day in the past and come out as it stood. output.ts turns them into PDF, Excel and CSV.
 
 import { subjectOf } from "./messages.ts";

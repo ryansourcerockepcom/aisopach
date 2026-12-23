@@ -1,14 +1,14 @@
 // A holder's own page, opened from the link in their email with no account: their statement, their votes, payments and
-// messages, and a way to write back. Ledgerock shows the company the same page as a preview.
+// messages, and a way to write back. Corestake shows the company the same page as a preview.
 
 import { useEffect, useState } from "react";
-import { INQUIRY_DAYS } from "../../ledgerock/compliance.ts";
-import { longDate } from "../../ledgerock/dates.ts";
-import type { Choice } from "../../ledgerock/model.ts";
+import { INQUIRY_DAYS } from "../../corestake/compliance.ts";
+import { longDate } from "../../corestake/dates.ts";
+import type { Choice } from "../../corestake/model.ts";
 import { printPage } from "../../exportgate.ts";
-import { holderCall, type HolderView } from "../../ledgerock/server.ts";
+import { holderCall, type HolderView } from "../../corestake/server.ts";
 import { Disclaimer, PrintDisclaimer } from "../Disclaimer.tsx";
-import { LedgerockMark } from "./Mark.tsx";
+import { CorestakeMark } from "./Mark.tsx";
 import { Lines } from "./People.tsx";
 import { N, pct, PRODUCT, usd, Why } from "./ui.tsx";
 
@@ -152,7 +152,7 @@ export function HolderPage({ view, act }: { view: HolderView; act?: (a: Record<s
           {[p.company.contact, p.company.email, p.company.phone].filter(Boolean).join(" · ")}
         </p>
         <p className="lrby">
-          <LedgerockMark size={18} /> {p.company.name} keeps this record with AIsopach {PRODUCT}. Keep your link to yourself: anyone who has it can see your holding and vote for you.
+          <CorestakeMark size={18} /> {p.company.name} keeps this record with AIsopach {PRODUCT}. Keep your link to yourself: anyone who has it can see your holding and vote for you.
         </p>
         <Disclaimer />
       </footer>

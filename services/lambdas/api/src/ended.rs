@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::routes::{internal, refused, resp};
 use crate::teams::safe_id;
-use crate::{Caller, Expect, Objects, Req, Resp, Store, ledgerock, myevals, myprojects};
+use crate::{Caller, Expect, Objects, Req, Resp, Store, corestake, myevals, myprojects};
 
 const PK: &str = "SITE";
 const PREFIX: &str = "ERASED#";
@@ -120,7 +120,7 @@ async fn erase<S: Store, O: Objects>(
         ));
     }
     let projects = myprojects::erase_all(store, objects, &w.tenant_id, req.now_s).await?;
-    let companies = ledgerock::erase_all(store, objects, &w.tenant_id).await?;
+    let companies = corestake::erase_all(store, objects, &w.tenant_id).await?;
     let evaluations = myevals::erase_all(store, &w.tenant_id).await?;
     for (k, _, _) in store.docs(&w.tenant_id, "JOB#").await? {
         store.delete_doc(&w.tenant_id, &k).await?;

@@ -1,33 +1,33 @@
-// Ledgerock: a private company's ownership record and everything done with it. Its own place and its own violet look, like
+// Corestake: a private company's ownership record and everything done with it. Its own place and its own violet look, like
 // PayZone. This file is the frame: which company is open, keeping it saved, and taking in what holders send back.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { download, mayExport } from "../../exportgate.ts";
-import { today } from "../../ledgerock/dates.ts";
-import { demoBook, isDemo } from "../../ledgerock/demo.ts";
-import { type ImportPlan, planImport, readCsv, templateCsv } from "../../ledgerock/files.ts";
-import { failed, post } from "../../ledgerock/ledger.ts";
-import { type Company, type Ledgerbook, newBook, newId } from "../../ledgerock/model.ts";
-import type { ProjectValue } from "../../ledgerock/modeling.ts";
-import { packetFor, pageHolders, takeIn } from "../../ledgerock/portal.ts";
-import { clearInbox, deleteBook, fetchBook, inbox, onServer, pushPages, saveBook } from "../../ledgerock/server.ts";
-import { forget, keep, type Kept, kept, readBook } from "../../ledgerock/store.ts";
+import { today } from "../../corestake/dates.ts";
+import { demoBook, isDemo } from "../../corestake/demo.ts";
+import { type ImportPlan, planImport, readCsv, templateCsv } from "../../corestake/files.ts";
+import { failed, post } from "../../corestake/ledger.ts";
+import { type Company, type Ledgerbook, newBook, newId } from "../../corestake/model.ts";
+import type { ProjectValue } from "../../corestake/modeling.ts";
+import { packetFor, pageHolders, takeIn } from "../../corestake/portal.ts";
+import { clearInbox, deleteBook, fetchBook, inbox, onServer, pushPages, saveBook } from "../../corestake/server.ts";
+import { forget, keep, type Kept, kept, readBook } from "../../corestake/store.ts";
 import { ApiError, LIVE, me } from "../../live/api.ts";
 import type { Session } from "../../live/auth.ts";
 import { loadIndex } from "../../projects.ts";
 import { isZip, readXlsx } from "../../xlsxread.ts";
 import { Disclaimer } from "../Disclaimer.tsx";
-import { LedgerockMark } from "./Mark.tsx";
+import { CorestakeMark } from "./Mark.tsx";
 import { Messages } from "./Messages.tsx";
 import { Distributions, Votes } from "./Money.tsx";
 import { People } from "./People.tsx";
 import { LedgerTab, Securities, Transfers } from "./Securities.tsx";
 import { CapTab, Modeling, Overview, Reports, Setup } from "./Tools.tsx";
-import { type Aim, type Ctx, Dialog, Empty, N, Pick, PRODUCT, type Tab, Text, Why } from "./ui.tsx";
+import { LEDGER, type Aim, type Ctx, Dialog, Empty, N, Pick, PRODUCT, type Tab, Text, Why } from "./ui.tsx";
 
 const TABS: [Tab, string][] = [
   ["overview", "Overview"], ["cap", "Cap table"], ["holders", "Holders"], ["securities", "Securities"], ["transfers", "Transfers"], ["distributions", "Distributions"], ["votes", "Votes"],
-  ["messages", "Messages"], ["reports", "Reports"], ["modeling", "Modeling"], ["ledger", "Ledger"], ["setup", "Setup"],
+  ["messages", "Messages"], ["reports", "Reports"], ["modeling", "Modeling"], ["ledger", LEDGER], ["setup", "Setup"],
 ];
 type Sync = "" | "saving" | "saved" | "offline" | "conflict" | "full";
 const SAVE_AFTER = 1500;
@@ -41,7 +41,7 @@ function valued(): ProjectValue[] {
   });
 }
 
-export function LedgerockScreen({ session, onBack, onAccount }: { session: Session | null; onBack?: () => void; onAccount?: () => void }) {
+export function CorestakeScreen({ session, onBack, onAccount }: { session: Session | null; onBack?: () => void; onAccount?: () => void }) {
   const server = LIVE && !!session;
   // Records are filed by person, so nothing shows until it is known who this is.
   const [who, setWho] = useState<{ id: string; name: string } | null>(server ? null : { id: "", name: "You" });
@@ -299,7 +299,7 @@ export function LedgerockScreen({ session, onBack, onAccount }: { session: Sessi
           </button>
         )}
         <div className="lrbrand">
-          <LedgerockMark size={30} />
+          <CorestakeMark size={30} />
           <span>
             <small>AIsopach</small>
             <b>{PRODUCT}</b>
@@ -432,7 +432,7 @@ function Home({ list, open, make, by, on }: { list: Kept[]; open: (id: string) =
     <div className="lrhome">
       <section className="lrhero">
         <h1>Every share, every holder, on solid ground.</h1>
-        <p>Your cap table, a transfer desk, distributions, votes and messages to every holder, kept on a sealed ledger that shows who owned what on any day.</p>
+        <p>Your cap table, a transfer desk, distributions, votes and messages to every holder, kept on the sealed {LEDGER} ledger, which shows who owned what on any day.</p>
       </section>
       {list.length > 0 && (
         <section>

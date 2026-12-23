@@ -1,7 +1,7 @@
-//! Ledgerock: a company's ownership record kept on the server, email to its holders, and each holder's own page.
+//! Corestake: a company's ownership record kept on the server, email to its holders, and each holder's own page.
 //!
 //! A record is saved whole, like a project: one JSON object in the uploads bucket under
-//! `projects/users/<user>/ledgerock-<id>/`, its details in the accounts table. Two things are checked on every save. It
+//! `projects/users/<user>/corestake-<id>/`, its details in the accounts table. Two things are checked on every save. It
 //! must start from the version on the server, so two computers cannot overwrite each other; and its ledger must begin
 //! with exactly the entries already saved, so history can be added to but never rewritten.
 //!
@@ -30,7 +30,7 @@ use crate::routes::{entitlement, internal, refused, resp};
 use crate::teams::safe_id;
 use crate::{Caller, Config, Expect, Objects, Req, Resp, Store, is_admin};
 
-pub const ROOT: &str = "/v1/ledgerock";
+pub const ROOT: &str = "/v1/corestake";
 /// The one open route: a holder's page. Everything it needs, the token too, is in the body, so nothing reaches a log.
 pub const HOLDER_PATH: &str = "/v1/holder";
 
@@ -172,7 +172,7 @@ async fn put_saved<S: Store>(
         .await
 }
 
-/// `/v1/ledgerock` and everything under it but `/send`. Locked accounts were refused before this.
+/// `/v1/corestake` and everything under it but `/send`. Locked accounts were refused before this.
 pub async fn route<S: Store + Sync, O: Objects + Sync>(
     cfg: &Config,
     store: &S,
@@ -406,7 +406,7 @@ async fn save<S: Store, O: Objects>(
     }
     let version = s.base_version + 1;
     let key = format!(
-        "projects/users/{me}/ledgerock-{id}/v{version}-{}.json",
+        "projects/users/{me}/corestake-{id}/v{version}-{}.json",
         &uuid::Uuid::new_v4().simple().to_string()[..8]
     );
     objects.put(&key, s.book.to_string().into_bytes()).await?;
@@ -508,7 +508,7 @@ pub async fn erase_all<S: Store, O: Objects>(
                 store.delete_doc(&in_pk(user, &s.id), &e).await?;
             }
             for key in std::iter::once(&s.key).chain(&s.history) {
-                if key.starts_with(&format!("projects/users/{user}/ledgerock-")) {
+                if key.starts_with(&format!("projects/users/{user}/corestake-")) {
                     objects.delete(key).await?;
                 }
             }
@@ -521,7 +521,7 @@ pub async fn erase_all<S: Store, O: Objects>(
 
 // ---------- email ----------
 
-/// `/v1/ledgerock/<book>/send`, the id when the path is one.
+/// `/v1/corestake/<book>/send`, the id when the path is one.
 pub fn send_path(path: &str) -> Option<&str> {
     path.trim_end_matches('/')
         .strip_prefix(ROOT)?
@@ -910,13 +910,13 @@ mod tests {
 
     #[test]
     fn only_a_records_send_path_is_one() {
-        assert_eq!(send_path("/v1/ledgerock/lr-1/send"), Some("lr-1"));
-        assert_eq!(send_path("/v1/ledgerock/lr-1/send/"), Some("lr-1"));
+        assert_eq!(send_path("/v1/corestake/lr-1/send"), Some("lr-1"));
+        assert_eq!(send_path("/v1/corestake/lr-1/send/"), Some("lr-1"));
         for p in [
-            "/v1/ledgerock/send",
-            "/v1/ledgerock/a/b/send",
-            "/v1/ledgerock/lr-1",
-            "/v1/ledgerocks/a/send",
+            "/v1/corestake/send",
+            "/v1/corestake/a/b/send",
+            "/v1/corestake/lr-1",
+            "/v1/corestakes/a/send",
         ] {
             assert_eq!(send_path(p), None, "{p}");
         }

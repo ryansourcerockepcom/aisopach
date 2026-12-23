@@ -1,12 +1,14 @@
-// The small parts every Ledgerock screen is made of: fields, tables, dialogs, and what the screens share.
+// The small parts every Corestake screen is made of: fields, tables, dialogs, and what the screens share.
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { ProjectValue } from "../../ledgerock/modeling.ts";
-import type { Action, Holder, Ledgerbook } from "../../ledgerock/model.ts";
-import { type Cell, show, type Table, totalRow } from "../../ledgerock/reports.ts";
+import type { ProjectValue } from "../../corestake/modeling.ts";
+import type { Action, Holder, Ledgerbook } from "../../corestake/model.ts";
+import { type Cell, show, type Table, totalRow } from "../../corestake/reports.ts";
 import type { Session } from "../../live/auth.ts";
 
-export const PRODUCT = "Ledgerock";
+export const PRODUCT = "Corestake";
+/** The sealed ownership ledger inside it. */
+export const LEDGER = "Keystone";
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 export type Tab = "overview" | "cap" | "holders" | "securities" | "transfers" | "ledger" | "distributions" | "votes" | "messages" | "modeling" | "reports" | "setup";
 /** What a screen opens on: a holder, or a message to start. */

@@ -2,14 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { download } from "../../exportgate.ts";
-import { rule144From } from "../../ledgerock/compliance.ts";
-import { lineage, outstanding, replay, type Security, verify } from "../../ledgerock/ledger.ts";
-import type { Form, TransferRequest } from "../../ledgerock/model.ts";
-import { certificatePdf } from "../../ledgerock/output.ts";
-import { nameOf, say, SEC_KIND, secLabel, TYPE } from "../../ledgerock/reports.ts";
-import { CHECKS, complete, daysTaken, dueBy, isLate, isOpen, missing, newRequest } from "../../ledgerock/requests.ts";
+import { rule144From } from "../../corestake/compliance.ts";
+import { lineage, outstanding, replay, type Security, verify } from "../../corestake/ledger.ts";
+import type { Form, TransferRequest } from "../../corestake/model.ts";
+import { certificatePdf } from "../../corestake/output.ts";
+import { nameOf, say, SEC_KIND, secLabel, TYPE } from "../../corestake/reports.ts";
+import { CHECKS, complete, daysTaken, dueBy, isLate, isOpen, missing, newRequest } from "../../corestake/requests.ts";
 import { ACT, type Act, ActDialog, actsFor } from "./Actions.tsx";
-import { type Ctx, Dialog, Empty, HolderPick, N, Num, Pick, price, Tag, Text, Tick, usd, Why } from "./ui.tsx";
+import { LEDGER, type Ctx, Dialog, Empty, HolderPick, N, Num, Pick, price, Tag, Text, Tick, usd, Why } from "./ui.tsx";
 
 export function Securities({ c }: { c: Ctx }) {
   const { book, on } = c;
@@ -373,7 +373,7 @@ function Request({ c, r, onClose }: { c: Ctx; r: TransferRequest; onClose: () =>
                 const x = complete(book, r.id, on, c.by, { legends, form, tacks });
                 if ("why" in x) return setWhy(x.why);
                 c.replace(x);
-                c.say(`Registered. ${to?.name ?? "The new holder"} is now on the ledger.`);
+                c.say(`Registered. ${to?.name ?? "The new holder"} is now on the ${LEDGER} ledger.`);
                 onClose();
                 c.go("messages", { only: [r.toId], template: form === "book" ? "uncertificated" : "welcome" });
               }}
@@ -406,7 +406,7 @@ export function LedgerTab({ c }: { c: Ctx }) {
   return (
     <section>
       <div className="lrhead">
-        <h1>Ledger</h1>
+        <h1>{LEDGER} ledger</h1>
         <div className="lracts">
           {(["split", "authorize", "pool"] as const).map((a) => (
             <button key={a} type="button" disabled={a === "pool" ? !book.plans.length : !book.classes.length} onClick={() => setAct(a)}>

@@ -5,8 +5,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 init "$@"
 
 trust='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
-# ais-api may email only the site's owner, unless HOLDER_MAIL is on: then Ledgerock may email a company's holders, whoever
-# they are, always from SENDER_ADDRESS (daily limits in api/src/ledgerock.rs).
+# ais-api may email only the site's owner, unless HOLDER_MAIL is on: then Corestake may email a company's holders, whoever
+# they are, always from SENDER_ADDRESS (daily limits in api/src/corestake.rs).
 recipients=",\"ForAllValues:StringEquals\":{\"ses:Recipients\":[\"$ACCESS_REQUESTS_TO\"]}"
 [[ ${HOLDER_MAIL:-off} == on ]] && recipients=""
 policy=$(cat <<JSON

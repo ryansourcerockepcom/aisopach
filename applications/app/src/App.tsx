@@ -62,9 +62,9 @@ import { PortfolioScreen } from "./screens/Portfolio.tsx";
 import { NewProjectScreen } from "./screens/NewProject.tsx";
 import { moveWells } from "./org.ts";
 import { PayZoneButton, PayZoneScreen } from "./screens/PayZone.tsx";
-import { HolderSite, isHolderPath } from "./screens/ledgerock/HolderPage.tsx";
-import { LedgerockScreen } from "./screens/ledgerock/Ledgerock.tsx";
-import { LedgerockButton } from "./screens/ledgerock/Mark.tsx";
+import { HolderSite, isHolderPath } from "./screens/corestake/HolderPage.tsx";
+import { CorestakeScreen } from "./screens/corestake/Corestake.tsx";
+import { CorestakeButton } from "./screens/corestake/Mark.tsx";
 import { saveSummary, summarize } from "./portfolio.ts";
 import { everywhere } from "./everywhere.ts";
 import { PROVED } from "./engine/engine.ts";
@@ -378,14 +378,14 @@ function Projects({
     };
   }, [cloud]);
   // The app opens on the portfolio (back from a payment, it goes straight to the account page).
-  // app.aisopach.com/payzone (or ?payzone) opens PayZone itself, and /ledgerock opens Ledgerock.
-  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone" | "ledgerock" | "account">(() =>
+  // app.aisopach.com/payzone (or ?payzone) opens PayZone itself, and /corestake opens Corestake.
+  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone" | "corestake" | "account">(() =>
     new URLSearchParams(location.search).has("checkout")
       ? "account"
       : location.pathname.startsWith("/payzone") || new URLSearchParams(location.search).has("payzone")
         ? "payzone"
-        : location.pathname.startsWith("/ledgerock")
-          ? "ledgerock"
+        : location.pathname.startsWith("/corestake")
+          ? "corestake"
           : "portfolio",
   );
   useEffect(() => {
@@ -405,16 +405,16 @@ function Projects({
   useEffect(() => {
     if (pzOnly && page !== "payzone" && page !== "account") setPage("payzone");
   }, [pzOnly, page]);
-  // PayZone and Ledgerock are their own places; Back returns to where they were opened from.
+  // PayZone and Corestake are their own places; Back returns to where they were opened from.
   const [pzFrom, setPzFrom] = useState<"portfolio" | "project">("portfolio");
   const toPayZone = (from: "portfolio" | "project") => {
     setPzFrom(from);
     setPage("payzone");
     window.scrollTo(0, 0);
   };
-  const toLedgerock = (from: "portfolio" | "project") => {
+  const toCorestake = (from: "portfolio" | "project") => {
     setPzFrom(from);
-    setPage("ledgerock");
+    setPage("corestake");
     window.scrollTo(0, 0);
   };
   // Where a project opens: its fields and wells (on a field when one was picked), or Add data into a field.
@@ -445,7 +445,7 @@ function Projects({
         : [
             { id: "do:new", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: () => setPage("new") },
             { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: () => toPayZone("portfolio") },
-            { id: "do:ledgerock", group: "Do", label: "Open Ledgerock", hint: "Cap table, transfers, distributions, votes and messages to holders", run: () => toLedgerock("portfolio") },
+            { id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: () => toCorestake("portfolio") },
             ...everywhere(localStorage, projects, null, (id, to) => {
               setProjects(openProject(localStorage, id));
               setEntry(to as Entry);
@@ -476,12 +476,12 @@ function Projects({
       </div>
     );
   }
-  if (page === "ledgerock") {
+  if (page === "corestake") {
     setDisplay(DEFAULT_DISPLAY);
     return (
       <div className="shell lrshell">
         <main className="page" id="content" tabIndex={-1}>
-          <LedgerockScreen
+          <CorestakeScreen
             session={session}
             onBack={() => setPage(pzFrom)}
             onAccount={
@@ -543,7 +543,7 @@ function Projects({
           </button>
           <div className="topright">
             <PayZoneButton onClick={() => toPayZone("portfolio")} />
-            <LedgerockButton onClick={() => toLedgerock("portfolio")} />
+            <CorestakeButton onClick={() => toCorestake("portfolio")} />
             {cloud && <CloudChip cloud={cloud} />}
             <HelpButton onClick={() => help.show()} />
             {session && (
@@ -617,7 +617,7 @@ function Projects({
       }}
       onNew={() => setPage("new")}
       onPayZone={() => toPayZone("project")}
-      onLedgerock={() => toLedgerock("project")}
+      onCorestake={() => toCorestake("project")}
       session={session}
       onSignOut={onSignOut}
       projects={projects}
@@ -634,7 +634,7 @@ function Workbench({
   onHome,
   onNew,
   onPayZone,
-  onLedgerock,
+  onCorestake,
   session,
   cloud,
   onSignOut,
@@ -645,7 +645,7 @@ function Workbench({
   onHome: () => void;
   onNew: () => void;
   onPayZone: () => void;
-  onLedgerock: () => void;
+  onCorestake: () => void;
   session: Session | null;
   cloud: Cloud | null;
   onSignOut: () => void;
@@ -826,7 +826,7 @@ function Workbench({
       { id: "do:myrequests", group: "Do", label: "My requests", hint: "Where each request stands, and our reply", run: () => help.show("mine") },
       { id: "do:project", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: onNew },
       { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: onPayZone },
-      { id: "do:ledgerock", group: "Do", label: "Open Ledgerock", hint: "Cap table, transfers, distributions, votes and messages to holders", run: onLedgerock },
+      { id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: onCorestake },
       { id: "go:home", group: "Go to", label: "Portfolio", hint: "Every project: what each is worth, settings side by side", run: onHome },
       { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields and wells", run: () => go("assets") },
       { id: "go:wells", group: "Go to", label: "Well list", hint: "Every well in one table, to edit many at once", run: () => go("cases") },
@@ -976,7 +976,7 @@ function Workbench({
         </button>
         <div className="topright">
           <PayZoneButton onClick={onPayZone} />
-          <LedgerockButton onClick={onLedgerock} />
+          <CorestakeButton onClick={onCorestake} />
           {cloud && <CloudChip cloud={cloud} />}
           <HelpButton onClick={() => help.show()} />
           {session && <AccountButton current={tab === "account"} onClick={() => go("account")} />}

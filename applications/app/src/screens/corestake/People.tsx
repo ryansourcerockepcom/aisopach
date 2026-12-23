@@ -2,14 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { download } from "../../exportgate.ts";
-import { isInactive, lastSeen } from "../../ledgerock/compliance.ts";
-import { capTable, outstanding, replay } from "../../ledgerock/ledger.ts";
-import { type Holder, type HolderKind, newHolder, type Relationship, type TaxForm } from "../../ledgerock/model.ts";
-import { statementLines, statementsPdf } from "../../ledgerock/output.ts";
-import { subjectOf } from "../../ledgerock/messages.ts";
-import { engagement, HOLDER_KIND, nameOf, RELATION, say, STATE } from "../../ledgerock/reports.ts";
-import { revokePage } from "../../ledgerock/server.ts";
-import { packetFor } from "../../ledgerock/portal.ts";
+import { isInactive, lastSeen } from "../../corestake/compliance.ts";
+import { capTable, outstanding, replay } from "../../corestake/ledger.ts";
+import { type Holder, type HolderKind, newHolder, type Relationship, type TaxForm } from "../../corestake/model.ts";
+import { statementLines, statementsPdf } from "../../corestake/output.ts";
+import { subjectOf } from "../../corestake/messages.ts";
+import { engagement, HOLDER_KIND, nameOf, RELATION, say, STATE } from "../../corestake/reports.ts";
+import { revokePage } from "../../corestake/server.ts";
+import { packetFor } from "../../corestake/portal.ts";
 import { HolderPage } from "./HolderPage.tsx";
 import { type Ctx, Dialog, Empty, N, pct, Pick, slug, Tag, Text, Tick, usd, Why } from "./ui.tsx";
 

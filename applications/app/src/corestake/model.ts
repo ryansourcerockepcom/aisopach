@@ -1,4 +1,4 @@
-// Ledgerock: what a company's ownership record is made of.
+// Corestake: what a company's ownership record is made of.
 //
 // The ledger is a list of entries that is only ever added to. Nobody's balance is stored: every position, certificate
 // and total is worked out by replaying the entries (ledger.ts), as of any date. A mistake is put right by voiding the

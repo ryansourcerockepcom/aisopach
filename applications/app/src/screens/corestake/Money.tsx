@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import { download } from "../../exportgate.ts";
-import { isDate } from "../../ledgerock/dates.ts";
-import { type Choice, type Distribution, type Meeting, newId, type Payment, type PayStatus } from "../../ledgerock/model.ts";
-import { declare, newDistribution, payees, perUnitFor, totals } from "../../ledgerock/money.ts";
-import { tableCsv, tableSheet } from "../../ledgerock/output.ts";
-import { addressLine, className, nameOf, REPORTS, runReport, type Table } from "../../ledgerock/reports.ts";
-import { result } from "../../ledgerock/votes.ts";
+import { isDate } from "../../corestake/dates.ts";
+import { type Choice, type Distribution, type Meeting, newId, type Payment, type PayStatus } from "../../corestake/model.ts";
+import { declare, newDistribution, payees, perUnitFor, totals } from "../../corestake/money.ts";
+import { tableCsv, tableSheet } from "../../corestake/output.ts";
+import { addressLine, className, nameOf, REPORTS, runReport, type Table } from "../../corestake/reports.ts";
+import { result } from "../../corestake/votes.ts";
 import { xlsx } from "../../xlsx.ts";
 import { type Ctx, Dialog, Empty, N, Num, pct, Pick, price, slug, Tag, Text, Tick, usd, Why, XLSX_MIME } from "./ui.tsx";
 

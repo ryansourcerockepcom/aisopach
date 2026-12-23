@@ -2,17 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { download } from "../../exportgate.ts";
-import { addDays, addMonths } from "../../ledgerock/dates.ts";
-import { findings } from "../../ledgerock/compliance.ts";
-import { ocfFiles } from "../../ledgerock/files.ts";
-import { capTable, exercisable, replay } from "../../ledgerock/ledger.ts";
-import { type ClassKind, type Company, newClass, newId, type ShareClass } from "../../ledgerock/model.ts";
-import { nav, round, type Round, waterfall } from "../../ledgerock/modeling.ts";
-import { boardPack, fingerprint, recordPackage, tableCsv, tablesPdf, tablesXlsx } from "../../ledgerock/output.ts";
-import { type Ask, className, nameOf, type ReportGroup, REPORTS, runReport, say, type Table } from "../../ledgerock/reports.ts";
+import { addDays, addMonths } from "../../corestake/dates.ts";
+import { findings } from "../../corestake/compliance.ts";
+import { ocfFiles } from "../../corestake/files.ts";
+import { capTable, exercisable, replay } from "../../corestake/ledger.ts";
+import { type ClassKind, type Company, newClass, newId, type ShareClass } from "../../corestake/model.ts";
+import { nav, round, type Round, waterfall } from "../../corestake/modeling.ts";
+import { boardPack, fingerprint, recordPackage, tableCsv, tablesPdf, tablesXlsx } from "../../corestake/output.ts";
+import { type Ask, className, nameOf, type ReportGroup, REPORTS, runReport, say, type Table } from "../../corestake/reports.ts";
 import { zip } from "../../xlsx.ts";
 import { firstDay } from "./Messages.tsx";
-import { type Ctx, Empty, Kpi, N, Num, pct, Pick, price, slug, TableView, Tag, Text, Tick, usd, Why, XLSX_MIME } from "./ui.tsx";
+import { LEDGER, type Ctx, Empty, Kpi, N, Num, pct, Pick, price, slug, TableView, Tag, Text, Tick, usd, Why, XLSX_MIME } from "./ui.tsx";
 
 const askOf = (c: Ctx, over: Partial<Ask> = {}): Ask => ({ asOf: c.on, from: addDays(addMonths(c.on, -12), 1), year: Number(c.on.slice(0, 4)), projects: c.projects, ...over });
 const rep = (c: Ctx, id: string, over: Partial<Ask> = {}) => runReport(REPORTS.find((r) => r.id === id)!, c.book, askOf(c, over));
@@ -230,7 +230,7 @@ export function Reports({ c }: { c: Ctx }) {
         </div>
       </div>
       <p className="lrdim">
-        {REPORTS.length} reports, each for any date in the past, exactly as the record stood. Ledger seal: {fingerprint(book).entries} entries, <span className="lrmono">{fingerprint(book).head.slice(0, 16) || "none"}</span>.
+        {REPORTS.length} reports, each for any date in the past, exactly as the record stood. {LEDGER} ledger seal: {fingerprint(book).entries} entries, <span className="lrmono">{fingerprint(book).head.slice(0, 16) || "none"}</span>.
       </p>
       {dates}
       <div className="lrtools">

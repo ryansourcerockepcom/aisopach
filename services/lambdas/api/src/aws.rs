@@ -142,7 +142,7 @@ impl crate::access::Mail for Ses {
     }
 }
 
-impl crate::ledgerock::HolderMail for Ses {
+impl crate::corestake::HolderMail for Ses {
     async fn send_to(
         &self,
         from_name: &str,

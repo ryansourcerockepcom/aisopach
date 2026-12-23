@@ -68,7 +68,7 @@ ensure_route() {
 }
 
 # Open: Stripe signs its webhook, an access request comes from people with no account (capped per day), and a holder's
-# page is opened by the long random link in their email (api/src/ledgerock.rs).
+# page is opened by the long random link in their email (api/src/corestake.rs).
 ensure_route "POST /v1/billing/webhook"
 ensure_route "POST /v1/access"
 ensure_route "POST /v1/holder"
@@ -133,10 +133,10 @@ for key in "GET /v1/projects" "GET /v1/projects/{project}" "DELETE /v1/projects/
   ensure_route "$key" "$auth"
 done
 
-# Ledgerock: companies' ownership records, email to their holders, and what holders send back (api/src/ledgerock.rs).
-for key in "GET /v1/ledgerock" "GET /v1/ledgerock/{book}" "POST /v1/ledgerock/{book}" "DELETE /v1/ledgerock/{book}" \
-    "POST /v1/ledgerock/{book}/send" "POST /v1/ledgerock/{book}/pages" "POST /v1/ledgerock/{book}/revoke" \
-    "GET /v1/ledgerock/{book}/inbox" "POST /v1/ledgerock/{book}/inbox"; do
+# Corestake: companies' ownership records, email to their holders, and what holders send back (api/src/corestake.rs).
+for key in "GET /v1/corestake" "GET /v1/corestake/{book}" "POST /v1/corestake/{book}" "DELETE /v1/corestake/{book}" \
+    "POST /v1/corestake/{book}/send" "POST /v1/corestake/{book}/pages" "POST /v1/corestake/{book}/revoke" \
+    "GET /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/inbox"; do
   ensure_route "$key" "$auth"
 done
 
