@@ -67,9 +67,11 @@ ensure_route() {
   fi
 }
 
-# Open: Stripe signs its webhook, and an access request comes from people with no account (capped per day).
+# Open: Stripe signs its webhook, an access request comes from people with no account (capped per day), and a holder's
+# page is opened by the long random link in their email, or by signing in with a code (api/src/keystone.rs).
 ensure_route "POST /v1/billing/webhook"
 ensure_route "POST /v1/access"
+ensure_route "POST /v1/holder"
 
 step "JWT authorizer on the shared sign-in"
 # Unless names.env pins them, the issuer and audience are the sign-in pool and client 07-auth-stack.sh made.
@@ -128,6 +130,15 @@ done
 # Each person's own projects, saved on the server as they work (api/src/myprojects.rs). Only the caller's own.
 for key in "GET /v1/projects" "GET /v1/projects/{project}" "DELETE /v1/projects/{project}" \
     "POST /v1/projects/{project}/upload" "POST /v1/projects/{project}/commit"; do
+  ensure_route "$key" "$auth"
+done
+
+# Corestake: companies' ownership records, email to their holders, and what holders send back (api/src/corestake.rs).
+for key in "GET /v1/corestake" "GET /v1/corestake/{book}" "POST /v1/corestake/{book}" "DELETE /v1/corestake/{book}" \
+    "POST /v1/corestake/{book}/send" "POST /v1/corestake/{book}/pages" "POST /v1/corestake/{book}/revoke" \
+    "GET /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/invite" \
+    "POST /v1/corestake/{book}/rooms" "POST /v1/corestake/{book}/files" "GET /v1/corestake/{book}/files/{file}" \
+    "DELETE /v1/corestake/{book}/files/{file}"; do
   ensure_route "$key" "$auth"
 done
 

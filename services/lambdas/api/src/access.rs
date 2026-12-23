@@ -54,7 +54,7 @@ fn line(s: &str) -> String {
     s.trim().to_string()
 }
 
-fn is_email(s: &str) -> bool {
+pub(crate) fn is_email(s: &str) -> bool {
     let ok = |c: char| c.is_ascii_graphic() && !"<>(),;:\\\"[]".contains(c);
     s.len() <= LINE_MAX
         && s.chars().all(ok)

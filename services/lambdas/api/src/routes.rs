@@ -71,12 +71,17 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
         }
     }
     // A locked account's saved work stays shut until it has a licence again.
-    if ["/v1/teams", "/v1/evaluations", "/v1/projects"]
-        .iter()
-        .any(|p| {
-            path.strip_prefix(p)
-                .is_some_and(|r| r.is_empty() || r.starts_with('/'))
-        })
+    if [
+        "/v1/teams",
+        "/v1/evaluations",
+        "/v1/projects",
+        crate::corestake::ROOT,
+    ]
+    .iter()
+    .any(|p| {
+        path.strip_prefix(p)
+            .is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    }) && !crate::corestake::own_lock(path)
         && let Err(r) = crate::trial::shut(cfg, store, caller, req).await
     {
         return r;
@@ -92,6 +97,9 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     }
     if path == "/v1/evaluations" || path.starts_with("/v1/evaluations/") {
         return crate::myevals::route(store, caller, req, path).await;
+    }
+    if path == crate::corestake::ROOT || path.starts_with("/v1/corestake/") {
+        return crate::corestake::route(cfg, store, objects, caller, req, path).await;
     }
     if path == "/v1/projects" || path.starts_with("/v1/projects/") {
         return crate::myprojects::route(store, objects, caller, req, path).await;

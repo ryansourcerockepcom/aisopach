@@ -24,15 +24,21 @@
 //! | `POST /v1/admin/free`         | admin        | give an email a free licence and a copy of a project          |
 //! | `POST /v1/admin/free/remove`  | admin        | take a free licence back                                      |
 //!
+//! | `/v1/corestake…`              | signed in    | company ownership records, holder emails, inbox (`corestake`)  |
+//! | `POST /v1/holder`             | open         | a shareholder's or data room guest's page and sign-in (`corestake::holder`, `keystone`) |
+//!
 //! Every `/v1/admin/` path is refused before routing unless the caller's `sub` is in `Config::admins`.
 
 pub mod access;
 pub mod admin;
 pub mod assist;
 pub mod aws;
+pub mod corestake;
+pub mod desk;
 pub mod ended;
 pub mod feedback;
 pub mod free;
+pub mod keystone;
 pub mod myevals;
 pub mod myprojects;
 pub mod payzone;
@@ -255,6 +261,16 @@ pub trait Objects {
     fn put(&self, key: &str, body: Vec<u8>) -> impl Future<Output = Result<(), String>> + Send;
     /// A short-lived link to download one object.
     fn presign_get(&self, key: &str) -> impl Future<Output = Result<String, String>> + Send;
+    /// The same, saved or shown under its own name: `show` opens it in the browser instead of saving it.
+    fn presign_file(
+        &self,
+        key: &str,
+        _name: &str,
+        _kind: &str,
+        _show: bool,
+    ) -> impl Future<Output = Result<String, String>> + Send {
+        self.presign_get(key)
+    }
     /// Deletes one object (an old save of a person's project); a missing object is not an error.
     fn delete(&self, key: &str) -> impl Future<Output = Result<(), String>> + Send;
     /// The malware scan's verdict on one object (the `GuardDutyMalwareScanStatus` tag GuardDuty writes),

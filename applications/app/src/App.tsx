@@ -22,7 +22,7 @@ import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { WellMapScreen } from "./screens/WellMap.tsx";
 import { LicenceNotice, LockedScreen } from "./screens/LicenceNotice.tsx";
-import { daysTo, forgetLicence, gateNow, onGate } from "./exportgate.ts";
+import { forgetLicence, gateNow, onGate } from "./exportgate.ts";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
@@ -62,11 +62,16 @@ import { PortfolioScreen } from "./screens/Portfolio.tsx";
 import { NewProjectScreen } from "./screens/NewProject.tsx";
 import { moveWells } from "./org.ts";
 import { PayZoneButton, PayZoneScreen } from "./screens/PayZone.tsx";
+import { AccountButton, HelpButton, useHelp } from "./screens/TopBar.tsx";
+import { applyLook, type Look, LOOKS, pickLook, readLook } from "./look.ts";
+import { HolderSite, isHolderPath } from "./screens/corestake/HolderPage.tsx";
+import { CorestakeScreen } from "./screens/corestake/Corestake.tsx";
+import { CorestakeButton } from "./screens/corestake/Mark.tsx";
 import { saveSummary, summarize } from "./portfolio.ts";
 import { everywhere } from "./everywhere.ts";
 import { PROVED } from "./engine/engine.ts";
 import { DEFAULT_DISPLAY } from "./format.ts";
-import { HelpPanel, type HelpView } from "./screens/HelpPanel.tsx";
+import { HelpPanel } from "./screens/HelpPanel.tsx";
 import { FeedbackAdmin } from "./screens/FeedbackAdmin.tsx";
 import { PrintDisclaimer } from "./screens/Disclaimer.tsx";
 
@@ -181,83 +186,17 @@ const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV, .
   string
 >;
 
-/** Help, from anywhere: the Help button or F1 opens it on the screen in hand. */
-function useHelp() {
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<HelpView>("help");
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F1") {
-        e.preventDefault();
-        setView("help");
-        setOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  const show = (v: HelpView = "help") => {
-    setView(v);
-    setOpen(true);
-  };
-  return { open, view, setView, show, close: useCallback(() => setOpen(false), []) };
-}
-
-/** The person's account (licence, AI credit, passkeys, sign out), on every screen once signed in. */
-function AccountButton({ onClick, current }: { onClick: () => void; current?: boolean }) {
-  const { trialEnds } = useSyncExternalStore(onGate, gateNow);
-  const left = trialEnds ? daysTo(trialEnds) : 0;
-  return (
-    <button
-      type="button"
-      className="helpbtn"
-      aria-current={current ? "page" : undefined}
-      onClick={onClick}
-      title="Your licence, AI credit, passkeys and sign out"
-    >
-      Account
-      {trialEnds && <span className="trialdays">Trial: {left ? `${left} day${left === 1 ? "" : "s"} left` : "last day"}</span>}
-    </button>
-  );
-}
-
-function HelpButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" className="helpbtn" onClick={onClick} title="How to use this screen, and send us a request or idea (F1)">
-      <span aria-hidden="true">?</span> Help
-    </button>
-  );
-}
-
 const LARGE = "aisopach-forecast/large-text";
-const LOOK = "aisopach-forecast/look";
-// The look picked since the workstation look arrived. Before it, everyone was stored as "classic" by default, so
-// only a stored "dark" (a real choice) carries over from the old key.
-const LOOK_CHOSEN = "aisopach-forecast/look-chosen";
-export type Look = "workstation" | "classic" | "ocean" | "dark";
-const LOOKS: [Look, string][] = [
-  ["workstation", "Workstation look"],
-  ["classic", "Classic look"],
-  ["ocean", "Ocean look"],
-  ["dark", "Dark look"],
-];
-function readLook(): Look {
-  const v = localStorage.getItem(LOOK_CHOSEN);
-  if (v === "workstation" || v === "classic" || v === "ocean" || v === "dark") return v;
-  return localStorage.getItem(LOOK) === "dark" ? "dark" : "workstation";
-}
-/** The workstation look is the classic one with a charcoal ribbon and its own panes on top (data-skin). */
-function applyLook(look: Look) {
-  document.documentElement.dataset.look = look === "dark" ? "dark" : "classic";
-  if (look === "workstation" || look === "ocean") document.documentElement.dataset.skin = look;
-  else delete document.documentElement.dataset.skin;
-}
 // Before any project opens (the portfolio and the project builder wear the same look).
 applyLook(readLook());
 const WHO = "aisopach-forecast/who";
 
 /** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
 export function App() {
+  // A company's holder opened the link in their email. They have no account, so this comes before sign-in.
+  return isHolderPath(location) ? <HolderSite /> : <SignedIn />;
+}
+function SignedIn() {
   const [session] = useState(() => (LIVE ? new Session() : null));
   const [state, setState] = useState<"checking" | "out" | "loading" | "in">(LIVE ? "checking" : "in");
   // Signed in, the person's projects are kept on the server: they come down before the app opens, and every change
@@ -371,13 +310,15 @@ function Projects({
     };
   }, [cloud]);
   // The app opens on the portfolio (back from a payment, it goes straight to the account page).
-  // app.aisopach.com/payzone (or ?payzone) opens PayZone itself.
-  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone" | "account">(() =>
+  // app.aisopach.com/payzone (or ?payzone) opens PayZone itself, and /corestake opens Corestake.
+  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone" | "corestake" | "account">(() =>
     new URLSearchParams(location.search).has("checkout")
       ? "account"
       : location.pathname.startsWith("/payzone") || new URLSearchParams(location.search).has("payzone")
         ? "payzone"
-        : "portfolio",
+        : location.pathname.startsWith("/corestake")
+          ? "corestake"
+          : "portfolio",
   );
   useEffect(() => {
     if (!toAccount) return;
@@ -396,11 +337,16 @@ function Projects({
   useEffect(() => {
     if (pzOnly && page !== "payzone" && page !== "account") setPage("payzone");
   }, [pzOnly, page]);
-  // PayZone is its own place; Back returns to where it was opened from.
+  // PayZone and Corestake are their own places; Back returns to where they were opened from.
   const [pzFrom, setPzFrom] = useState<"portfolio" | "project">("portfolio");
   const toPayZone = (from: "portfolio" | "project") => {
     setPzFrom(from);
     setPage("payzone");
+    window.scrollTo(0, 0);
+  };
+  const toCorestake = (from: "portfolio" | "project") => {
+    setPzFrom(from);
+    setPage("corestake");
     window.scrollTo(0, 0);
   };
   // Where a project opens: its fields and wells (on a field when one was picked), or Add data into a field.
@@ -431,6 +377,7 @@ function Projects({
         : [
             { id: "do:new", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: () => setPage("new") },
             { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: () => toPayZone("portfolio") },
+            { id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: () => toCorestake("portfolio") },
             ...everywhere(localStorage, projects, null, (id, to) => {
               setProjects(openProject(localStorage, id));
               setEntry(to as Entry);
@@ -459,6 +406,23 @@ function Projects({
           <PrintDisclaimer />
         </main>
       </div>
+    );
+  }
+  if (page === "corestake") {
+    setDisplay(DEFAULT_DISPLAY);
+    return (
+      <CorestakeScreen
+        session={session}
+        onBack={() => setPage(pzFrom)}
+        onAccount={
+          session
+            ? () => {
+                setPage("account");
+                window.scrollTo(0, 0);
+              }
+            : undefined
+        }
+      />
     );
   }
   if (page !== "project") {
@@ -506,6 +470,7 @@ function Projects({
           </button>
           <div className="topright">
             <PayZoneButton onClick={() => toPayZone("portfolio")} />
+            <CorestakeButton onClick={() => toCorestake("portfolio")} />
             {cloud && <CloudChip cloud={cloud} />}
             <HelpButton onClick={() => help.show()} />
             {session && (
@@ -579,6 +544,7 @@ function Projects({
       }}
       onNew={() => setPage("new")}
       onPayZone={() => toPayZone("project")}
+      onCorestake={() => toCorestake("project")}
       session={session}
       onSignOut={onSignOut}
       projects={projects}
@@ -595,6 +561,7 @@ function Workbench({
   onHome,
   onNew,
   onPayZone,
+  onCorestake,
   session,
   cloud,
   onSignOut,
@@ -605,6 +572,7 @@ function Workbench({
   onHome: () => void;
   onNew: () => void;
   onPayZone: () => void;
+  onCorestake: () => void;
   session: Session | null;
   cloud: Cloud | null;
   onSignOut: () => void;
@@ -647,8 +615,7 @@ function Workbench({
   // Workstation (charcoal ribbon, grey panes, four graphs to a well) is the default; classic and dark stay.
   const [look, setLook] = useState<Look>(readLook);
   useEffect(() => {
-    localStorage.setItem(LOOK_CHOSEN, look);
-    applyLook(look);
+    pickLook(look);
   }, [look]);
   const [chosenSet, setCaseSet] = useState<CaseSet>("1P");
   // Under the SEC only reserves exist, so a resource class picked under PRMS falls back to proved.
@@ -785,6 +752,7 @@ function Workbench({
       { id: "do:myrequests", group: "Do", label: "My requests", hint: "Where each request stands, and our reply", run: () => help.show("mine") },
       { id: "do:project", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: onNew },
       { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: onPayZone },
+      { id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: onCorestake },
       { id: "go:home", group: "Go to", label: "Portfolio", hint: "Every project: what each is worth, settings side by side", run: onHome },
       { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields and wells", run: () => go("assets") },
       { id: "go:wells", group: "Go to", label: "Well list", hint: "Every well in one table, to edit many at once", run: () => go("cases") },
@@ -934,6 +902,7 @@ function Workbench({
         </button>
         <div className="topright">
           <PayZoneButton onClick={onPayZone} />
+          <CorestakeButton onClick={onCorestake} />
           {cloud && <CloudChip cloud={cloud} />}
           <HelpButton onClick={() => help.show()} />
           {session && <AccountButton current={tab === "account"} onClick={() => go("account")} />}

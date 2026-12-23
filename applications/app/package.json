@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build --config mcp/vite.config.ts && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types --no-warnings src/engine/*.test.ts src/*.test.ts src/live/*.test.ts",
+    "test": "node --test --experimental-strip-types --no-warnings src/engine/*.test.ts src/*.test.ts src/live/*.test.ts src/corestake/*.test.ts",
     "build:mcp": "vite build --config mcp/vite.config.ts"
   },
   "dependencies": {

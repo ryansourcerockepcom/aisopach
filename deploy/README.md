@@ -9,7 +9,7 @@ Every name is in [`names.env`](names.env). Ryan confirmed them on 2026-12-18 (op
 | Script | What it does |
 |---|---|
 | `00-build.sh` | CodeBuild `ais-build-Lambdas` (arm64 Amazon Linux 2023) builds the six Lambda zips from the current commit into `out/` |
-| `01-tables.sh` | `ais-Accounts`: licences, the AI credit ledger, users. On-demand, deletion protection, PITR |
+| `01-tables.sh` | `ais-Accounts`: licences, the AI credit ledger, users. `ais-Corestake`: Corestake's records. On-demand, deletion protection, PITR |
 | `02-storage.sh` | Upload bucket (private, encrypted, expiring, CORS for the app only) and the app's bucket |
 | `03-ssm.sh` | `/ais/config` (no plan on sale, AI off, until pricing is settled); checks the Stripe and Anthropic keys Ryan puts |
 | `04-iam.sh` | The API's role: its table, its upload prefix, its parameters, its logs, email to `ACCESS_REQUESTS_TO` only |
@@ -61,6 +61,15 @@ tags), 00, 05, then 17.
 4. Make promo codes in the Admin panel. Each is a Stripe coupon (100% off, repeating for N months, monthly plan only) with
    a promotion code people type on the Stripe checkout page. Nothing is charged and no card is asked for while it is free;
    when it ends Stripe asks for a card, and without one the subscription and the licence end.
+
+Corestake (cap table, transfers, votes, messages to holders) keeps its records in its own table, `ais-Corestake`: companies,
+holders' pages and their inbox, data rooms, sign-in codes and the back office desk. Stored files go in the uploads bucket
+under `projects/users/`, which does not expire (and which the GuardDuty scan of `tenants/` does not cover). Order: 01 (the
+table), 04 (ais-api may use it), 05, 06 (routes under `/v1/corestake`, and the open `/v1/holder`),
+then 12. Emails to holders stay off until `HOLDER_MAIL=on` in `names.env` and 04 is run again: that lets `ais-api` email
+addresses other than the site's owner, from `SENDER_ADDRESS`, and it needs SES out of its sandbox. Until then Corestake
+says which emails did not go, and every message can be printed as letters. Holders and data room guests sign in with a code
+sent by email, so nobody can sign in at `/holder` until it is on.
 
 `13-ses.sh` creates the SES identity for aisopach.com (Easy DKIM in Route 53) and asks AWS for production access.
 Run order: 00, 01-04, 07, 08, 07, 08, 09 (wait for ISSUED), 05, 06, 10, 11, 13, then 12 with the built app.

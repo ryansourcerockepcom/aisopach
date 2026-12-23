@@ -1,7 +1,8 @@
 //! The admin's list of ended licences, and erasing one of those accounts. Nothing here runs by itself: an account is
 //! erased only when the admin presses Delete, and only once its days to renew have passed (Messer, 2026-12-22).
 //!
-//! Erasing removes the person's projects (every kept save), evaluations and AI jobs. What stays: the sign-in and the
+//! Erasing removes the person's projects (every kept save), evaluations, company ownership records
+//! and AI jobs. What stays: the sign-in and the
 //! ended licence, so they can come back and buy but never start another free trial; the credit ledger, which is a record
 //! of money paid; and projects they shared with a team, which are the team's.
 //!
@@ -13,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::routes::{internal, refused, resp};
 use crate::teams::safe_id;
-use crate::{Caller, Expect, Objects, Req, Resp, Store, myevals, myprojects};
+use crate::{Caller, Expect, Objects, Req, Resp, Store, corestake, myevals, myprojects};
 
 const PK: &str = "SITE";
 const PREFIX: &str = "ERASED#";
@@ -119,11 +120,12 @@ async fn erase<S: Store, O: Objects>(
         ));
     }
     let projects = myprojects::erase_all(store, objects, &w.tenant_id, req.now_s).await?;
+    let companies = corestake::erase_all(store, objects, &w.tenant_id).await?;
     let evaluations = myevals::erase_all(store, &w.tenant_id).await?;
     for (k, _, _) in store.docs(&w.tenant_id, "JOB#").await? {
         store.delete_doc(&w.tenant_id, &k).await?;
     }
-    let note = json!({ "at": req.now_s, "by": caller.user_id, "projects": projects, "evaluations": evaluations });
+    let note = json!({ "at": req.now_s, "by": caller.user_id, "projects": projects, "evaluations": evaluations, "companies": companies });
     store
         .put_doc(
             PK,
@@ -135,6 +137,6 @@ async fn erase<S: Store, O: Objects>(
         .await?;
     Ok(resp(
         200,
-        json!({ "erasedAt": req.now_s, "projects": projects, "evaluations": evaluations }),
+        json!({ "erasedAt": req.now_s, "projects": projects, "evaluations": evaluations, "companies": companies }),
     ))
 }

@@ -20,6 +20,20 @@ export interface Faq {
 
 export const GUIDES: Guide[] = [
   {
+    key: "corestake",
+    title: "Corestake",
+    what: "Who owns a company and its oil and gas interests, and everything done with that record: transfers, requests, payments, votes, documents and data rooms.",
+    steps: [
+      "Add a company, or bring in a spreadsheet of its holders. Add as many companies as you need, and as many cap tables in each as you want to look at.",
+      "Under Setup, add its classes of stock or units. Under Securities, issue, grant, convert and cancel. Everything goes on the ledger, and a mistake is voided, never erased.",
+      "Under Oil and gas interests, add each well, unit or lease and set out its owners: working interest, royalty, override, net profits and reversionary, before payout and after.",
+      "Give holders a login from their record under Holders. They sign in with their email and a code, see what they own, and send requests with their papers.",
+      "Work what they send under Requests: give it to an agent, tick the checks, make the change, and close it. All requests, on the companies list, is one queue across every company.",
+      "Store corporate records under Documents and share them with holders. Build a Keystone data room from them for a buyer, a lender or an investor.",
+    ],
+    tips: ["Every report can be run for any past date and saved as PDF, Excel or CSV.", "Agents sign in with their own account. Invite them under Agents, on the companies list."],
+  },
+  {
     key: "portfolio",
     title: "Portfolio",
     what: "Every project at once: what the whole portfolio is worth, each project's settings side by side, and the biggest fields across all of them.",
