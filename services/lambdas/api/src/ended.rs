@@ -8,7 +8,7 @@
 //!
 //! Accounts-table layout: partition `SITE`, sort `ERASED#<tenant>`, JSON in `Data`: who erased it and when.
 
-use account::{Access, TRIAL_PLAN, access};
+use account::{Access, Licence, account_access};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -48,12 +48,17 @@ async fn list<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
         })
         .collect();
     let mut out = Vec::new();
+    let mut accounts: std::collections::BTreeMap<String, Vec<Licence>> = Default::default();
     for l in store.licences().await? {
-        // A trial that ended is locked but is not a customer's account to clear.
-        if l.plan.id == TRIAL_PLAN {
+        accounts.entry(l.tenant_id.clone()).or_default().push(l);
+    }
+    for lics in accounts.values() {
+        // The one that ended last. A trial that ended is locked but is not a customer's account to clear.
+        let Some(l) = last_bought(lics) else {
             continue;
-        }
-        let (locked, until) = match access(Some(&l), &req.today) {
+        };
+        // An account with any module still open is not over.
+        let (locked, until) = match account_access(lics, &req.today) {
             Access::Open => continue,
             Access::Grace { until } => (false, until),
             Access::Locked => (true, None),
@@ -85,6 +90,13 @@ async fn list<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
     Ok(resp(200, json!({ "ended": out })))
 }
 
+/// The account's licence that runs longest, trials aside.
+fn last_bought(lics: &[Licence]) -> Option<&Licence> {
+    lics.iter()
+        .filter(|l| !l.is_trial())
+        .max_by_key(|l| (l.paid_through.is_none(), l.paid_through.clone()))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Which {
@@ -108,10 +120,9 @@ async fn erase<S: Store, O: Objects>(
             "Only a person's own account can be deleted here.",
         ));
     }
-    let lic = store.licence(&w.tenant_id).await?;
+    let lics = store.licences_of(&w.tenant_id).await?;
     // Read again now, not trusted from the page: they may have renewed since it was opened.
-    let ended = lic.as_ref().is_some_and(|l| l.plan.id != TRIAL_PLAN)
-        && access(lic.as_ref(), &req.today) == Access::Locked;
+    let ended = last_bought(&lics).is_some() && account_access(&lics, &req.today) == Access::Locked;
     if !ended {
         return Ok(refused(
             409,

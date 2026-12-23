@@ -21,7 +21,7 @@
 
 use std::future::Future;
 
-use account::{Product, TRIAL_PLAN};
+use account::{Product, lead};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -221,7 +221,9 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
         ("GET", [] | ["queue"]) => {
             let desks = crate::desk::desks(store, me).await?;
             // A locked account may still work on the desks it was invited to, under their licences.
-            let shut = crate::trial::shut(cfg, store, caller, req).await.err();
+            let shut = crate::trial::shut(cfg, store, caller, req, Product::Corestake)
+                .await
+                .err();
             if desks.is_empty()
                 && let Some(r) = shut
             {
@@ -337,7 +339,7 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
             struct Pages {
                 pages: Vec<One>,
             }
-            if let Err(r) = entitlement(cfg, store, caller, &req.today, Product::Reserves).await? {
+            if let Err(r) = entitlement(cfg, store, caller, &req.today, Product::Corestake).await? {
                 return Ok(refused(402, r.code, &r.message));
             }
             let Ok(p) = serde_json::from_slice::<Pages>(&req.body) else {
@@ -395,7 +397,7 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
         ("POST", [id, "rooms" | "files"]) | ("GET" | "DELETE", [id, "files", _]) => {
             if req.method == "POST"
                 && let Err(r) =
-                    entitlement(cfg, store, caller, &req.today, Product::Reserves).await?
+                    entitlement(cfg, store, caller, &req.today, Product::Corestake).await?
             {
                 return Ok(refused(402, r.code, &r.message));
             }
@@ -659,7 +661,7 @@ pub async fn send<S: Store + Sync, M: HolderMail + Sync>(
     let Some(caller) = &req.caller else {
         return refused(401, "signed_out", "Sign in first.");
     };
-    if let Err(r) = crate::trial::shut(cfg, store, caller, req).await {
+    if let Err(r) = crate::trial::shut(cfg, store, caller, req, Product::Corestake).await {
         return r;
     }
     send_all(cfg, store, mail, caller, req, book)
@@ -675,7 +677,7 @@ async fn send_all<S: Store + Sync, M: HolderMail + Sync>(
     req: &Req,
     book: &str,
 ) -> Result<Resp, String> {
-    if let Err(r) = entitlement(cfg, store, caller, &req.today, Product::Reserves).await? {
+    if let Err(r) = entitlement(cfg, store, caller, &req.today, Product::Corestake).await? {
         return Ok(refused(402, r.code, &r.message));
     }
     let me = caller.user_id.as_str();
@@ -708,7 +710,7 @@ async fn send_all<S: Store + Sync, M: HolderMail + Sync>(
             return Ok(bad("One holder's page is too large to send."));
         }
     }
-    let cap = daily(cfg, store, caller).await?;
+    let cap = daily(cfg, store, caller, &req.today).await?;
     if !count(store, me, &req.today, b.emails.len() as u32, cap).await? {
         return Ok(refused(
             429,
@@ -794,12 +796,16 @@ pub(crate) async fn daily<S: Store>(
     cfg: &Config,
     store: &S,
     caller: &Caller,
+    today: &str,
 ) -> Result<u32, String> {
     let trial = !is_admin(cfg, caller)
-        && store
-            .licence(&caller.tenant_id)
-            .await?
-            .is_some_and(|l| l.plan.id == TRIAL_PLAN);
+        && lead(
+            &store.licences_of(&caller.tenant_id).await?,
+            today,
+            1,
+            Some(Product::Corestake),
+        )
+        .is_some_and(|l| l.is_trial());
     Ok(if trial {
         EMAILS_PER_DAY_TRIAL
     } else {

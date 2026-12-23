@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { type Me, type Plan, checkout, dollars, me } from "../live/api.ts";
 import { longDay } from "../exportgate.ts";
+import { MODULES, type ModuleId, moduleStates, plansFor } from "../modules.ts";
+import { ModuleMark, standing } from "./Modules.tsx";
 import type { Session } from "../live/auth.ts";
 import { Bots } from "./Bots.tsx";
 import type { Passkey, Profile } from "../../../../services/lambdas/shared-auth/ui/src/client.ts";
@@ -12,13 +14,16 @@ const TERM = {
 } as const;
 const credit = (micros: number) => dollars(Math.floor(micros / 10_000));
 
-/** The licence, the AI credit balance, and buying either through Stripe Checkout. */
+/** The account's modules and their licences, the AI credit balance, and buying either through Stripe Checkout. */
 export function Account({
   session,
+  about,
   onSignOut,
   onAdmin,
 }: {
   session: Session;
+  /** The module they came to add or renew. */
+  about?: ModuleId | null;
   onSignOut: () => void;
   /** Opens the admin panel; shown only to the admin. */
   onAdmin?: () => void;
@@ -50,7 +55,10 @@ export function Account({
     }
   }
 
-  const lic = info?.licence;
+  useEffect(() => {
+    if (info && about) document.getElementById(`module-${about}`)?.scrollIntoView({ block: "center" });
+  }, [info, about]);
+
   return (
     <>
       <section className="head">
@@ -82,53 +90,22 @@ export function Account({
       )}
       {!info && !error && <p className="muted">Loading…</p>}
       {info && (
+        <section className="panel" aria-labelledby="mods-h">
+          <h2 id="mods-h">Your modules</h2>
+          <p className="muted">
+            {info.isAdmin
+              ? "You are the admin: every module is yours to use without a licence."
+              : "One account and one sign-in for all of them. Each module is an add-on with its own licence."}
+          </p>
+          <ul className="modlist">
+            {MODULES.map((m) => (
+              <ModuleRow key={m.id} info={info} id={m.id} name={m.name} what={m.what} on={about === m.id} busy={busy} buy={buy} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {info && (
         <div className="two">
-          <section className="panel">
-            <h2>Licence</h2>
-            {lic ? (
-              <>
-                {lic.plan.id === "trial" && lic.paid_through ? (
-                  <p>
-                    {info.entitled
-                      ? `Free trial, through ${longDay(lic.paid_through)}. After that you need a licence to get into your account.`
-                      : `Your free trial ended on ${longDay(lic.paid_through)}.`}
-                  </p>
-                ) : (
-                <p>
-                  {lic.plan.name}, {lic.status.replace("_", " ")}
-                  {lic.paid_through ? `, ${lic.plan.id === "free" ? "free" : "paid"} through ${lic.paid_through}` : ""}
-                </p>
-                )}
-                {info.access?.state === "grace" && (
-                  <p className="warn">
-                    This licence has ended, so importing, exporting and printing are off.
-                    {info.access.until &&
-                      ` Renew by ${longDay(info.access.until)}, or your access will be blocked and your account and data can be deleted.`}
-                  </p>
-                )}
-                {lic.plan.id !== "trial" && (
-                  <p className="muted">
-                    {lic.seats} seat{lic.seats === 1 ? "" : "s"}, {info.users} in
-                    use.
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="muted">
-                {info.reason?.message ?? "No licence yet."}
-              </p>
-            )}
-            {info.isAdmin && (
-              <p className="muted small">You are the admin: the app is yours to use without a licence.</p>
-            )}
-            {(!info.entitled || lic?.plan.id === "trial") && !info.isAdmin && <Plans plans={info.plans ?? (info.plan ? [info.plan] : [])} busy={busy} buy={buy} />}
-            {info.entitled && info.products && !info.products.reserves && (
-              <p className="muted small">
-                Your plan opens PayZone. AIsopach Reserves includes PayZone: to move up, cancel the PayZone plan under
-                billing, then choose a Reserves plan here when it ends.
-              </p>
-            )}
-          </section>
           <section className="panel">
             <h2>AI credit</h2>
             <p className="num big">{credit(info.creditMicros)}</p>
@@ -160,6 +137,64 @@ export function Account({
       </div>
       <Bots session={session} />
     </>
+  );
+}
+
+/** One module on this account: where its licence stands, and its plans when there is something to buy. */
+function ModuleRow({
+  info,
+  id,
+  name,
+  what,
+  on,
+  busy,
+  buy,
+}: {
+  info: Me;
+  id: ModuleId;
+  name: string;
+  what: string;
+  /** The one they came to see. */
+  on: boolean;
+  busy: boolean;
+  buy: (product: string, plan?: string, seats?: number) => void;
+}) {
+  const all = moduleStates(info);
+  const m = all.find((x) => x.id === id)!;
+  const at = standing(m, info);
+  const lic = m.licence;
+  const trial = lic?.plan.id === "trial";
+  const own = (lic?.plan.product ?? "reserves") === id;
+  // PayZone comes with Forecast, so someone paying for both can stop paying for PayZone.
+  const forecast = all.find((x) => x.id === "reserves");
+  const twice = id === "payzone" && own && lic?.status === "active" && lic.plan.term !== "one_time" && forecast?.entitled && forecast.licence?.plan.id !== "trial";
+  return (
+    <li id={`module-${id}`} className={on ? "on" : undefined}>
+      <ModuleMark id={id} size={34} />
+      <div>
+        <h3>
+          {name} <span className={`chip ${at.tone}`}>{at.text}</span>
+        </h3>
+        <p className="muted">{what}</p>
+        {trial && m.entitled && lic?.paid_through && !info.isAdmin && (
+          <p>Your free trial runs through {longDay(lic.paid_through)}. After that you need a licence to get into {name}.</p>
+        )}
+        {m.state === "grace" && (
+          <p className="warn">
+            This licence has ended, so importing, exporting and printing are off in {name}.
+            {m.until && ` Renew by ${longDay(m.until)}, or it will be blocked. Once nothing on your account is licensed, the account and its data can be deleted.`}
+          </p>
+        )}
+        {m.entitled && lic && !trial && own && lic.plan.seats === "per_user" && (
+          <p className="muted small">
+            {lic.plan.name}: {lic.seats} seat{lic.seats === 1 ? "" : "s"}, {info.users} in use.
+          </p>
+        )}
+        {!m.entitled && m.reason && m.reason.code !== "wrong_product" && m.state !== "grace" && <p>{m.reason.message}</p>}
+        {twice && <p className="muted small">Forecast includes PayZone, so you can cancel the separate PayZone plan. Ask us from Help.</p>}
+        {(!m.entitled || trial) && !info.isAdmin && <Plans plans={plansFor(info.plans ?? (info.plan ? [info.plan] : []), id)} module={id} busy={busy} buy={buy} />}
+      </div>
+    </li>
   );
 }
 
@@ -457,17 +492,17 @@ function Passkeys({ session }: { session: Session }) {
  * Stripe's page. */
 function Plans({
   plans,
+  module,
   busy,
   buy,
 }: {
   plans: Plan[];
+  module: ModuleId;
   busy: boolean;
   buy: (product: string, plan?: string, seats?: number) => void;
 }) {
   const [users, setUsers] = useState(1);
-  if (!plans.length) return <p className="muted">Licences go on sale soon.</p>;
-  const payzone = plans.find((p) => p.product === "payzone");
-  plans = plans.filter((p) => p.product !== "payzone");
+  if (!plans.length) return <p className="muted small">On sale soon.</p>;
   const monthly = plans.find((p) => p.term === "monthly");
   const annual = plans.find((p) => p.term === "annual");
   const perUser = plans.some((p) => p.seats === "per_user");
@@ -515,24 +550,10 @@ function Plans({
           .
         </p>
       )}
-      {payzone && (
-        <div className="pzplan">
-          <p>
-            <b>PayZone only.</b> Just the AI data-room evaluations, without the reserves app. Each evaluation is charged
-            from your AI credit as it runs. Reserves plans include PayZone.
-          </p>
-          <button
-            type="button"
-            className="pzbtn"
-            disabled={busy}
-            onClick={() => buy("licence", payzone.id, payzone.seats === "per_user" ? users : undefined)}
-          >
-            PayZone: {dollars(payzone.price_cents)}
-            {each(payzone)} {TERM[payzone.term]}
-          </button>
-        </div>
+      {module === "payzone" && (
+        <p className="muted small">Each evaluation is charged from your AI credit as it runs. Forecast includes PayZone.</p>
       )}
-      {monthly && (
+      {monthly && module === "reserves" && (
         <p className="muted small">
           Have a promo code? Choose Monthly, then enter the code on the checkout page under "Add promotion code". With a
           free month nothing is charged and no card is needed.

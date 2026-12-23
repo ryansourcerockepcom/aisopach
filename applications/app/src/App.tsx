@@ -22,7 +22,9 @@ import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { WellMapScreen } from "./screens/WellMap.tsx";
 import { LicenceNotice, LockedScreen } from "./screens/LicenceNotice.tsx";
-import { forgetLicence, gateNow, onGate } from "./exportgate.ts";
+import { forgetLicence, gateNow, inModule, modulesNow, onGate } from "./exportgate.ts";
+import type { ModuleId } from "./modules.ts";
+import { ModulesScreen } from "./screens/Modules.tsx";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
@@ -62,7 +64,7 @@ import { PortfolioScreen } from "./screens/Portfolio.tsx";
 import { NewProjectScreen } from "./screens/NewProject.tsx";
 import { moveWells } from "./org.ts";
 import { PayZoneButton, PayZoneScreen } from "./screens/PayZone.tsx";
-import { AccountButton, HelpButton, useHelp } from "./screens/TopBar.tsx";
+import { AccountButton, Brand, HelpButton, useHelp } from "./screens/TopBar.tsx";
 import { applyLook, type Look, LOOKS, pickLook, readLook } from "./look.ts";
 import { HolderSite, isHolderPath } from "./screens/corestake/HolderPage.tsx";
 import { CorestakeScreen } from "./screens/corestake/Corestake.tsx";
@@ -172,7 +174,7 @@ const FOOT_NAV: [Tab, string, string][] = [
 /** Under the view menu at the top right, and in Find anything. */
 const MENU_NAV: [Tab, string, string][] = [
   ["glossary", "Words explained", "Plain meanings of every industry term used here"],
-  ...(LIVE ? ([["account", "Account", "Your licence and AI credits"]] as [Tab, string, string][]) : []),
+  ...(LIVE ? ([["account", "Account", "Your modules, licences and AI credits"]] as [Tab, string, string][]) : []),
 ];
 /** Shown to admins only; the server checks again on every admin call. */
 const ADMIN_NAV: [Tab, string, string][] = [
@@ -238,16 +240,18 @@ function SignedIn() {
     setToAccount(0);
     void session?.signOut().then(() => setState("out"));
   };
-  // Locked: syncing stops with it. Once they buy, the projects come down again as at sign-in.
+  const mine = useSyncExternalStore(onGate, modulesNow);
+  const shut = locked || (!!mine && !mine.includes("reserves"));
+  // Without Forecast there are no projects to sync. Once they buy it, the projects come down again as at sign-in.
   const wasLocked = useRef(false);
   useEffect(() => {
-    if (locked) cloud?.close();
+    if (shut) cloud?.close();
     else if (wasLocked.current && state === "in") {
       setCloud(null);
       setState("loading");
     }
-    wasLocked.current = locked;
-  }, [locked, cloud, state]);
+    wasLocked.current = shut;
+  }, [shut, cloud, state]);
   if (session && state === "checking") return <div className="signin muted">Loading…</div>;
   if (session && ask && state !== "out")
     return (
@@ -280,6 +284,12 @@ function SignedIn() {
 type Entry = { tab?: Tab; sub?: string; open?: string; importInto?: Target | null };
 const LAST_TAB = (id: string) => `aisopach-forecast/project/${id}/tab`;
 
+type Page = "modules" | "portfolio" | "new" | "project" | "payzone" | "corestake" | "account";
+/** Where each module opens. */
+const HOME_OF: Record<ModuleId, Page> = { reserves: "portfolio", payzone: "payzone", corestake: "corestake" };
+const moduleOf = (p: Page): ModuleId | null =>
+  p === "modules" || p === "account" ? null : p === "payzone" || p === "corestake" ? p : "reserves";
+
 /** Each project is its own book; switching project opens the workbench afresh on that book. */
 function Projects({
   session,
@@ -309,42 +319,58 @@ function Projects({
       cloud.onReplaced = () => {};
     };
   }, [cloud]);
-  // The app opens on the portfolio (back from a payment, it goes straight to the account page).
+  // One account, and the modules it has (null, where no server says, is all of them).
+  const mine = useSyncExternalStore(onGate, modulesNow);
+  const has = (m: ModuleId) => !mine || mine.includes(m);
+  // Signed in, the app opens on the person's modules, or in the only one they have (back from a payment, it goes
+  // straight to the account page).
   // app.aisopach.com/payzone (or ?payzone) opens PayZone itself, and /corestake opens Corestake.
-  const [page, setPage] = useState<"portfolio" | "new" | "project" | "payzone" | "corestake" | "account">(() =>
+  const [page, setPage] = useState<Page>(() =>
     new URLSearchParams(location.search).has("checkout")
       ? "account"
       : location.pathname.startsWith("/payzone") || new URLSearchParams(location.search).has("payzone")
         ? "payzone"
         : location.pathname.startsWith("/corestake")
           ? "corestake"
-          : "portfolio",
+          : !session || !mine
+            ? "portfolio"
+            : mine.length === 1
+              ? HOME_OF[mine[0]!]
+              : "modules",
   );
+  const toModules = () => {
+    setProjects(loadIndex(localStorage));
+    setPage("modules");
+    window.scrollTo(0, 0);
+  };
+  const [asked, setAsked] = useState<ModuleId | null>(null);
+  const toAccountPage = (about: ModuleId | null = null) => {
+    setAsked(about);
+    setPage("account");
+    window.scrollTo(0, 0);
+  };
+  // Files come in and go out on the licence of the module in hand. One the account does not have is not shown.
+  const module = moduleOf(page);
+  const missing = !!module && !has(module);
+  useEffect(() => inModule(module), [module]);
+  useEffect(() => {
+    if (missing) setPage("modules");
+  }, [missing]);
   useEffect(() => {
     if (!toAccount) return;
     setProjects(loadIndex(localStorage));
     setPage("account");
     window.scrollTo(0, 0);
   }, [toAccount]);
-  // Someone whose plan is PayZone alone lives in PayZone (and their account page); everyone else has both.
-  const [pzOnly, setPzOnly] = useState(false);
-  useEffect(() => {
-    if (!session) return;
-    void me(session)
-      .then((m) => setPzOnly(!!m.products && m.products.payzone && !m.products.reserves))
-      .catch(() => {});
-  }, [session]);
-  useEffect(() => {
-    if (pzOnly && page !== "payzone" && page !== "account") setPage("payzone");
-  }, [pzOnly, page]);
   // PayZone and Corestake are their own places; Back returns to where they were opened from.
-  const [pzFrom, setPzFrom] = useState<"portfolio" | "project">("portfolio");
-  const toPayZone = (from: "portfolio" | "project") => {
+  type From = "modules" | "portfolio" | "project";
+  const [pzFrom, setPzFrom] = useState<From>("portfolio");
+  const toPayZone = (from: From) => {
     setPzFrom(from);
     setPage("payzone");
     window.scrollTo(0, 0);
   };
-  const toCorestake = (from: "portfolio" | "project") => {
+  const toCorestake = (from: From) => {
     setPzFrom(from);
     setPage("corestake");
     window.scrollTo(0, 0);
@@ -375,17 +401,20 @@ function Projects({
       page === "project"
         ? []
         : [
-            { id: "do:new", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: () => setPage("new") },
-            { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: () => toPayZone("portfolio") },
-            { id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: () => toCorestake("portfolio") },
-            ...everywhere(localStorage, projects, null, (id, to) => {
-              setProjects(openProject(localStorage, id));
-              setEntry(to as Entry);
-              setPage("project");
-            }),
+            ...(has("reserves") ? [{ id: "do:new", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: () => setPage("new") }] : []),
+            ...(has("payzone") ? [{ id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: () => toPayZone("portfolio") }] : []),
+            ...(has("corestake") ? [{ id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: () => toCorestake("portfolio") }] : []),
+            ...(has("reserves")
+              ? everywhere(localStorage, projects, null, (id, to) => {
+                  setProjects(openProject(localStorage, id));
+                  setEntry(to as Entry);
+                  setPage("project");
+                })
+              : []),
           ],
-    [page, projects],
+    [page, projects, mine],
   );
+  if (missing) return null;
   if (page === "payzone") {
     setDisplay(DEFAULT_DISPLAY);
     return (
@@ -393,15 +422,8 @@ function Projects({
         <main className="page" id="content" tabIndex={-1}>
           <PayZoneScreen
             session={session}
-            onBack={pzOnly ? undefined : () => setPage(pzFrom)}
-            onAccount={
-              session
-                ? () => {
-                    setPage("account");
-                    window.scrollTo(0, 0);
-                  }
-                : undefined
-            }
+            onBack={() => setPage(session && !has("reserves") ? "modules" : pzFrom)}
+            onAccount={session ? () => toAccountPage("payzone") : undefined}
           />
           <PrintDisclaimer />
         </main>
@@ -413,15 +435,9 @@ function Projects({
     return (
       <CorestakeScreen
         session={session}
-        onBack={() => setPage(pzFrom)}
-        onAccount={
-          session
-            ? () => {
-                setPage("account");
-                window.scrollTo(0, 0);
-              }
-            : undefined
-        }
+        onBack={has("reserves") ? () => setPage(pzFrom === "modules" ? "portfolio" : pzFrom) : undefined}
+        onAccount={session ? () => toAccountPage("corestake") : undefined}
+        onModules={session ? toModules : undefined}
       />
     );
   }
@@ -437,19 +453,23 @@ function Projects({
           setView={help.setView}
           onClose={help.close}
           session={session}
-          screen={page === "new" ? "new-project" : "portfolio"}
-          screenLabel={page === "new" ? "New project" : page === "account" ? "Account" : "Portfolio"}
+          screen={page === "new" ? "new-project" : page === "portfolio" ? "portfolio" : page}
+          screenLabel={page === "new" ? "New project" : page === "account" ? "Account" : page === "modules" ? "Your modules" : "Portfolio"}
         />
         <header className="top">
-          <div className="brand">
-            <img src="/mark.svg" alt="" width={28} height={28} />
-            <span className="word">
-              <b>AI</b>sopach
-            </span>
-            <span className="product">Forecast</span>
-          </div>
+          <Brand product={page === "modules" || page === "account" ? undefined : "Forecast"} onClick={session ? toModules : undefined} />
           <nav className="crumbs" aria-label="Where you are">
-            {page === "new" || page === "account" ? (
+            {session && page !== "modules" && (
+              <>
+                <button type="button" className="link" onClick={toModules}>
+                  Modules
+                </button>
+                <span className="sep" aria-hidden="true">
+                  ›
+                </span>
+              </>
+            )}
+            {page === "new" && (
               <>
                 <button type="button" className="link" onClick={() => setPage("portfolio")}>
                   Portfolio
@@ -457,38 +477,50 @@ function Projects({
                 <span className="sep" aria-hidden="true">
                   ›
                 </span>
-                <b>{page === "new" ? "New project" : "Account"}</b>
               </>
-            ) : (
-              <b>Portfolio</b>
             )}
+            <b>{page === "new" ? "New project" : page === "account" ? "Account" : page === "modules" ? "Your modules" : "Portfolio"}</b>
           </nav>
-          <button type="button" className="findbtn" onClick={() => setFinding(true)} title="Find a project, field, lease or well (Ctrl+K)">
-            <span aria-hidden="true">⌕</span>
-            <span className="findtext">Find a project, field or well</span>
-            <kbd>Ctrl K</kbd>
-          </button>
+          {has("reserves") && (
+            <button type="button" className="findbtn" onClick={() => setFinding(true)} title="Find a project, field, lease or well (Ctrl+K)">
+              <span aria-hidden="true">⌕</span>
+              <span className="findtext">Find a project, field or well</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+          )}
           <div className="topright">
-            <PayZoneButton onClick={() => toPayZone("portfolio")} />
-            <CorestakeButton onClick={() => toCorestake("portfolio")} />
-            {cloud && <CloudChip cloud={cloud} />}
+            {page !== "modules" && has("payzone") && <PayZoneButton onClick={() => toPayZone("portfolio")} />}
+            {page !== "modules" && has("corestake") && <CorestakeButton onClick={() => toCorestake("portfolio")} />}
+            {cloud && has("reserves") && <CloudChip cloud={cloud} />}
             <HelpButton onClick={() => help.show()} />
             {session && (
               <AccountButton
                 current={page === "account"}
-                onClick={() => {
-                  setPage("account");
-                  window.scrollTo(0, 0);
-                }}
+                onClick={() => toAccountPage()}
               />
             )}
           </div>
         </header>
         <div className="main">
           <main className="page" id="content" tabIndex={-1}>
-            {page === "account" && session ? (
-              <Account
+            {page === "modules" && session ? (
+              <ModulesScreen
                 session={session}
+                onOpen={(m) => {
+                  if (m === "payzone") toPayZone("modules");
+                  else if (m === "corestake") toCorestake("modules");
+                  else {
+                    setPage("portfolio");
+                    window.scrollTo(0, 0);
+                  }
+                }}
+                onAdd={toAccountPage}
+              />
+            ) : page === "account" && session ? (
+              <Account
+                key={asked ?? ""}
+                session={session}
+                about={asked}
                 onSignOut={onSignOut}
                 // The admin panel lives inside a project's screens: it opens on the project last in hand.
                 onAdmin={() => {
@@ -497,7 +529,7 @@ function Projects({
                   window.scrollTo(0, 0);
                 }}
               />
-            ) : page === "portfolio" || page === "account" ? (
+            ) : page !== "new" ? (
               <PortfolioScreen
                 projects={projects}
                 setProjects={setProjects}
@@ -543,8 +575,9 @@ function Projects({
         setPage("portfolio");
       }}
       onNew={() => setPage("new")}
-      onPayZone={() => toPayZone("project")}
-      onCorestake={() => toCorestake("project")}
+      onPayZone={has("payzone") ? () => toPayZone("project") : undefined}
+      onCorestake={has("corestake") ? () => toCorestake("project") : undefined}
+      onModules={session ? toModules : undefined}
       session={session}
       onSignOut={onSignOut}
       projects={projects}
@@ -562,6 +595,7 @@ function Workbench({
   onNew,
   onPayZone,
   onCorestake,
+  onModules,
   session,
   cloud,
   onSignOut,
@@ -571,8 +605,10 @@ function Workbench({
   entry: Entry;
   onHome: () => void;
   onNew: () => void;
-  onPayZone: () => void;
-  onCorestake: () => void;
+  /** The other modules, where the account has them. */
+  onPayZone?: () => void;
+  onCorestake?: () => void;
+  onModules?: () => void;
   session: Session | null;
   cloud: Cloud | null;
   onSignOut: () => void;
@@ -751,8 +787,8 @@ function Workbench({
       { id: "do:request", group: "Do", label: "Send a request or idea", hint: "Ask for a feature, a change, report a problem or ask a question", run: () => help.show("send") },
       { id: "do:myrequests", group: "Do", label: "My requests", hint: "Where each request stands, and our reply", run: () => help.show("mine") },
       { id: "do:project", group: "Do", label: "Build a new project", hint: "Name, settings, fields and wells on one page", run: onNew },
-      { id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: onPayZone },
-      { id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: onCorestake },
+      ...(onPayZone ? [{ id: "do:payzone", group: "Do", label: "Open PayZone", hint: "Drop a data room, get an AI bid evaluation", run: onPayZone }] : []),
+      ...(onCorestake ? [{ id: "do:corestake", group: "Do", label: "Open Corestake", hint: "Cap table, transfers, distributions, votes and messages to holders", run: onCorestake }] : []),
       { id: "go:home", group: "Go to", label: "Portfolio", hint: "Every project: what each is worth, settings side by side", run: onHome },
       { id: "do:field", group: "Do", label: "Add a field or lease", hint: "Fields and wells", run: () => go("assets") },
       { id: "go:wells", group: "Go to", label: "Well list", hint: "Every well in one table, to edit many at once", run: () => go("cases") },
@@ -861,13 +897,7 @@ function Workbench({
         Skip to the page
       </a>
       <header className="top">
-        <div className="brand">
-          <img src="/mark.svg" alt="" width={28} height={28} />
-          <span className="word">
-            <b>AI</b>sopach
-          </span>
-          <span className="product">Forecast</span>
-        </div>
+        <Brand product="Forecast" onClick={onModules} />
         <nav className="crumbs" aria-label="Where you are">
           <button type="button" className="link" onClick={onHome} title="Every project: what each is worth, settings side by side">
             Portfolio
@@ -901,8 +931,8 @@ function Workbench({
           <kbd>Ctrl K</kbd>
         </button>
         <div className="topright">
-          <PayZoneButton onClick={onPayZone} />
-          <CorestakeButton onClick={onCorestake} />
+          {onPayZone && <PayZoneButton onClick={onPayZone} />}
+          {onCorestake && <CorestakeButton onClick={onCorestake} />}
           {cloud && <CloudChip cloud={cloud} />}
           <HelpButton onClick={() => help.show()} />
           {session && <AccountButton current={tab === "account"} onClick={() => go("account")} />}

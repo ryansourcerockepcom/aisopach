@@ -4,12 +4,16 @@
 //   open    a licence, a running trial, or the admin;
 //   grace   the licence ended: projects open, edit and save, but nothing comes in or goes out. 30 days to renew;
 //   locked  the trial is over, or those 30 days are: only the account page opens (screens/LicenceNotice.tsx).
+// Each module has its own licence, so the answer is the one for the module on screen (`inModule`).
 //
 // Files are made in the browser, so this is the app declining to make them, not the server refusing a request.
-import type { Me } from "./live/api.ts";
+import { invited, type ModuleId, moduleStates, usable } from "./modules.ts";
 
 export interface Gate {
-  state: "open" | "grace" | "locked";
+  /** For the module in hand; "locked" only when every module is, "shut" when just this one is. */
+  state: "open" | "grace" | "shut" | "locked";
+  /** The module the words below are about; null while all is well. */
+  module: ModuleId | null;
   /** Why, in words for the person; null while open. */
   why: string | null;
   /** In grace: the last day to renew (YYYY-MM-DD), when there is one. */
@@ -19,9 +23,14 @@ export interface Gate {
   /** The notice on screen: at sign-in, or because the person just tried to import, export or print. */
   notice: "sign-in" | "stopped" | null;
 }
+type Standing = Parameters<typeof moduleStates>[0];
 
-const OPEN: Gate = { state: "open", why: null, until: null, trialEnds: null, notice: null };
+const OPEN: Gate = { state: "open", module: null, why: null, until: null, trialEnds: null, notice: null };
 let gate = OPEN;
+/** The server's last word, and the module on screen (null: none, on the modules and account pages). */
+let last: Standing | null = null;
+let here: ModuleId | null = "reserves";
+let mine: ModuleId[] | null = null;
 /** The sign-in notice shows once each time the app opens or someone signs in, not on every later answer. */
 let reminded = false;
 const listeners = new Set<() => void>();
@@ -34,27 +43,60 @@ function set(next: Gate) {
 }
 
 export const gateNow = () => gate;
+/** The modules the person can go into; null until the server has said (and in the demo, which has no server). */
+export const modulesNow = () => mine;
 export function onGate(f: () => void) {
   listeners.add(f);
   return () => void listeners.delete(f);
 }
 
-/** Take the server's latest word on the licence. */
-export function noteLicence(m: Pick<Me, "entitled" | "reason" | "licence" | "access">) {
-  const state = m.access?.state ?? "open";
-  if (state === "open") {
-    reminded = false;
-    const trialEnds = m.entitled && m.licence?.plan.id === "trial" ? m.licence.paid_through : null;
-    return set({ ...OPEN, trialEnds });
-  }
-  const notice = state === "grace" ? (reminded ? gate.notice : "sign-in") : null;
-  reminded = true;
-  set({ state, why: m.reason?.message ?? "Your licence has ended.", until: m.access?.until ?? null, trialEnds: null, notice });
+/** The gate for the module in hand. A licence that ended in any module is what the notice is about, unless this one's did. */
+function settle(notice: Gate["notice"]) {
+  if (!last) return set(OPEN);
+  const all = moduleStates(last);
+  const m = all.find((x) => x.id === here);
+  const state: Gate["state"] =
+    last.access?.state === "locked" && !usable(last).length ? "locked" : !m || invited(last, m) ? "open" : m.state === "locked" ? "shut" : m.state;
+  const about = m && state !== "open" ? m : all.find((x) => x.state === "grace");
+  const trial = all.find((x) => x.state === "open" && x.entitled && x.licence?.plan.id === "trial");
+  set({
+    state,
+    module: about?.id ?? null,
+    why: about ? (about.reason?.message ?? "Your licence has ended.") : null,
+    until: about?.until ?? null,
+    trialEnds: trial?.licence?.paid_through ?? null,
+    notice: about && state !== "locked" ? notice : null,
+  });
+}
+
+/** Take the server's latest word on the licences. */
+export function noteLicence(m: Standing) {
+  last = m;
+  const now = usable(m);
+  const changed = now.join() !== mine?.join();
+  if (changed) mine = now;
+  const ended = moduleStates(m).some((x) => x.state === "grace");
+  const first = ended && !reminded;
+  reminded = ended;
+  const was = gate;
+  settle(first ? "sign-in" : ended ? gate.notice : null);
+  if (changed && gate === was) for (const f of listeners) f();
+}
+/** The module now on screen: its licence is the one that lets files in and out. */
+export function inModule(id: ModuleId | null) {
+  if (id === here) return;
+  here = id;
+  settle(gate.notice === "sign-in" ? "sign-in" : null);
 }
 /** Signed out: the next person's licence is their own, and signing in again shows the notice again. */
 export function forgetLicence() {
   reminded = false;
+  last = null;
+  const had = mine;
+  mine = null;
+  const was = gate;
   set(OPEN);
+  if (had && gate === was) for (const f of listeners) f();
 }
 export const closeNotice = () => set({ ...gate, notice: null });
 

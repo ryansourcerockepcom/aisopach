@@ -243,28 +243,25 @@ impl Store for Dynamo {
             .map(|e| e.trim().to_string())
             .filter(|e| !e.is_empty()))
     }
-    async fn licence(&self, tenant: &str) -> Result<Option<Licence>, String> {
+    async fn licences_of(&self, tenant: &str) -> Result<Vec<Licence>, String> {
+        // One small item for each module: never more than a page.
         let out = self
             .client
-            .get_item()
+            .query()
             .table_name(&self.table)
-            .key("TenantId", s(tenant))
-            .key("Key", s("LICENCE"))
+            .key_condition_expression("TenantId = :t AND begins_with(#k, :p)")
+            .expression_attribute_names("#k", "Key")
+            .expression_attribute_values(":t", s(tenant))
+            .expression_attribute_values(":p", s("LICENCE"))
             .consistent_read(true)
             .send()
             .await
-            .map_err(|e| format!("get licence: {e}"))?;
-        match out
-            .item
-            .as_ref()
-            .and_then(|i| i.get("Data"))
-            .and_then(|d| d.as_s().ok())
-        {
-            Some(json) => serde_json::from_str(json)
-                .map(Some)
-                .map_err(|e| format!("licence json: {e}")),
-            None => Ok(None),
-        }
+            .map_err(|e| format!("query licences: {e}"))?;
+        out.items()
+            .iter()
+            .filter_map(|i| i.get("Data").and_then(|d| d.as_s().ok()))
+            .map(|json| serde_json::from_str(json).map_err(|e| format!("licence json: {e}")))
+            .collect()
     }
 
     async fn put_job(&self, job: &Job) -> Result<(), String> {
@@ -315,7 +312,7 @@ impl Store for Dynamo {
             .put_item()
             .table_name(&self.table)
             .item("TenantId", s(&lic.tenant_id))
-            .item("Key", s("LICENCE"))
+            .item("Key", s(lic.slot()))
             .item("Data", s(&json))
             .send()
             .await
@@ -331,7 +328,7 @@ impl Store for Dynamo {
                 .client
                 .scan()
                 .table_name(&self.table)
-                .filter_expression("#k = :l")
+                .filter_expression("begins_with(#k, :l)")
                 .projection_expression("#d")
                 .expression_attribute_names("#k", "Key")
                 .expression_attribute_names("#d", "Data")
@@ -362,7 +359,7 @@ impl Store for Dynamo {
             .put_item()
             .table_name(&self.table)
             .item("TenantId", s(&lic.tenant_id))
-            .item("Key", s("LICENCE"))
+            .item("Key", s(lic.slot()))
             .item("Data", s(&json))
             .condition_expression("attribute_not_exists(TenantId)")
             .send()

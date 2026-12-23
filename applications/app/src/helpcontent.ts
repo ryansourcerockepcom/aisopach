@@ -20,6 +20,16 @@ export interface Faq {
 
 export const GUIDES: Guide[] = [
   {
+    key: "modules",
+    title: "Your modules",
+    what: "Every part of AIsopach on your one account: the modules you have, and the ones you can add.",
+    steps: [
+      "Press Open on a module to go into it. If you have only one, signing in takes you straight there.",
+      "Press Add on another to see its plans. It opens on this same account once the payment is confirmed.",
+      "Press the AIsopach logo at the top left to come back here from Forecast or Corestake.",
+    ],
+  },
+  {
     key: "corestake",
     title: "Corestake",
     what: "Who owns a company and its oil and gas interests, and everything done with that record: transfers, requests, payments, votes, documents and data rooms.",
@@ -304,10 +314,11 @@ export const GUIDES: Guide[] = [
   {
     key: "account",
     title: "Account",
-    what: "Your licence and AI credits, how you sign in, and the bots you connected.",
+    what: "Your modules and their licences, your AI credits, how you sign in, and the bots you connected.",
     steps: [
-      "New here? The first 14 days are free. After that the account is locked until you buy a licence.",
-      "Buy or renew the licence. Once it ends, importing, exporting, printing and backups stop, and you have 30 days to renew. After that the account is locked, and the account and its data can be deleted.",
+      "New here? Every module is free for the first 14 days. After that a module is locked until you buy a licence for it.",
+      "Add a module, or renew one. Each has its own licence on the same account, and one ending leaves the others as they are. PayZone comes with Forecast.",
+      "Once a module's licence ends, importing, exporting, printing and backups stop there, and you have 30 days to renew. After that the module is locked. When every module is locked, the account and its data can be deleted.",
       "Top up AI credit for the AI features, when they are on.",
       "Under Connected bots, connect your own bot (Grok, Claude) so it can run reserves and reports on your projects, or disconnect one.",
     ],

@@ -1,5 +1,6 @@
 // ais-api (services/lambdas/api) at VITE_API_BASE, e.g. https://api.aisopach.com. With no base the app runs on its
 // own: the book in this browser, text files read here, no sign-in (the demo and local use).
+import type { ModuleId, ModuleState } from "../modules.ts";
 import { noteLicence } from "../exportgate.ts";
 import type { ServerSheet } from "../workbench.ts";
 import type { Session } from "./auth.ts";
@@ -14,8 +15,8 @@ export interface Plan {
   term: "one_time" | "annual" | "monthly";
   seats: "per_user" | "per_company";
   starter_credit_micros: number;
-  /** What the plan opens: Reserves (which includes PayZone) or PayZone alone. Absent on plans from before. */
-  product?: "reserves" | "payzone";
+  /** The module it opens; Forecast ("reserves") includes PayZone. Absent on plans from before. */
+  product?: ModuleId;
 }
 export interface CreditPack {
   id: string;
@@ -28,7 +29,11 @@ export interface Me {
   /** May use /v1/admin/*. */
   isAdmin?: boolean;
   entitled: boolean;
-  /** Which products this account opens (absent from an older server: then `entitled` opens both). */
+  /** Every module we sell, as this account has it (absent from an older server: see moduleStates). */
+  modules?: ModuleState[];
+  /** Invited to work on another company's Corestake desk. */
+  desks?: boolean;
+  /** Which of these two the account may run now. */
   products?: { reserves: boolean; payzone: boolean };
   reason: { code: string; message: string } | null;
   /** What the account may do with its saved work (absent from an older server). `until`: the last day to renew. */
@@ -196,7 +201,7 @@ export async function proposeExtraction(s: Session, key: string) {
 // ---------- Admin: prices, promo codes, subscribers (the server checks the admin on every call) ----------
 
 export interface PlanInput {
-  id: "monthly" | "annual" | "payzone_monthly";
+  id: "monthly" | "annual" | "payzone_monthly" | "corestake_monthly";
   name?: string;
   /** 0 or absent: not on sale. */
   priceCents?: number;
@@ -252,6 +257,7 @@ export interface FreeLicence {
   email: string;
   /** YYYY-MM-DD, the last free day; null: no end. */
   until: string | null;
+  modules: ModuleId[];
   project: { id: string; name: string } | null;
   /** Unix seconds. */
   madeAt: number;
@@ -260,7 +266,7 @@ export interface FreeLicence {
 }
 export const adminFree = (s: Session) =>
   call<{ free: FreeLicence[] }>(s, "GET", "/v1/admin/free").then((r) => r.free);
-export const giveFree = (s: Session, f: { email: string; until?: string; projectId?: string }) =>
+export const giveFree = (s: Session, f: { email: string; modules: ModuleId[]; until?: string; projectId?: string }) =>
   call<{ free: FreeLicence }>(s, "POST", "/v1/admin/free", f).then((r) => r.free);
 export const removeFree = (s: Session, email: string) =>
   call<{ removed: string }>(s, "POST", "/v1/admin/free/remove", { email });

@@ -503,7 +503,7 @@ pub async fn invite<S: Store + Sync, M: HolderMail + Sync>(
     let Some(caller) = &req.caller else {
         return refused(401, "signed_out", "Sign in first.");
     };
-    if let Err(r) = crate::trial::shut(cfg, store, caller, req).await {
+    if let Err(r) = crate::trial::shut(cfg, store, caller, req, Product::Corestake).await {
         return r;
     }
     let go = async {
@@ -519,7 +519,7 @@ pub async fn invite<S: Store + Sync, M: HolderMail + Sync>(
             reply_to: String,
             emails: Vec<One>,
         }
-        if let Err(r) = entitlement(cfg, store, caller, &req.today, Product::Reserves).await? {
+        if let Err(r) = entitlement(cfg, store, caller, &req.today, Product::Corestake).await? {
             return Ok(refused(402, r.code, &r.message));
         }
         let me = caller.user_id.as_str();
@@ -551,7 +551,7 @@ pub async fn invite<S: Store + Sync, M: HolderMail + Sync>(
                 return Ok(bad("One of these people has no login yet."));
             }
         }
-        let cap = daily(cfg, store, caller).await?;
+        let cap = daily(cfg, store, caller, &req.today).await?;
         if !count(store, me, &req.today, b.emails.len() as u32, cap).await? {
             return Ok(refused(
                 429,
