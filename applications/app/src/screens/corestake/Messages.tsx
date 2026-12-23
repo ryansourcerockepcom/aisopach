@@ -33,7 +33,7 @@ async function sendWaiting(c: Ctx, get: () => Ledgerbook, m: Message): Promise<s
     try {
       const out = await sendEmails(
         c.session,
-        b.id,
+        c.sid(),
         m.id,
         b.company.contactEmail,
         people.map((h) => {
@@ -141,7 +141,7 @@ function Compose({ c, get, onSent }: { c: Ctx; get: () => Ledgerbook; onSent: (i
   };
   return (
     <div className="lrtwo">
-      <div className="lrcard">
+      <div className="panel lrcard">
         <div className="lrgrid">
           <Field label="Start from" wide hint={t.what}>
             <select value={tid} onChange={(e) => pick(e.target.value)}>
@@ -221,7 +221,7 @@ function Compose({ c, get, onSent }: { c: Ctx; get: () => Ledgerbook; onSent: (i
           <span className="lrdim">Each email carries a private link to that holder's own page.</span>
         </footer>
       </div>
-      <div className="lrcard lrpreview">
+      <div className="panel lrcard lrpreview">
         <div className="lrhead small">
           <h2>What each one reads</h2>
           {to.length > 1 && (
@@ -301,7 +301,7 @@ function Sent({ c, get, open, setOpen }: { c: Ctx; get: () => Ledgerbook; open: 
         </div>
         <div className="lrtable">
           <div className="lrscroll">
-            <table>
+            <table className="grid">
               <thead>
                 <tr>
                   <th>Holder</th>
@@ -338,7 +338,7 @@ function Sent({ c, get, open, setOpen }: { c: Ctx; get: () => Ledgerbook; open: 
   return (
     <div className="lrtable">
       <div className="lrscroll">
-        <table>
+        <table className="grid">
           <thead>
             <tr>
               <th>Date</th>
@@ -408,7 +408,7 @@ function Questions({ c, get }: { c: Ctx; get: () => Ledgerbook }) {
         Log a call or letter
       </button>
       {adding && (
-        <div className="lrcard">
+        <div className="panel lrcard">
           <div className="lrgrid">
             <Pick label="From" wide value={n.holderId} set={(holderId) => setN({ ...n, holderId })} options={[["", "Pick a holder"], ...[...book.holders].sort((a, b) => a.name.localeCompare(b.name)).map((h) => [h.id, h.name] as const)]} />
             <Pick label="About" value={n.kind} set={(kind) => setN({ ...n, kind })} options={Object.entries(INQUIRY_DAYS).map(([k, x]) => [k, x.label] as const)} />

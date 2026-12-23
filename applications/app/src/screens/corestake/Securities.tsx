@@ -9,7 +9,7 @@ import { certificatePdf } from "../../corestake/output.ts";
 import { nameOf, say, SEC_KIND, secLabel, TYPE } from "../../corestake/reports.ts";
 import { CHECKS, complete, daysTaken, dueBy, isLate, isOpen, missing, newRequest } from "../../corestake/requests.ts";
 import { ACT, type Act, ActDialog, actsFor } from "./Actions.tsx";
-import { LEDGER, type Ctx, Dialog, Empty, HolderPick, N, Num, Pick, price, Tag, Text, Tick, usd, Why } from "./ui.tsx";
+import { type Ctx, Dialog, Empty, HolderPick, N, Num, Pick, price, Tag, Text, Tick, usd, Why } from "./ui.tsx";
 
 export function Securities({ c }: { c: Ctx }) {
   const { book, on } = c;
@@ -51,7 +51,7 @@ export function Securities({ c }: { c: Ctx }) {
       </div>
       <div className="lrtable">
         <div className="lrscroll">
-          <table>
+          <table className="grid">
             <thead>
               <tr>
                 <th>Number</th>
@@ -159,7 +159,7 @@ const REASONS = ["Sale", "Gift", "Estate", "Divorce", "Trust or entity change", 
 export function Transfers({ c }: { c: Ctx }) {
   const { book, on } = c;
   const [adding, setAdding] = useState<string | null>(c.aim.sec ?? null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(c.aim.transfer ?? null);
   const st = replay(book);
   const now = book.requests.filter(isOpen).sort((a, b) => a.received.localeCompare(b.received));
   const past = book.requests.filter((r) => !isOpen(r)).reverse();
@@ -186,7 +186,7 @@ export function Transfers({ c }: { c: Ctx }) {
   const table = (rows: TransferRequest[]) => (
     <div className="lrtable">
       <div className="lrscroll">
-        <table>
+        <table className="grid">
           <thead>
             <tr>
               <th>No.</th>
@@ -373,7 +373,7 @@ function Request({ c, r, onClose }: { c: Ctx; r: TransferRequest; onClose: () =>
                 const x = complete(book, r.id, on, c.by, { legends, form, tacks });
                 if ("why" in x) return setWhy(x.why);
                 c.replace(x);
-                c.say(`Registered. ${to?.name ?? "The new holder"} is now on the ${LEDGER} ledger.`);
+                c.say(`Registered. ${to?.name ?? "The new holder"} is now on the ledger.`);
                 onClose();
                 c.go("messages", { only: [r.toId], template: form === "book" ? "uncertificated" : "welcome" });
               }}
@@ -406,7 +406,7 @@ export function LedgerTab({ c }: { c: Ctx }) {
   return (
     <section>
       <div className="lrhead">
-        <h1>{LEDGER} ledger</h1>
+        <h1>Ledger</h1>
         <div className="lracts">
           {(["split", "authorize", "pool"] as const).map((a) => (
             <button key={a} type="button" disabled={a === "pool" ? !book.plans.length : !book.classes.length} onClick={() => setAct(a)}>
@@ -425,7 +425,7 @@ export function LedgerTab({ c }: { c: Ctx }) {
       </div>
       <div className="lrtable">
         <div className="lrscroll">
-          <table>
+          <table className="grid">
             <thead>
               <tr>
                 <th className="n">No.</th>

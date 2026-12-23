@@ -25,13 +25,17 @@ import {
   vestedOf,
   vestingDates,
 } from "./ledger.ts";
-import type { Entry, Holder, Ledgerbook, Relationship } from "./model.ts";
+import type { Entry, Holder, Ledgerbook, Relationship, TableDef } from "./model.ts";
 import { type ProjectValue, nav } from "./modeling.ts";
 import { taxYear, totals } from "./money.ts";
 import { CHECKS, daysTaken, isLate } from "./requests.ts";
 import { result } from "./votes.ts";
+import { accrued, available, balance, headroom, kept, limit, LOAN, MOVE } from "./debt.ts";
+import { divide, INTEREST, toPayout, whole } from "./interests.ts";
+import { interest as roomInterest } from "./library.ts";
+import { isOpenService, serviceDays, serviceDue, serviceLate, serviceOf, STATUS } from "./services.ts";
 
-export type ColKind = "text" | "int" | "money" | "price" | "pct" | "date" | "long";
+export type ColKind = "decimal" | "text" | "int" | "money" | "price" | "pct" | "date" | "long";
 export interface Col {
   head: string;
   kind: ColKind;
@@ -53,7 +57,7 @@ export interface Ask {
   year: number;
   projects: ProjectValue[];
 }
-export type ReportGroup = "Ownership" | "Ledger" | "Options and notes" | "Money and tax" | "Holders and messages" | "Governance" | "Compliance";
+export type ReportGroup = "Ownership" | "Oil and gas interests" | "Banks and capital" | "Ledger" | "Options and notes" | "Money and tax" | "Holders and messages" | "Governance" | "Compliance";
 export interface Report {
   id: string;
   group: ReportGroup;
@@ -69,6 +73,8 @@ const long = (head: string): Col => ({ head, kind: "long" });
 const n = (head: string, sum = true): Col => ({ head, kind: "int", ...(sum ? { sum } : {}) });
 const m = (head: string, sum = true): Col => ({ head, kind: "money", ...(sum ? { sum } : {}) });
 const p = (head: string): Col => ({ head, kind: "price" });
+/** An interest, in percent carried to six places. */
+const dec = (head: string): Col => ({ head, kind: "decimal" });
 const pc = (head: string, sum = false): Col => ({ head, kind: "pct", ...(sum ? { sum } : {}) });
 const d = (head: string): Col => ({ head, kind: "date" });
 
@@ -80,6 +86,7 @@ const yes = (b: boolean) => (b ? "Yes" : "No");
 const share = (a: number, b: number) => (b ? (a / b) * 100 : 0);
 
 export const nameOf = (book: Ledgerbook, id: string) => book.holders.find((h) => h.id === id)?.name ?? "Unknown holder";
+export const propertyName = (book: Ledgerbook, id: string) => book.properties?.find((p) => p.id === id)?.name ?? "a property";
 export const className = (book: Ledgerbook, id: string) => book.classes.find((c) => c.id === id)?.name ?? "";
 const legendNames = (book: Ledgerbook, ids: string[]) => ids.map((i) => book.legends.find((l) => l.id === i)?.name ?? i).join("; ");
 export const addressLine = (h: Pick<Holder, "address">) => {
@@ -126,18 +133,222 @@ export function say(book: Ledgerbook, e: Entry, st: State): string {
       return `Stop lifted on ${no(e.secId)}: ${e.reason}`;
     case "leave":
       return `Vesting ended on ${no(e.secId)}`;
+    case "division":
+      return `Set out who owns ${propertyName(book, e.propertyId)}: ${e.interests.length} interest${e.interests.length === 1 ? "" : "s"}${e.reason ? `. ${e.reason}` : ""}`;
+    case "payout":
+      return `${propertyName(book, e.propertyId)} reached payout${e.basis ? `: ${e.basis}` : ""}`;
     case "void":
       return `Voided entry ${book.entries.find((x) => x.id === e.entryId)?.seq ?? "?"}: ${e.reason}`;
   }
 }
 export const TYPE: Record<Entry["type"], string> = {
   issue: "Issue", grant: "Grant", note: "SAFE or note", transfer: "Transfer", cancel: "Cancel", repurchase: "Buy back", convert: "Convert", exercise: "Exercise", replace: "Replace",
-  split: "Split", authorize: "Authorize", pool: "Plan reserve", legend: "Legend", stop: "Stop", unstop: "Lift stop", leave: "Vesting ends", void: "Void",
+  split: "Split", authorize: "Authorize", pool: "Plan reserve", legend: "Legend", stop: "Stop", unstop: "Lift stop", leave: "Vesting ends", division: "Interests", payout: "Payout", void: "Void",
 };
 
 const bySize = (c: Cap) => c.rows;
 
 export const REPORTS: Report[] = [
+  // ---------- oil and gas interests ----------
+  {
+    id: "doi", group: "Oil and gas interests", title: "Division of interest", what: "Every property and owner: share of costs and revenue, before and after payout",
+    run(book, a) {
+      const st = replay(book, a.asOf);
+      const rows: Cell[][] = [];
+      const notes = ["Percent of the whole property. Working interests pay the costs; royalties and overrides do not. A net profits interest is a share of the profit of the working interest it comes out of."];
+      for (const p of book.properties ?? []) {
+        const x = st.divisions.get(p.id);
+        if (!x) continue;
+        const [b, f] = [divide(x.interests, false), divide(x.interests, true)];
+        x.interests.forEach((i, k) => rows.push([p.name, nameOf(book, i.holderId), INTEREST[i.kind], b.shares[k]!.cost || null, b.shares[k]!.revenue || null, b.shares[k]!.profit || null, f.shares[k]!.cost || null, f.shares[k]!.revenue || null, f.shares[k]!.profit || null, i.doc]));
+        if (!whole(b)) notes.push(`${p.name}: the owners listed cover ${b.cost}% of the costs and ${b.revenue}% of the revenue before payout.`);
+        if (x.payout) notes.push(`${p.name} reached payout on ${x.payout}, so the after-payout shares apply.`);
+      }
+      return { cols: [t("Property"), t("Owner"), t("Interest"), dec("Costs, before"), dec("Revenue, before"), dec("Profit, before"), dec("Costs, after"), dec("Revenue, after"), dec("Profit, after"), t("Document")], rows, notes };
+    },
+  },
+  {
+    id: "interestby", group: "Oil and gas interests", title: "Interests by owner", what: "Each owner's working, royalty, override, net profits and reversionary interests in every property, as they stand",
+    run(book, a) {
+      const st = replay(book, a.asOf);
+      const rows: Cell[][] = [];
+      for (const p of book.properties ?? []) {
+        const x = st.divisions.get(p.id);
+        if (!x) continue;
+        const now = divide(x.interests, !!x.payout);
+        for (const s of now.shares) rows.push([nameOf(book, s.interest.holderId), p.name, p.place, INTEREST[s.interest.kind], s.cost || null, s.revenue || null, s.profit || null, x.payout ? "After payout" : "Before payout"]);
+      }
+      return { cols: [t("Owner"), t("Property"), t("Where"), t("Interest"), dec("Costs now"), dec("Revenue now"), dec("Profit now"), t("Stage")], rows: rows.sort((x, y) => String(x[0]).localeCompare(String(y[0])) || String(x[1]).localeCompare(String(y[1]))), notes: ["Percent of the whole property on the date shown."] };
+    },
+  },
+  {
+    id: "payout", group: "Oil and gas interests", title: "Payout status", what: "What each property still has to earn back before reversionary interests begin",
+    run(book, a) {
+      const st = replay(book, a.asOf);
+      return {
+        cols: [t("Property"), m("To recover"), m("Recovered"), m("Left"), pc("Recovered %"), d("Payout reached"), t("Who comes in")],
+        rows: (book.properties ?? []).filter((p) => p.payout > 0 || st.divisions.get(p.id)?.interests.some((i) => i.kind === "reversion")).map((p) => {
+          const x = st.divisions.get(p.id);
+          const left = toPayout(p);
+          return [p.name, p.payout, cents(p.payout - left), left, share(p.payout - left, p.payout), x?.payout ?? "", x?.interests.filter((i) => i.kind === "reversion").map((i) => `${nameOf(book, i.holderId)} ${i.after}%`).join("; ") ?? ""];
+        }),
+        notes: ["Recovered counts the working interest's net from each month posted here, plus what was recovered before. Your agreement may define payout differently: check it before recording that it was reached."],
+      };
+    },
+  },
+  {
+    id: "joint", group: "Oil and gas interests", title: "Monthly revenue and costs by owner", what: "Each month posted, shared out to every owner", needs: "period",
+    run: (book, a) => ({
+      cols: [t("Month"), t("Property"), t("Owner"), t("Interest"), m("Revenue"), m("Costs"), m("Profits interest"), m("Net")],
+      rows: (book.properties ?? []).flatMap((p) => p.statements.filter((s) => `${s.month}-28` >= a.from && `${s.month}-01` <= a.asOf).flatMap((s) => s.lines.map((l): Cell[] => [s.month, p.name, nameOf(book, l.holderId), INTEREST[l.kind], l.revenue, l.costs, l.profit, l.net]))).sort((x, y) => String(y[0]).localeCompare(String(x[0]))),
+      notes: ["Severance and ad valorem taxes are part of the costs you enter unless you took them off the revenue."],
+    }),
+  },
+  {
+    id: "royalties", group: "Oil and gas interests", title: "Owner income for tax forms", what: "A year's royalties and working interest income for each owner", needs: "year",
+    run(book, a) {
+      const g = new Map<string, [number, number, number]>();
+      for (const p of book.properties ?? []) for (const s of p.statements) if (Number(s.month.slice(0, 4)) === a.year) for (const l of s.lines) {
+        const x = g.get(l.holderId) ?? [0, 0, 0];
+        if (l.kind === "royalty" || l.kind === "orri" || l.kind === "npi") x[0] += l.revenue + l.profit;
+        else {
+          x[1] += l.revenue + l.profit;
+          x[2] += l.costs;
+        }
+        g.set(l.holderId, x);
+      }
+      return {
+        cols: [t("Owner"), t("Tax form on file"), m("Royalties"), m("Working interest revenue"), m("Working interest costs"), t("Form 1099-MISC, royalties")],
+        rows: [...g].map(([id, x]): Cell[] => [nameOf(book, id), TAX[book.holders.find((h) => h.id === id)?.tax.form ?? "none"], cents(x[0]), cents(x[1]), cents(x[2]), x[0] >= 10 ? "Due" : ""]).sort((x, y) => Number(y[2]) + Number(y[3]) - Number(x[2]) - Number(x[3])),
+        notes: ["Royalties of $10 or more in a year are reported on Form 1099-MISC. By the month of production, not the day paid: a figure for the form has to follow the payment dates. Your accountant decides how working interest income is reported."],
+      };
+    },
+  },
+  // ---------- banks ----------
+  {
+    id: "stack", group: "Banks and capital", title: "Capital stack", what: "Everything that has a claim on the company, in the order it is paid: banks, notes, SAFEs, preferred, common",
+    run(book, a) {
+      const st = replay(book, a.asOf);
+      const rows: Cell[][] = [];
+      let n1 = 0;
+      const put = (kind: string, who: string, amount: number | null, terms: string) => rows.push([++n1, kind, who, amount, terms]);
+      for (const l of [...(book.loans ?? [])].sort((x, y) => x.rank - y.rank)) {
+        const due = cents(balance(l, a.asOf) + accrued(l, a.asOf));
+        if (due) put(LOAN[l.kind], l.lender, due, [l.rateText || (l.rate ? `${l.rate}%` : ""), l.matures ? `matures ${l.matures}` : "", l.collateral ? `secured by ${l.collateral}` : "unsecured"].filter(Boolean).join(", "));
+      }
+      for (const s of outstanding(st).filter((x) => x.kind === "note")) put("Convertible note", nameOf(book, s.holderId), cents(s.qty + interest(s, a.asOf)), `${s.rate}%${s.matures ? `, matures ${s.matures}` : ""}`);
+      for (const s of outstanding(st).filter((x) => x.kind === "safe")) put("SAFE", nameOf(book, s.holderId), s.qty, s.cap ? `cap $${N0.format(s.cap)}` : "no cap");
+      const c = capTable(book, st);
+      const pref = book.classes.filter((k) => k.kind === "preferred" && c.classTotals.get(k.id)).sort((x, y) => y.seniority - x.seniority);
+      for (const k of pref) put("Preferred", k.name, cents((c.classTotals.get(k.id) ?? 0) * k.issuePrice * k.liqMultiple), `${k.liqMultiple}x, ${k.participating ? "participating" : "non-participating"}`);
+      for (const k of book.classes.filter((x) => x.kind !== "preferred" && c.classTotals.get(x.id))) put(k.kind === "units" ? "Units" : k.kind === "profits" ? "Profits interests" : "Common", k.name, null, `${N0.format(c.classTotals.get(k.id) ?? 0)} outstanding`);
+      return { cols: [n("Order", false), t("Claim"), t("Who"), m("Amount ahead of common"), long("Terms")], rows, notes: ["Loans include interest to the date. Preferred shows its preference; common takes what is left. The loan and intercreditor agreements set the true order."] };
+    },
+  },
+  {
+    id: "loans", group: "Banks and capital", title: "Loans and lines", what: "Each lender: commitment, borrowing base, owed, interest, what is left to draw, maturity",
+    run: (book, a) => ({
+      cols: [t("Lender"), t("Kind"), m("Commitment"), m("Borrowing base", false), m("Principal"), m("Interest to date"), m("Left to draw"), t("Rate"), d("Matures"), d("Next redetermination")],
+      rows: (book.loans ?? []).map((l) => [l.lender, LOAN[l.kind], l.commitment, l.base, balance(l, a.asOf), accrued(l, a.asOf), limit(l) ? available(l, a.asOf) : null, l.rateText || `${l.rate}%`, l.matures, l.nextBase]),
+      notes: ["Interest is simple interest at the rate now entered, on each day's balance, less interest paid. The lender's statement governs."],
+    }),
+  },
+  {
+    id: "covenants", group: "Banks and capital", title: "Covenant compliance", what: "Each covenant, its limit, the latest reading and how much room is left",
+    run: (book) => ({
+      cols: [t("Lender"), t("Covenant"), t("Limit"), n("Latest", false), d("Tested"), pc("Room"), t("Status")],
+      rows: (book.loans ?? []).flatMap((l) => l.covenants.map((c): Cell[] => [l.lender, c.name, `${c.test === "min" ? "At least" : "At most"} ${N0.format(c.limit)}`, c.actual, c.on, headroom(c), kept(c) == null ? "Not tested" : kept(c) ? "Kept" : "Broken"])),
+      notes: [],
+    }),
+  },
+  {
+    id: "loanmoves", group: "Banks and capital", title: "Loan activity", what: "Draws, repayments, interest and fees in a period", needs: "period",
+    run: (book, a) => ({
+      cols: [d("Date"), t("Lender"), t("What"), m("Amount"), m("Principal after", false), long("Note")],
+      rows: (book.loans ?? []).flatMap((l) => l.moves.filter((x) => x.date >= a.from && x.date <= a.asOf).map((x): Cell[] => [x.date, l.lender, MOVE[x.kind], x.amount, balance(l, x.date), x.note])).sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
+      notes: [],
+    }),
+  },
+  {
+    id: "cash", group: "Banks and capital", title: "Bank accounts", what: "Balances as last entered",
+    run: (book) => ({ cols: [t("Bank"), t("Account"), t("Ends in"), m("Balance"), d("As of")], rows: (book.accounts ?? []).map((x) => [x.bank, x.name, x.last4, x.balance, x.on]), notes: ["Entered by hand. No bank is connected."] }),
+  },
+  // ---------- the back office ----------
+  {
+    id: "requests", group: "Ledger", title: "Holder requests", what: "Every transfer and change asked for: who handled it, how long it took, how it ended", needs: "period",
+    run: (book, a) => ({
+      cols: [t("No."), d("Received"), t("Holder"), t("Request"), t("Agent"), t("Status"), d("Due"), d("Closed"), n("Business days", false), t("On time"), long("Outcome")],
+      rows: (book.service ?? []).filter((r) => r.received >= a.from && r.received <= a.asOf).map((r): Cell[] => [`R-${r.no}`, r.received, nameOf(book, r.holderId), serviceOf(r.kind).title, book.desk?.agents.find((x) => x.id === r.agent)?.name ?? "", STATUS[r.status], serviceDue(r), r.closed, serviceDays(r, a.asOf), serviceLate(r, a.asOf) ? "Late" : "Yes", r.outcome]).reverse(),
+      notes: ["The clock stops counting as late while the holder has to send something."],
+    }),
+  },
+  {
+    id: "agents", group: "Ledger", title: "Back office workload", what: "Each agent's open, closed and late requests", needs: "period",
+    run(book, a) {
+      const all = (book.service ?? []).filter((r) => r.received <= a.asOf);
+      return {
+        cols: [t("Agent"), n("Open now"), n("Late now"), n("Closed in the period"), pc("Closed on time"), n("Average days", false)],
+        rows: [...(book.desk?.agents ?? []), { id: "", name: "Nobody yet" }].map((x): Cell[] => {
+          const mine = all.filter((r) => r.agent === x.id);
+          const open = mine.filter(isOpenService);
+          const shut = mine.filter((r) => r.closed >= a.from && r.closed <= a.asOf && !!r.closed);
+          return [x.name, open.length, open.filter((r) => serviceLate(r, a.asOf)).length, shut.length, shut.length ? share(shut.filter((r) => !serviceLate(r, a.asOf)).length, shut.length) : null, shut.length ? Math.round((shut.reduce((s, r) => s + serviceDays(r, a.asOf), 0) / shut.length) * 10) / 10 : null];
+        }),
+        notes: [],
+      };
+    },
+  },
+  {
+    id: "ta2", group: "Compliance", title: "Form TA-2 worksheet", what: "The year's figures a registered transfer agent reports to the SEC, for this company", needs: "year",
+    run(book, a) {
+      const y = String(a.year);
+      const end = `${y}-12-31` < a.asOf ? `${y}-12-31` : a.asOf;
+      const st = replay(book, end);
+      const inYear = (x: string) => x.startsWith(y);
+      const got = book.requests.filter((r) => inYear(r.received));
+      const late = got.filter((r) => isLate(r, end));
+      const held = new Set(stock(st).map((s) => s.holderId));
+      const kinds = new Map<string, number>();
+      for (const s of stock(st)) {
+        const k = book.classes.find((c) => c.id === s.classId)?.kind;
+        kinds.set(k === "units" || k === "profits" ? "Partnership" : "Corporate equity", (kinds.get(k === "units" || k === "profits" ? "Partnership" : "Corporate equity") ?? 0) + 1);
+      }
+      const all = [...kinds.values()].reduce((x, z) => x + z, 0);
+      const paid = book.distributions.filter((x) => x.declared && inYear(x.pay));
+      const looked = book.holders.flatMap((h) => (h.searches ?? []).filter((s) => inYear(s.on)));
+      const rows: Cell[][] = [
+        ["4(a)", "Items received for transfer during the year", String(got.length)],
+        ["4(b), 5(a)", "Holder accounts in the master file at year end", String(held.size)],
+        ["5(c)", "Accounts held in direct registration (book entry)", String(new Set(stock(st).filter((s) => s.form === "book").map((s) => s.holderId)).size)],
+        ...[...kinds].map(([k, v]): Cell[] => ["5(d)", `Share of positions: ${k.toLowerCase()}`, `${share(v, all).toFixed(0)}%`]),
+        ["6(a)", "Issues where transfers are received and the master file is kept", String(book.classes.filter((c) => stock(st).some((s) => s.classId === c.id)).length)],
+        ["7(c)(i)", "Issues paid a dividend or distribution in the year", String(new Set(paid.flatMap((x) => x.classIds)).size)],
+        ["7(c)(ii)", "Dollars paid", show(cents(paid.reduce((x, z) => x + totals(z.payments).gross, 0)), "money")],
+        ["8(a)", "Record differences: entries that do not work", String(st.faults.length)],
+        ["9(a)", "Transfers past the one-day standard used here", String(late.length)],
+        ["9(a)(i)", "Months with a late transfer", String(new Set(late.map((r) => r.received.slice(0, 7))).size)],
+        ["11(a)(ii)", "Searches made for lost holders", String(looked.length)],
+        ["11(a)(iii)", "New addresses found", String(looked.filter((s) => s.found).length)],
+      ];
+      return { cols: [t("Question"), long("What it asks"), t("Figure")], rows, notes: ["A worksheet, not a filing. Only a registered transfer agent files Form TA-2. The SEC's own turnaround test counts 90% of routine items within three business days each month; the desk here is stricter."] };
+    },
+  },
+  {
+    id: "documents", group: "Holders and messages", title: "Documents and who opened them", what: "The library: where each file is, who it is shared with, who has read it",
+    run: (book) => ({
+      cols: [t("Folder"), t("Document"), d("Dated"), t("Shared with"), n("Opened by", false), n("Versions", false), t("File")],
+      rows: (book.docs ?? []).map((x): Cell[] => [x.folder, x.name, x.date, x.share === "all" ? "Every holder" : x.share === "some" ? `${x.to.length} holder${x.to.length === 1 ? "" : "s"}` : "Nobody", Object.keys(x.opened).length, x.versions.length, x.versions[0]?.file ?? ""]).sort((x, y) => String(x[0]).localeCompare(String(y[0])) || String(x[1]).localeCompare(String(y[1]))),
+      notes: [],
+    }),
+  },
+  {
+    id: "rooms", group: "Holders and messages", title: "Keystone data room activity", what: "Each guest: visits, files opened, questions, last time in",
+    run: (book) => ({
+      cols: [t("Room"), t("Guest"), t("Company"), d("Accepted terms"), n("Visits"), n("Files opened"), n("Questions"), d("Last in")],
+      rows: (book.rooms ?? []).flatMap((r) => roomInterest(r).map((g): Cell[] => [r.name, g.guest.name || g.guest.email, g.guest.company, g.guest.agreed, g.visits, g.files, g.asked, g.last.slice(0, 10)])),
+      notes: [],
+    }),
+  },
   // ---------- ownership ----------
   {
     id: "cap", group: "Ownership", title: "Cap table by class", what: "Each class: authorized, outstanding, holders, percent and money raised",
@@ -671,6 +882,24 @@ export function engagement(book: Ledgerbook, holderId: string, on: string) {
   return { sent: mail.length, opened, asked: polls.length, voted, wrote, last: h ? lastSeen(h) : "", score };
 }
 
+/** A cap table over some of the classes: each holder's shares of them, and percent of that table. */
+export function classTable(book: Ledgerbook, d: Pick<TableDef, "name" | "classIds">, asOf: string): Table {
+  const by = holdings(replay(book, asOf));
+  const used = book.classes.filter((k) => d.classIds.includes(k.id));
+  const rows = [...by].map(([id, h]) => {
+    const each = used.map((k) => h.get(k.id) ?? 0);
+    return { id, each, all: q6(each.reduce((a, q, i) => a + q * asCommon(used[i]), 0)) };
+  }).filter((x) => x.each.some((q) => q > 0));
+  const total = rows.reduce((a, x) => a + x.all, 0);
+  return {
+    title: d.name,
+    sub: `${book.company.name} · As of ${asOf}`,
+    cols: [t("Holder"), ...used.map((k) => n(k.name)), n("As common"), pc("Share of this table", true)],
+    rows: rows.sort((a, b) => b.all - a.all).map((x) => [nameOf(book, x.id), ...x.each.map((q) => q || null), x.all, share(x.all, total)]),
+    notes: ["Only shares and units outstanding in these classes. Options, warrants and plan reserves are in the whole-company table."],
+  };
+}
+
 export function runReport(r: Report, book: Ledgerbook, ask: Ask): Table {
   const out = r.run(book, ask);
   const when = r.needs === "year" ? `Calendar year ${ask.year}` : r.needs === "period" ? `${ask.from} to ${ask.asOf}` : `As of ${ask.asOf}`;
@@ -694,5 +923,6 @@ export function show(v: Cell, kind: ColKind): string {
   if (kind === "money") return (v < 0 ? "-$" : "$") + N2.format(Math.abs(v));
   if (kind === "price") return `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`;
   if (kind === "pct") return `${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(v) < 0.01 && v !== 0 ? 4 : 2 })}%`;
+  if (kind === "decimal") return `${v.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 })}%`;
   return N0.format(v);
 }

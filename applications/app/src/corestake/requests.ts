@@ -5,6 +5,7 @@
 
 import { addBusinessDays, businessDaysBetween } from "./dates.ts";
 import { nextNo, post, prefixOf, replay } from "./ledger.ts";
+import { closeFault, isOpenService } from "./services.ts";
 import { type Ledgerbook, newId, type TransferRequest } from "./model.ts";
 
 export const TURNAROUND_DAYS = 1;
@@ -68,5 +69,7 @@ export function complete(book: Ledgerbook, id: string, on: string, by: string, h
   );
   if ("why" in done) return done;
   const entryId = done.entries.at(-1)!.id;
-  return { ...done, requests: done.requests.map((x) => (x.id === id ? { ...x, status: "done" as const, closed: on, entryId } : x)) };
+  // The holder's request it came from is finished too, unless a second person still has to close it.
+  const service = done.service?.map((x) => (x.transferId === id && isOpenService(x) && !closeFault(done, x, by) ? { ...x, status: "done" as const, closed: on, outcome: "The transfer is registered." } : x));
+  return { ...done, ...(service ? { service } : {}), requests: done.requests.map((x) => (x.id === id ? { ...x, status: "done" as const, closed: on, entryId } : x)) };
 }

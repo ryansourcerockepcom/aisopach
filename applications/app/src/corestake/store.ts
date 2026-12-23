@@ -11,6 +11,10 @@ export interface Kept {
   version: number;
   /** Changed here since then. */
   dirty: boolean;
+  /** Someone else's company, worked on from their desk. Never kept in this browser. */
+  owner?: string;
+  desk?: string;
+  edits?: boolean;
 }
 type Box = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const ROOT = "aisopach-forecast/corestake";

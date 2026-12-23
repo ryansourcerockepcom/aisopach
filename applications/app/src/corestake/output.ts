@@ -43,7 +43,7 @@ export function wrap(s: string, width: number, size: number, bold = false): stri
   }
   return out;
 }
-const isNumber = (k: string) => k === "int" || k === "money" || k === "price" || k === "pct";
+const isNumber = (k: string) => k === "int" || k === "money" || k === "price" || k === "pct" || k === "decimal";
 
 export interface PdfOptions {
   size?: PageSize;
@@ -188,7 +188,7 @@ const csvCell = (v: string | number | null) => {
   const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-const headOf = (t: Table) => t.cols.map((c) => (c.kind === "pct" && !/%/.test(c.head) ? `${c.head}, %` : c.kind === "money" ? `${c.head}, $` : c.head));
+const headOf = (t: Table) => t.cols.map((c) => ((c.kind === "pct" || c.kind === "decimal") && !/%/.test(c.head) ? `${c.head}, %` : c.kind === "money" ? `${c.head}, $` : c.head));
 export function tableCsv(t: Table): string {
   return `${[[t.title], [t.sub], [], headOf(t), ...t.rows].map((r) => r.map(csvCell).join(",")).join("\n")}\n\n${disclaimerCsvLines()}\n`;
 }
@@ -211,7 +211,7 @@ export function recordPackage(book: Ledgerbook, ask: Ask): Uint8Array {
   const all = { ...ask, from: first < ask.from ? first : ask.from };
   return tablesXlsx(REPORTS.map((r) => runReport(r, book, all)));
 }
-export const BOARD = ["cap", "holders", "top", "change", "raised", "options", "vesting", "plan", "notes", "declared", "results", "transfers", "record", "r701", "control"];
+export const BOARD = ["cap", "holders", "stack", "loans", "covenants", "doi", "payout", "top", "change", "raised", "options", "vesting", "plan", "notes", "declared", "results", "transfers", "record", "r701", "control"];
 export const boardPack = (book: Ledgerbook, ask: Ask) =>
   tablesPdf(book, REPORTS.filter((r) => BOARD.includes(r.id)).map((r) => runReport(r, book, ask)), ask.asOf, { title: "Board ownership pack", cover: true });
 

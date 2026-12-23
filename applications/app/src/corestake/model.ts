@@ -44,6 +44,8 @@ export interface Holder {
   tags: string[];
   notes: string;
   added: string;
+  /** Searches made for a holder who could not be reached: when, where, and what came of it. */
+  searches?: { on: string; where: string; found: boolean }[];
 }
 
 export type ClassKind = "common" | "preferred" | "units" | "profits";
@@ -364,6 +366,50 @@ export interface TransferRequest {
   notes: string;
 }
 
+/** Something a holder asked for, or was asked for on their behalf: any transfer or change a transfer agent handles (services.ts). */
+export type ServiceStatus = "received" | "review" | "waiting" | "done" | "refused";
+export interface SentFile {
+  id: string;
+  file: string;
+  type: string;
+  size: number;
+  /** Which of the papers asked for it is. */
+  paper: string;
+}
+export interface ServiceRequest {
+  id: string;
+  no: number;
+  kind: string;
+  holderId: string;
+  received: string;
+  source: "page" | "email" | "phone" | "letter";
+  fields: Record<string, string>;
+  files: SentFile[];
+  status: ServiceStatus;
+  /** The agent working on it (an id from `desk`); empty: nobody yet. */
+  agent: string;
+  urgent: boolean;
+  checks: Record<string, { by: string; at: string } | undefined>;
+  /** Between the holder and the desk; `inside` notes are never shown to the holder. */
+  thread: { at: string; by: string; from: "holder" | "desk"; text: string; inside: boolean }[];
+  closed: string;
+  outcome: string;
+  /** The transfer request it became. */
+  transferId?: string;
+}
+export interface Agent {
+  id: string;
+  name: string;
+}
+/** How the back office works this company's requests. */
+export interface Desk {
+  /** New requests go to whoever has the fewest open. */
+  auto: boolean;
+  /** Whoever closes a request must be someone other than the last person who checked it. */
+  second: boolean;
+  agents: Agent[];
+}
+
 export type PayStatus = "due" | "sent" | "cleared" | "returned";
 export interface Payment {
   holderId: string;
@@ -525,6 +571,8 @@ export interface Ledgerbook {
   docs?: Doc[];
   folders?: string[];
   rooms?: Room[];
+  service?: ServiceRequest[];
+  desk?: Desk;
   /** Holders with a login of their own: they sign in with their email and a code. */
   logins?: string[];
 }

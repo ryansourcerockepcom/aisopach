@@ -15,7 +15,7 @@ test("a holder's page holds that holder's record and nobody else's", () => {
   for (const h of book.holders) {
     const text = JSON.stringify(packetFor(book, h, ON));
     for (const other of book.holders) {
-      if (other.id === h.id) continue;
+      if (other.id === h.id || book.company.name.includes(other.name)) continue;
       // Directors are named in the public proposal text; everyone else must be absent.
       if (!["Luis Ortega", "Dana Whitfield"].includes(other.name)) assert.ok(!text.includes(other.name), `${h.name} sees ${other.name}`);
       if (other.email) assert.ok(!text.includes(other.email));

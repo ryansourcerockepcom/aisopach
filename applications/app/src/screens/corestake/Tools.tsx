@@ -12,10 +12,10 @@ import { boardPack, fingerprint, recordPackage, tableCsv, tablesPdf, tablesXlsx 
 import { type Ask, className, nameOf, type ReportGroup, REPORTS, runReport, say, type Table } from "../../corestake/reports.ts";
 import { zip } from "../../xlsx.ts";
 import { firstDay } from "./Messages.tsx";
-import { LEDGER, type Ctx, Empty, Kpi, N, Num, pct, Pick, price, slug, TableView, Tag, Text, Tick, usd, Why, XLSX_MIME } from "./ui.tsx";
+import { type Ctx, Empty, Kpi, N, Num, pct, Pick, price, slug, TableView, Tag, Text, Tick, usd, Why, XLSX_MIME } from "./ui.tsx";
 
 const askOf = (c: Ctx, over: Partial<Ask> = {}): Ask => ({ asOf: c.on, from: addDays(addMonths(c.on, -12), 1), year: Number(c.on.slice(0, 4)), projects: c.projects, ...over });
-const rep = (c: Ctx, id: string, over: Partial<Ask> = {}) => runReport(REPORTS.find((r) => r.id === id)!, c.book, askOf(c, over));
+export const rep = (c: Ctx, id: string, over: Partial<Ask> = {}) => runReport(REPORTS.find((r) => r.id === id)!, c.book, askOf(c, over));
 
 // ---------- overview ----------
 
@@ -47,7 +47,7 @@ export function Overview({ c }: { c: Ctx }) {
           </button>
         </div>
       </div>
-      <div className="lrkpis">
+      <div className="kpis">
         <Kpi label="Holders" value={N(cap.rows.length)} sub={`${N(cap.rows.filter((r) => r.common > 0).length)} with shares or units`} />
         <Kpi label="Outstanding" value={N(cap.common)} sub="counting preferred as converted" />
         <Kpi label="Fully diluted" value={N(cap.full)} sub={`${N(cap.options)} options and warrants, ${N(cap.pool)} in plans`} />
@@ -55,7 +55,7 @@ export function Overview({ c }: { c: Ctx }) {
         {v && <Kpi label="Value of one common share" value={price(Number(v.perCommon.toFixed(4)))} sub={`${usd(v.net, 0)} net asset value`} />}
       </div>
       <div className="lrtwo">
-        <div className="lrcard">
+        <div className="panel lrcard">
           <h2>What needs you</h2>
           {!list.length && <Empty>Nothing. The record is complete and no limit is close.</Empty>}
           <ul className="lrfind-list">
@@ -73,7 +73,7 @@ export function Overview({ c }: { c: Ctx }) {
             ))}
           </ul>
         </div>
-        <div className="lrcard">
+        <div className="panel lrcard">
           <h2>Who owns it</h2>
           <ul className="lrown">
             {cap.rows.slice(0, 10).map((r) => {
@@ -109,43 +109,7 @@ export function Overview({ c }: { c: Ctx }) {
   );
 }
 
-export function CapTab({ c }: { c: Ctx }) {
-  const [asOf, setAsOf] = useState(c.on);
-  const [view, setView] = useState<"cap" | "holders" | "votes" | "change">("holders");
-  const [from, setFrom] = useState(addDays(addMonths(c.on, -12), 1));
-  const t = useMemo(() => rep(c, view, { asOf, from }), [c.book, c.projects, view, asOf, from]);
-  return (
-    <section>
-      <div className="lrhead">
-        <h1>Cap table</h1>
-        <Files c={c} t={t} />
-      </div>
-      <div className="lrtools">
-        <Text label="As of the close of" type="date" value={asOf} set={(x) => x && setAsOf(x)} />
-        {view === "change" && <Text label="Since" type="date" value={from} set={(x) => x && setFrom(x)} />}
-        <div className="lrchips" role="group" aria-label="View">
-          {([["holders", "By holder"], ["cap", "By class"], ["votes", "Votes"], ["change", "What changed"]] as const).map(([k, l]) => (
-            <button key={k} type="button" aria-pressed={view === k} className={view === k ? "on" : ""} onClick={() => setView(k)}>
-              {l}
-            </button>
-          ))}
-        </div>
-      </div>
-      <TableView
-        t={t}
-        open={
-          view === "cap"
-            ? undefined
-            : (r) => {
-                const h = c.book.holders.find((x) => x.name === r[0]);
-                if (h) c.go("holders", { holder: h.id });
-              }
-        }
-      />
-    </section>
-  );
-}
-function Files({ c, t }: { c: Ctx; t: Table }) {
+export function Files({ c, t }: { c: Ctx; t: Table }) {
   const name = `${slug(c.book.company.name)}-${slug(t.title)}-${c.on}`;
   return (
     <div className="lracts">
@@ -230,7 +194,7 @@ export function Reports({ c }: { c: Ctx }) {
         </div>
       </div>
       <p className="lrdim">
-        {REPORTS.length} reports, each for any date in the past, exactly as the record stood. {LEDGER} ledger seal: {fingerprint(book).entries} entries, <span className="lrmono">{fingerprint(book).head.slice(0, 16) || "none"}</span>.
+        {REPORTS.length} reports, each for any date in the past, exactly as the record stood. Ledger seal: {fingerprint(book).entries} entries, <span className="lrmono">{fingerprint(book).head.slice(0, 16) || "none"}</span>.
       </p>
       {dates}
       <div className="lrtools">
@@ -256,7 +220,7 @@ export function Reports({ c }: { c: Ctx }) {
         return (
           <div key={g}>
             <h2>{g}</h2>
-            <div className="lrcards">
+            <div className="panel lrcards">
               {rs.map((x) => (
                 <div key={x.id} className="lrrep">
                   <input
@@ -314,7 +278,7 @@ function WorthView({ c }: { c: Ctx }) {
     <>
       <p className="lrdim">Takes the reserves you valued in AIsopach Forecast, adds what else the company owns, takes off its debt, and shares the rest out in the order the classes are paid.</p>
       <div className="lrtwo">
-        <div className="lrcard">
+        <div className="panel lrcard">
           <h2>Reserves</h2>
           {!c.projects.length && <Empty>No project in Forecast has been valued on this computer yet. Run one, and it shows up here.</Empty>}
           {c.projects.map((p) => (
@@ -328,7 +292,7 @@ function WorthView({ c }: { c: Ctx }) {
             <Num label="Debt, $" value={w.debt} set={(debt) => set({ debt })} blank="0" hint="Leave out the SAFEs and notes in this ledger" />
           </div>
         </div>
-        <div className="lrcard">
+        <div className="panel lrcard">
           <dl className="lrdl sums">
             {(
               [
@@ -373,7 +337,7 @@ function RoundView({ c }: { c: Ctx }) {
         };
   return (
     <>
-      <div className="lrcard">
+      <div className="panel lrcard">
         <div className="lrgrid">
           <Num label="Value before the money, $" value={r.pre} set={(pre) => setR({ ...r, pre })} />
           <Num label="New money, $" value={r.money} set={(money) => setR({ ...r, money })} />
@@ -385,7 +349,7 @@ function RoundView({ c }: { c: Ctx }) {
         <Why>{x.why}</Why>
       ) : (
         <>
-          <div className="lrkpis">
+          <div className="kpis">
             <Kpi label="Price a share" value={price(Number(x.price.toFixed(4)))} />
             <Kpi label="Value after the money" value={usd(x.post, 0)} />
             <Kpi label="New shares" value={N(x.newShares)} />
@@ -433,13 +397,13 @@ function ExitView({ c, on }: { c: Ctx; on: string }) {
   };
   return (
     <>
-      <div className="lrcard">
+      <div className="panel lrcard">
         <div className="lrgrid">
           <Num label="To share out, $ (after debts and costs)" value={value} set={(x) => x > 0 && setValue(x)} />
         </div>
         <Tick label="Count only options that have vested" on={vestedOnly} set={setVested} />
       </div>
-      <div className="lrkpis">
+      <div className="kpis">
         <Kpi label="One share of common" value={price(Number(now.perCommon.toFixed(4)))} />
         <Kpi label="Preferences and debt-like claims" value={usd(now.ahead, 0)} />
       </div>
@@ -452,7 +416,7 @@ function ExitView({ c, on }: { c: Ctx; on: string }) {
 // ---------- setup ----------
 
 const CLASS_KIND: [ClassKind, string][] = [["common", "Common stock"], ["preferred", "Preferred stock"], ["units", "Membership or partnership units"], ["profits", "Profits interests"]];
-export function Setup({ c, onDelete }: { c: Ctx; onDelete: () => void }) {
+export function Setup({ c, onDelete }: { c: Ctx; onDelete?: () => void }) {
   const { book } = c;
   const co = book.company;
   const [draft, setDraft] = useState<Company | null>(null);
@@ -480,7 +444,7 @@ export function Setup({ c, onDelete }: { c: Ctx; onDelete: () => void }) {
       <div className="lrhead">
         <h1>Setup</h1>
       </div>
-      <div className="lrcard">
+      <div className="panel lrcard">
         <h2>Company details</h2>
         <div className="lrgrid">
           <Text label="Legal name" wide value={d.name} set={(name) => set({ name })} />
@@ -520,8 +484,8 @@ export function Setup({ c, onDelete }: { c: Ctx; onDelete: () => void }) {
           </div>
         )}
       </div>
-      <div className="lrcard">
-        <h2>Classes</h2>
+      <div className="panel lrcard">
+        <h2>Classes of stock and units</h2>
         {book.classes.map((k) => (
           <div key={k.id} className="lrrow">
             <b>{k.name}</b>
@@ -584,7 +548,7 @@ export function Setup({ c, onDelete }: { c: Ctx; onDelete: () => void }) {
           </>
         )}
       </div>
-      <div className="lrcard">
+      <div className="panel lrcard">
         <h2>Equity plans</h2>
         {book.plans.map((p) => (
           <div key={p.id} className="lrrow">
@@ -624,7 +588,7 @@ export function Setup({ c, onDelete }: { c: Ctx; onDelete: () => void }) {
           </button>
         )}
       </div>
-      <div className="lrcard">
+      <div className="panel lrcard">
         <h2>Legends</h2>
         {book.legends.map((l) => (
           <details key={l.id}>
@@ -662,14 +626,16 @@ export function Setup({ c, onDelete }: { c: Ctx; onDelete: () => void }) {
           </button>
         )}
       </div>
-      <div className="lrcard">
-        <h2>Delete this company</h2>
-        <p className="lrdim">Takes the company off every computer you use and closes its holders' pages. Download the whole record from Reports first.</p>
-        <Tick label={`Delete ${co.name}`} on={sure} set={setSure} />
-        <button type="button" className="danger" disabled={!sure} onClick={onDelete}>
-          Delete the company
-        </button>
-      </div>
+      {onDelete && (
+        <div className="panel lrcard">
+          <h2>Delete this company</h2>
+          <p className="lrdim">Takes the company off every computer you use and closes its holders' pages. Download the whole record from Reports first.</p>
+          <Tick label={`Delete ${co.name}`} on={sure} set={setSure} />
+          <button type="button" className="danger" disabled={!sure} onClick={onDelete}>
+            Delete the company
+          </button>
+        </div>
+      )}
     </section>
   );
 }

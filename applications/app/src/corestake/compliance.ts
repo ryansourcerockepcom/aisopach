@@ -1,6 +1,9 @@
 // What needs attention: limits getting close, dates coming up, and gaps in the record. Each item says what it is, why it
 // matters and what to do. They are reminders for the company and its counsel, not legal advice.
 
+import { available, balance, kept, limit } from "./debt.ts";
+import { toPayout } from "./interests.ts";
+import { isOpenService, serviceLate } from "./services.ts";
 import { addBusinessDays, addDays, addMonths, daysBetween } from "./dates.ts";
 import { expired, outstanding, replay, type Security, type State, stock, verify } from "./ledger.ts";
 import type { Holder, Inquiry, Ledgerbook } from "./model.ts";
@@ -89,6 +92,9 @@ export function rule701(book: Ledgerbook, on: string): R701 {
 export const lastSeen = (h: Holder) => h.lastContact || h.added;
 export const isInactive = (h: Holder, on: string, months = INACTIVE_MONTHS) => !!lastSeen(h) && addMonths(lastSeen(h), months) <= on;
 
+/** Everyone with something now: shares, options, notes, or an interest in a property. */
+export const currentOwners = (st: State) => new Set([...outstanding(st).map((s) => s.holderId), ...[...st.divisions.values()].flatMap((d) => d.interests.map((i) => i.holderId))]);
+
 export type Level = "act" | "soon" | "note";
 export interface Finding {
   id: string;
@@ -110,7 +116,7 @@ export function findings(book: Ledgerbook, on: string): Finding[] {
   for (const f of st.faults) add("act", `fault-${f.entry.id}`, `Ledger entry ${f.entry.seq} does not work`, f.why, "ledger");
   if (!book.classes.length) add("act", "class", "Set up the first share class", "Nothing can be issued until there is one.", "setup");
 
-  const live = new Set(outstanding(st).map((s) => s.holderId));
+  const live = currentOwners(st);
   const active = book.holders.filter((h) => live.has(h.id));
   const pick = (f: (h: Holder) => boolean) => active.filter(f).map((h) => h.id);
 
@@ -123,13 +129,34 @@ export function findings(book: Ledgerbook, on: string): Finding[] {
   if (lateAsk.length) add("act", "ask-late", `${people(lateAsk.length, "question")} from holders overdue`, "Answer them, then close them.", "messages");
   else if (asked.length) add("soon", "ask", `${people(asked.length, "question")} from holders to answer`, "Each has a date to answer by.", "messages");
 
+  const service = (book.service ?? []).filter(isOpenService);
+  const lateService = service.filter((r) => serviceLate(r, on));
+  const loose = service.filter((r) => !r.agent);
+  if (lateService.length) add("act", "service-late", `${people(lateService.length, "request")} from holders past the date promised`, "Finish them, or ask the holder for what is missing, which stops the clock.", "desk");
+  if (loose.length) add("soon", "service-new", `${people(loose.length, "request")} with no agent`, "Give each one to somebody, or have new ones handed out by themselves.", "desk");
+  const asking = (book.rooms ?? []).reduce((a, r) => a + r.questions.filter((q) => !q.answer).length, 0);
+  if (asking) add("soon", "room-ask", `${people(asking, "question")} in your data rooms to answer`, "Guests are waiting on them.", "rooms");
+  for (const p of book.properties ?? []) {
+    const d = st.divisions.get(p.id);
+    if (!d) add("soon", `prop-${p.id}`, `${p.name} has no owners set out`, "Say who has the working interest, royalties and overrides.", "interests");
+    else if (p.payout > 0 && !d.payout && toPayout(p) <= 0) add("act", `payout-${p.id}`, `${p.name} looks to have reached payout`, "Check it against the agreement and record it: reversionary interests start from that date.", "interests");
+    else if (p.payout > 0 && !d.payout && toPayout(p) <= p.payout * 0.1) add("soon", `payout-${p.id}`, `${p.name} is within 10% of payout`, "Reversionary interests begin when it is reached.", "interests");
+  }
+  for (const l of book.loans ?? []) {
+    const broken = l.covenants.filter((k) => kept(k) === false);
+    if (broken.length) add("act", `cov-${l.id}`, `${l.lender}: ${broken.map((k) => k.name).join(", ")} broken`, "Ask for a waiver before the lender calls a default.", "banks");
+    if (limit(l) > 0 && available(l, on) < 0) add("act", `over-${l.id}`, `${l.lender}: more is drawn than the borrowing base allows`, "Repay the difference or cure it as the agreement says.", "banks");
+    if (l.matures && balance(l, on) > 0 && l.matures <= addDays(on, 180)) add(l.matures <= on ? "act" : "soon", `loan-${l.id}`, `${l.lender} ${l.matures <= on ? "has matured" : `matures in ${daysBetween(on, l.matures)} days`}`, "Repay it, extend it or refinance it.", "banks");
+    if (l.nextBase && l.nextBase <= addDays(on, 45)) add(l.nextBase < on ? "act" : "soon", `base-${l.id}`, `${l.lender}: borrowing base ${l.nextBase < on ? "was due" : "is due"} to be set ${l.nextBase}`, "Send the reserves report and the figures the bank asks for.", "banks");
+  }
+
   for (const c of recordHolders(book, st)) {
-    const loose = c.not + c.unknown;
+    const unproved = c.not + c.unknown;
     const big = book.company.totalAssets > ASSETS_12G;
-    if (c.holders >= HOLDERS_MAX || loose >= NON_ACCREDITED_MAX)
-      add(big ? "act" : "soon", `12g-${c.classId}`, `${c.name} is over the Section 12(g) holder limit`, `${c.holders.toLocaleString("en-US")} holders of record, ${loose.toLocaleString("en-US")} not shown to be accredited. With more than $10 million in assets at year end the class must be registered.`, "holders");
-    else if (c.holders >= HOLDERS_MAX * 0.8 || loose >= NON_ACCREDITED_MAX * 0.8)
-      add("soon", `12g-${c.classId}`, `${c.name} is close to the Section 12(g) holder limit`, `${c.holders.toLocaleString("en-US")} of 2,000 holders of record, ${loose.toLocaleString("en-US")} of 500 not shown to be accredited.`, "holders");
+    if (c.holders >= HOLDERS_MAX || unproved >= NON_ACCREDITED_MAX)
+      add(big ? "act" : "soon", `12g-${c.classId}`, `${c.name} is over the Section 12(g) holder limit`, `${c.holders.toLocaleString("en-US")} holders of record, ${unproved.toLocaleString("en-US")} not shown to be accredited. With more than $10 million in assets at year end the class must be registered.`, "holders");
+    else if (c.holders >= HOLDERS_MAX * 0.8 || unproved >= NON_ACCREDITED_MAX * 0.8)
+      add("soon", `12g-${c.classId}`, `${c.name} is close to the Section 12(g) holder limit`, `${c.holders.toLocaleString("en-US")} of 2,000 holders of record, ${unproved.toLocaleString("en-US")} of 500 not shown to be accredited.`, "holders");
   }
   const r = rule701(book, on);
   if (r.sold > r.limit) add("act", "701", "Option grants are over the Rule 701 limit", "More was granted in 12 months than the rule allows. Talk to counsel before granting more.", "reports");

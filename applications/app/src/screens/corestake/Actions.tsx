@@ -5,7 +5,7 @@ import { addMonths } from "../../corestake/dates.ts";
 import { exercisable, nextNo, PREFIX, prefixOf, poolLeft, q6, replay, type Security } from "../../corestake/ledger.ts";
 import { type Action, type Form, type Holder, newHolder, newId } from "../../corestake/model.ts";
 import { nameOf, secLabel } from "../../corestake/reports.ts";
-import { LEDGER, type Ctx, Dialog, HolderPick, N, Num, Pick, price, Text, Tick, usd, Why } from "./ui.tsx";
+import { type Ctx, Dialog, HolderPick, N, Num, Pick, price, Text, Tick, usd, Why } from "./ui.tsx";
 
 export type Act = "issue" | "grant" | "note" | "cancel" | "repurchase" | "convert" | "exercise" | "replace" | "legend" | "stop" | "unstop" | "leave" | "split" | "authorize" | "pool";
 export const ACT: Record<Act, string> = {
@@ -93,7 +93,7 @@ export function ActDialog({ c, act, sec, onClose }: { c: Ctx; act: Act; sec?: Se
       }
       return setWhy(no);
     }
-    c.say(`Written to the ${LEDGER} ledger.`);
+    c.say(`Written to the ledger.`);
     onClose();
   };
   const isNew = act === "issue" || act === "grant" || act === "note";
@@ -189,7 +189,7 @@ export function ActDialog({ c, act, sec, onClose }: { c: Ctx; act: Act; sec?: Se
       <Why>{why}</Why>
       <footer>
         <button type="button" className="primary" onClick={save}>
-          Write to the {LEDGER} ledger
+          Write to the ledger
         </button>
         <span className="lrdim">Entries are never edited. A mistake is voided with a reason and entered again.</span>
       </footer>

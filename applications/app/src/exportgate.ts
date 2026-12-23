@@ -110,6 +110,13 @@ export function download(name: string, data: string | Uint8Array, mime: string):
   return true;
 }
 
+/** Shows a file kept in this browser in a tab that is already open. The caller has asked `mayExport` before opening it. */
+export function showIn(tab: Window, file: Blob) {
+  const url = URL.createObjectURL(file);
+  tab.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Print the page as it stands. */
 export function printPage() {
   if (mayExport()) window.print();

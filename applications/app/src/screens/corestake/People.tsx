@@ -2,15 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { download } from "../../exportgate.ts";
-import { isInactive, lastSeen } from "../../corestake/compliance.ts";
-import { capTable, outstanding, replay } from "../../corestake/ledger.ts";
+import { currentOwners, isInactive, lastSeen } from "../../corestake/compliance.ts";
+import { capTable, replay } from "../../corestake/ledger.ts";
 import { type Holder, type HolderKind, newHolder, type Relationship, type TaxForm } from "../../corestake/model.ts";
+import { INTEREST, interestsOf } from "../../corestake/interests.ts";
+import { sees } from "../../corestake/library.ts";
+import { serviceOf, STATUS as SERVICE_STATUS } from "../../corestake/services.ts";
 import { statementLines, statementsPdf } from "../../corestake/output.ts";
 import { subjectOf } from "../../corestake/messages.ts";
 import { engagement, HOLDER_KIND, nameOf, RELATION, say, STATE } from "../../corestake/reports.ts";
 import { revokePage } from "../../corestake/server.ts";
 import { packetFor } from "../../corestake/portal.ts";
 import { HolderPage } from "./HolderPage.tsx";
+import { decimal } from "./Interests.tsx";
 import { type Ctx, Dialog, Empty, N, pct, Pick, slug, Tag, Text, Tick, usd, Why } from "./ui.tsx";
 
 const kinds = Object.entries(HOLDER_KIND) as [HolderKind, string][];
@@ -29,7 +33,7 @@ export function People({ c }: { c: Ctx }) {
   const { book, on } = c;
   const cap = useMemo(() => capTable(book, replay(book, on)), [book, on]);
   const own = useMemo(() => new Map(cap.rows.map((r) => [r.holderId, r])), [cap]);
-  const live = useMemo(() => new Set(outstanding(replay(book, on)).map((s) => s.holderId)), [book, on]);
+  const live = useMemo(() => currentOwners(replay(book, on)), [book, on]);
   if (open) {
     const h = book.holders.find((x) => x.id === open);
     if (h) return <Person c={c} h={h} onBack={() => setOpen(null)} />;
@@ -63,7 +67,7 @@ export function People({ c }: { c: Ctx }) {
       {sel.size > 0 && <Bulk c={c} ids={[...sel]} onDone={() => setSel(new Set())} />}
       <div className="lrtable">
         <div className="lrscroll">
-          <table>
+          <table className="grid">
             <thead>
               <tr>
                 <th>
@@ -286,6 +290,11 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
   const touched = book.entries.filter((x) => ("holderId" in x && x.holderId === h.id) || ("to" in x && x.to === h.id) || ("secId" in x && mine.has(x.secId)));
   const mail = book.messages.flatMap((m) => m.deliveries.filter((d) => d.holderId === h.id).map((d) => ({ m, d }))).reverse();
   const paid = book.distributions.flatMap((d) => (d.declared ? d.payments.filter((p) => p.holderId === h.id).map((p) => ({ d, p })) : [])).reverse();
+  const interests = interestsOf(book, st.divisions, h.id);
+  const asked = (book.service ?? []).filter((x) => x.holderId === h.id).reverse();
+  const docs = (book.docs ?? []).filter((d) => sees(d, h.id));
+  const login = !!book.logins?.includes(h.id);
+  const invite = () => c.note([{ to: h.email, subject: `Your ${book.company.name} holdings online`, text: `${h.name},\n\n${book.company.name} has given you a login. You can see what you own, read documents, vote, and send requests. Sign in with this email address and the code we send you. There is no password.` }]);
   const save = () => {
     if (!edit) return;
     const next = { ...edit, name: edit.name.trim(), tags: edit.tags.map((t) => t.trim()).filter(Boolean) };
@@ -322,37 +331,69 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
           </button>
         </div>
       </div>
-      <div className="lrkpis">
-        <div className="lrkpi">
-          <span>Owns, fully diluted</span>
-          <b>{pct(cap.full ? (100 * (r?.full ?? 0)) / cap.full : 0)}</b>
-          <small>{N(r?.full ?? 0)} shares or units</small>
+      <div className="kpis">
+        <div className="kpi">
+          <span className="label">Owns, fully diluted</span>
+          <span className="num">{pct(cap.full ? (100 * (r?.full ?? 0)) / cap.full : 0)}</span>
+          <small className="lrdim">{N(r?.full ?? 0)} shares or units</small>
         </div>
-        <div className="lrkpi">
-          <span>Votes</span>
-          <b>{pct(cap.votes ? (100 * (r?.votes ?? 0)) / cap.votes : 0)}</b>
-          <small>{N(r?.votes ?? 0)}</small>
+        <div className="kpi">
+          <span className="label">Votes</span>
+          <span className="num">{pct(cap.votes ? (100 * (r?.votes ?? 0)) / cap.votes : 0)}</span>
+          <small className="lrdim">{N(r?.votes ?? 0)}</small>
         </div>
-        <div className="lrkpi">
-          <span>Paid to them</span>
-          <b>{usd(paid.reduce((a, x) => a + x.p.net, 0), 0)}</b>
-          <small>
+        <div className="kpi">
+          <span className="label">Paid to them</span>
+          <span className="num">{usd(paid.reduce((a, x) => a + x.p.net, 0), 0)}</span>
+          <small className="lrdim">
             in {paid.length} payment{paid.length === 1 ? "" : "s"}
           </small>
         </div>
-        <div className="lrkpi">
-          <span>Engagement</span>
-          <b>{e.score == null ? "Not yet" : `${e.score} / 100`}</b>
-          <small>
+        <div className="kpi">
+          <span className="label">Engagement</span>
+          <span className="num">{e.score == null ? "Not yet" : `${e.score} / 100`}</span>
+          <small className="lrdim">
             opened {e.opened} of {e.sent}, voted {e.voted} of {e.asked}
           </small>
         </div>
       </div>
       <div className="lrtwo">
-        <div className="lrcard">
+        <div className="panel lrcard">
           <h2>What they hold</h2>
           <Lines rows={statementLines(book, h.id, on)} />
-          <h2>History</h2>
+          {interests.length > 0 && (
+            <>
+              <h3>Oil and gas interests</h3>
+              <div className="lrscroll">
+                <table className="grid">
+                  <thead>
+                    <tr>
+                      <th>Property</th>
+                      <th>Interest</th>
+                      <th>Decimal now</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {interests.map((x, k) => {
+                      const v = x.payout ? x.after : x.before;
+                      return (
+                        <tr key={k}>
+                          <td>
+                            <button type="button" className="lrlink" onClick={() => c.go("interests", { property: x.property.id })}>
+                              {x.property.name}
+                            </button>
+                          </td>
+                          <td>{INTEREST[x.kind]}</td>
+                          <td>{v.profit ? `${v.profit}% of profit` : decimal(v.revenue)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          <h3>History</h3>
           <ol className="lrtimeline">
             {[...touched].reverse().slice(0, 40).map((x) => (
               <li key={x.id} className={now.voided.has(x.id) ? "void" : ""}>
@@ -362,7 +403,7 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
             ))}
           </ol>
         </div>
-        <div className="lrcard">
+        <div className="panel lrcard">
           <div className="lrhead small">
             <h2>Details</h2>
             {!edit && (
@@ -409,7 +450,71 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
               ))}
             </dl>
           )}
-          <h2>Messages</h2>
+          <h3>Their login</h3>
+          <p className="lrdim">{login ? `They sign in at ${location.origin}/holder with ${h.email} and a code sent to it.` : "With a login they see their holdings and documents, vote, and send requests and papers. All it takes is their email: no password, no account."}</p>
+          <div className="lracts">
+            {login ? (
+              <>
+                {c.live && (
+                  <button type="button" onClick={() => void invite().then((no) => c.say(no ?? "Emailed."))}>
+                    Email them how to sign in
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    c.change((b) => ({ ...b, logins: b.logins?.filter((x) => x !== h.id) }), h.name, "Ended their login");
+                    if (c.session && c.live) void c.flush().then(() => revokePage(c.session!, c.sid(), h.id)).then(() => c.say("Their login and any links to their page are closed."), () => c.say("The server could not be reached, so their login may still work. Try again."));
+                  }}
+                  >
+                  End their login
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="primary"
+                disabled={!h.email}
+                onClick={() => {
+                  c.change((b) => ({ ...b, logins: [...(b.logins ?? []), h.id] }), h.name, "Gave them a login");
+                  if (c.live) void invite().then((no) => c.say(no ?? "They have a login, and an email saying how to use it."));
+                }}
+              >
+                Give them a login
+              </button>
+            )}
+          </div>
+          {!h.email && <p className="lrdim">They need an email address first.</p>}
+          {asked.length > 0 && (
+            <>
+              <h3>Requests</h3>
+              <ol className="lrtimeline">
+                {asked.map((r) => (
+                  <li key={r.id}>
+                    <time>{r.received}</time>
+                    <button type="button" className="lrlink" onClick={() => c.go("desk", { request: r.id })}>
+                      R-{r.no}: {serviceOf(r.kind).title}
+                    </button>{" "}
+                    <Tag kind={r.status === "done" ? "good" : "soft"}>{SERVICE_STATUS[r.status]}</Tag>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          {docs.length > 0 && (
+            <>
+              <h3>Documents they see</h3>
+              <ul className="lrplain">
+                {docs.map((d) => (
+                  <li key={d.id}>
+                    {d.name} <span className="lrdim">{d.opened[h.id] ? `opened ${d.opened[h.id]!.slice(0, 10)}` : "not opened"}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {(h.undeliverable || !!h.searches?.length) && <Searches c={c} h={h} />}
+          <h3>Messages</h3>
           {!mail.length && <Empty>None yet.</Empty>}
           <ol className="lrtimeline">
             {mail.slice(0, 20).map(({ m, d }) => (
@@ -424,7 +529,7 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
               type="button"
               onClick={() =>
                 c.session &&
-                void revokePage(c.session, book.id, h.id).then(
+                void revokePage(c.session, c.sid(), h.id).then(
                   () => {
                     c.change((b) => b, h.name, "Closed every link to their page");
                     c.say("Every link they had is closed. The next email carries a new one.");
@@ -446,11 +551,42 @@ function Person({ c, h, onBack }: { c: Ctx; h: Holder; onBack: () => void }) {
     </section>
   );
 }
+/** What was done to find someone whose mail comes back. A registered agent has to search, and report it. */
+function Searches({ c, h }: { c: Ctx; h: Holder }) {
+  const [where, setWhere] = useState("");
+  const log = (found: boolean) => {
+    c.change((b) => ({ ...b, holders: b.holders.map((x) => (x.id === h.id ? { ...x, searches: [...(x.searches ?? []), { on: c.on, where: where.trim(), found }] } : x)) }), h.name, `Searched ${where.trim()}: ${found ? "found an address" : "nothing found"}`);
+    setWhere("");
+  };
+  return (
+    <>
+      <h3>Searches for them</h3>
+      <ol className="lrtimeline">
+        {h.searches?.map((s, i) => (
+          <li key={i}>
+            <time>{s.on}</time>
+            {s.where}: {s.found ? "found an address" : "nothing found"}
+          </li>
+        ))}
+      </ol>
+      <Text label="Searched in" value={where} set={setWhere} placeholder="Database, records office, last known phone" />
+      <div className="lracts">
+        <button type="button" disabled={!where.trim()} onClick={() => log(true)}>
+          Found an address
+        </button>
+        <button type="button" disabled={!where.trim()} onClick={() => log(false)}>
+          Nothing found
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function Lines({ rows }: { rows: ReturnType<typeof statementLines> }) {
   if (!rows.length) return <Empty>Nothing at this date.</Empty>;
   return (
     <div className="lrscroll">
-      <table>
+      <table className="grid">
         <thead>
           <tr>
             <th>Number</th>

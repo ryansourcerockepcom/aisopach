@@ -22,7 +22,7 @@ import { GlossaryScreen } from "./screens/Glossary.tsx";
 import { GroupsScreen } from "./screens/Groups.tsx";
 import { WellMapScreen } from "./screens/WellMap.tsx";
 import { LicenceNotice, LockedScreen } from "./screens/LicenceNotice.tsx";
-import { daysTo, forgetLicence, gateNow, onGate } from "./exportgate.ts";
+import { forgetLicence, gateNow, onGate } from "./exportgate.ts";
 import { ReportsScreen } from "./screens/Reports.tsx";
 import { ExportScreen } from "./screens/Export.tsx";
 import { VersionsScreen } from "./screens/Versions.tsx";
@@ -62,6 +62,8 @@ import { PortfolioScreen } from "./screens/Portfolio.tsx";
 import { NewProjectScreen } from "./screens/NewProject.tsx";
 import { moveWells } from "./org.ts";
 import { PayZoneButton, PayZoneScreen } from "./screens/PayZone.tsx";
+import { AccountButton, HelpButton, useHelp } from "./screens/TopBar.tsx";
+import { applyLook, type Look, LOOKS, pickLook, readLook } from "./look.ts";
 import { HolderSite, isHolderPath } from "./screens/corestake/HolderPage.tsx";
 import { CorestakeScreen } from "./screens/corestake/Corestake.tsx";
 import { CorestakeButton } from "./screens/corestake/Mark.tsx";
@@ -69,7 +71,7 @@ import { saveSummary, summarize } from "./portfolio.ts";
 import { everywhere } from "./everywhere.ts";
 import { PROVED } from "./engine/engine.ts";
 import { DEFAULT_DISPLAY } from "./format.ts";
-import { HelpPanel, type HelpView } from "./screens/HelpPanel.tsx";
+import { HelpPanel } from "./screens/HelpPanel.tsx";
 import { FeedbackAdmin } from "./screens/FeedbackAdmin.tsx";
 import { PrintDisclaimer } from "./screens/Disclaimer.tsx";
 
@@ -184,77 +186,7 @@ const LABEL = Object.fromEntries([...NAV.flatMap((g) => g.items), ...FOOT_NAV, .
   string
 >;
 
-/** Help, from anywhere: the Help button or F1 opens it on the screen in hand. */
-function useHelp() {
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<HelpView>("help");
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F1") {
-        e.preventDefault();
-        setView("help");
-        setOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  const show = (v: HelpView = "help") => {
-    setView(v);
-    setOpen(true);
-  };
-  return { open, view, setView, show, close: useCallback(() => setOpen(false), []) };
-}
-
-/** The person's account (licence, AI credit, passkeys, sign out), on every screen once signed in. */
-function AccountButton({ onClick, current }: { onClick: () => void; current?: boolean }) {
-  const { trialEnds } = useSyncExternalStore(onGate, gateNow);
-  const left = trialEnds ? daysTo(trialEnds) : 0;
-  return (
-    <button
-      type="button"
-      className="helpbtn"
-      aria-current={current ? "page" : undefined}
-      onClick={onClick}
-      title="Your licence, AI credit, passkeys and sign out"
-    >
-      Account
-      {trialEnds && <span className="trialdays">Trial: {left ? `${left} day${left === 1 ? "" : "s"} left` : "last day"}</span>}
-    </button>
-  );
-}
-
-function HelpButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" className="helpbtn" onClick={onClick} title="How to use this screen, and send us a request or idea (F1)">
-      <span aria-hidden="true">?</span> Help
-    </button>
-  );
-}
-
 const LARGE = "aisopach-forecast/large-text";
-const LOOK = "aisopach-forecast/look";
-// The look picked since the workstation look arrived. Before it, everyone was stored as "classic" by default, so
-// only a stored "dark" (a real choice) carries over from the old key.
-const LOOK_CHOSEN = "aisopach-forecast/look-chosen";
-export type Look = "workstation" | "classic" | "ocean" | "dark";
-const LOOKS: [Look, string][] = [
-  ["workstation", "Workstation look"],
-  ["classic", "Classic look"],
-  ["ocean", "Ocean look"],
-  ["dark", "Dark look"],
-];
-function readLook(): Look {
-  const v = localStorage.getItem(LOOK_CHOSEN);
-  if (v === "workstation" || v === "classic" || v === "ocean" || v === "dark") return v;
-  return localStorage.getItem(LOOK) === "dark" ? "dark" : "workstation";
-}
-/** The workstation look is the classic one with a charcoal ribbon and its own panes on top (data-skin). */
-function applyLook(look: Look) {
-  document.documentElement.dataset.look = look === "dark" ? "dark" : "classic";
-  if (look === "workstation" || look === "ocean") document.documentElement.dataset.skin = look;
-  else delete document.documentElement.dataset.skin;
-}
 // Before any project opens (the portfolio and the project builder wear the same look).
 applyLook(readLook());
 const WHO = "aisopach-forecast/who";
@@ -479,23 +411,18 @@ function Projects({
   if (page === "corestake") {
     setDisplay(DEFAULT_DISPLAY);
     return (
-      <div className="shell lrshell">
-        <main className="page" id="content" tabIndex={-1}>
-          <CorestakeScreen
-            session={session}
-            onBack={() => setPage(pzFrom)}
-            onAccount={
-              session
-                ? () => {
-                    setPage("account");
-                    window.scrollTo(0, 0);
-                  }
-                : undefined
-            }
-          />
-          <PrintDisclaimer />
-        </main>
-      </div>
+      <CorestakeScreen
+        session={session}
+        onBack={() => setPage(pzFrom)}
+        onAccount={
+          session
+            ? () => {
+                setPage("account");
+                window.scrollTo(0, 0);
+              }
+            : undefined
+        }
+      />
     );
   }
   if (page !== "project") {
@@ -688,8 +615,7 @@ function Workbench({
   // Workstation (charcoal ribbon, grey panes, four graphs to a well) is the default; classic and dark stay.
   const [look, setLook] = useState<Look>(readLook);
   useEffect(() => {
-    localStorage.setItem(LOOK_CHOSEN, look);
-    applyLook(look);
+    pickLook(look);
   }, [look]);
   const [chosenSet, setCaseSet] = useState<CaseSet>("1P");
   // Under the SEC only reserves exist, so a resource class picked under PRMS falls back to proved.

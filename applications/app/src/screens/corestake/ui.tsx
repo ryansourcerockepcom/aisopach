@@ -2,15 +2,15 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectValue } from "../../corestake/modeling.ts";
-import type { Action, Holder, Ledgerbook } from "../../corestake/model.ts";
+import type { Action, DocFile, Holder, Ledgerbook } from "../../corestake/model.ts";
 import { type Cell, show, type Table, totalRow } from "../../corestake/reports.ts";
 import type { Session } from "../../live/auth.ts";
 
 export const PRODUCT = "Corestake";
-/** The sealed ownership ledger inside it. */
-export const LEDGER = "Keystone";
+/** The data rooms inside it. */
+export const KEYSTONE = "Keystone";
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-export type Tab = "overview" | "cap" | "holders" | "securities" | "transfers" | "ledger" | "distributions" | "votes" | "messages" | "modeling" | "reports" | "setup";
+export type Tab = "overview" | "desk" | "interests" | "banks" | "docs" | "rooms" | "cap" | "holders" | "securities" | "transfers" | "ledger" | "distributions" | "votes" | "messages" | "modeling" | "reports" | "setup";
 /** What a screen opens on: a holder, or a message to start. */
 export interface Aim {
   holder?: string;
@@ -21,6 +21,11 @@ export interface Aim {
   meetingId?: string;
   distributionId?: string;
   report?: string;
+  /** A holder's request, a transfer, a property, a document or a data room to open. */
+  request?: string;
+  transfer?: string;
+  property?: string;
+  room?: string;
 }
 export interface Ctx {
   book: Ledgerbook;
@@ -29,6 +34,21 @@ export interface Ctx {
   session: Session | null;
   /** Emails and holder pages work: signed in, with a server. */
   live: boolean;
+  /** The server's name for this company. */
+  sid: () => string;
+  /** Who this is on the desk. */
+  me: string;
+  /** This person's own company, not one they work on for someone else. */
+  mine: boolean;
+  files: {
+    /** Stores a file and says how to name it. */
+    put: (f: File) => Promise<DocFile>;
+    /** Shows it in a new tab, or saves it. */
+    open: (id: string, name: string, save?: boolean) => Promise<void>;
+    drop: (id: string) => Promise<void>;
+  };
+  /** Emails people a short note with the sign-in address. Says why when it did not work. */
+  note: (emails: { to: string; subject: string; text: string }[]) => Promise<string | null>;
   projects: ProjectValue[];
   /** Changes anything that is not a ledger entry, with a line for the activity record. */
   change: (f: (b: Ledgerbook) => Ledgerbook, about?: string, what?: string) => void;
@@ -159,10 +179,10 @@ export function Tag({ kind, children }: { kind?: "good" | "bad" | "warn" | "soft
 }
 export function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="lrkpi">
-      <span>{label}</span>
-      <b>{value}</b>
-      {sub && <small>{sub}</small>}
+    <div className="kpi">
+      <span className="label">{label}</span>
+      <span className="num">{value}</span>
+      {sub && <small className="lrdim">{sub}</small>}
     </div>
   );
 }
@@ -186,12 +206,12 @@ export function TableView({ t, open, find = true }: { t: Table; open?: (row: Cel
     return r;
   }, [t, sort, q]);
   const foot = q ? null : totalRow(t);
-  const num = (i: number) => ["int", "money", "price", "pct"].includes(t.cols[i]!.kind);
+  const num = (i: number) => ["int", "money", "price", "pct", "decimal"].includes(t.cols[i]!.kind);
   return (
     <div className="lrtable">
       {find && t.rows.length > 12 && <input className="lrfind" type="search" placeholder="Find in this table" aria-label="Find in this table" value={q} onChange={(e) => setQ(e.target.value)} />}
       <div className="lrscroll">
-        <table>
+        <table className="grid">
           <thead>
             <tr>
               {t.cols.map((c, i) => (
@@ -248,5 +268,24 @@ export function TableView({ t, open, find = true }: { t: Table; open?: (row: Cel
         </ul>
       )}
     </div>
+  );
+}
+
+/** Picks files from the computer. */
+export function FileButton({ children, onFiles, many, primary, disabled }: { children: ReactNode; onFiles: (f: File[]) => void; many?: boolean; primary?: boolean; disabled?: boolean }) {
+  return (
+    <label className={`lrfile button${primary ? " primary" : ""}${disabled ? " off" : ""}`}>
+      {children}
+      <input
+        type="file"
+        multiple={many}
+        disabled={disabled}
+        onChange={(e) => {
+          const f = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (f.length) onFiles(f);
+        }}
+      />
+    </label>
   );
 }

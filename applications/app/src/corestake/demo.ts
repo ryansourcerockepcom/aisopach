@@ -1,12 +1,16 @@
 // A made-up company to look around in: a small oil and gas producer with founders, two preferred rounds, an option plan,
 // SAFEs, transfers, distributions, a vote and messages, so that every screen and report has something in it.
 
-import { addBusinessDays, addDays, addMonths } from "./dates.ts";
-import { failed, nextNo, post } from "./ledger.ts";
-import { AGREEMENT, type Action, AFFILIATE, type Holder, type Ledgerbook, newBook, newClass, newHolder, newId, RESTRICTED } from "./model.ts";
+import { addBusinessDays, addDays, addMonths, businessDaysBetween } from "./dates.ts";
+import { failed, nextNo, post, replay } from "./ledger.ts";
+import { AGREEMENT, type Action, AFFILIATE, type Holder, type Ledgerbook, type ServiceRequest, newBook, newClass, newHolder, newId, RESTRICTED } from "./model.ts";
 import { declare, newDistribution } from "./money.ts";
 import { CHECKS, complete, newRequest } from "./requests.ts";
 import { compose, EVERYONE, TEMPLATES } from "./messages.ts";
+import { newLoan } from "./debt.ts";
+import { newInterest, newProperty, shareOut } from "./interests.ts";
+import { newDoc, newGuest, newRoom, ROOM_FOLDERS } from "./library.ts";
+import { newService, serviceOf } from "./services.ts";
 
 const A = (street: string, city: string, state: string, zip: string, country = "US") => ({ street, city, state, zip, country });
 
@@ -122,6 +126,7 @@ export function demoBook(on: string, by = "Demo"): Ledgerbook {
   const when = `${addDays(on, -10)}T15:00:00.000Z`;
   const notice = compose(b, { subject: t.subject, body: t.body, template: t.id, ack: false, statement: false, meetingId: annual.id }, { ...EVERYONE, filter: "voters" }, { on: addDays(on, -10), meeting: annual }, when);
   notice.deliveries = notice.deliveries.map((d, i) => (d.channel === "letter" ? { ...d, state: "printed" } : i % 3 === 2 ? { ...d, state: "sent" } : { ...d, state: "opened", opened: `${addDays(on, -9)}T13:20:00.000Z` }));
+  extras(b, on, by, people);
   b = {
     ...b,
     messages: [notice],
@@ -130,8 +135,106 @@ export function demoBook(on: string, by = "Demo"): Ledgerbook {
       { id: newId("q"), holderId: people.chen.id, received: addDays(on, -30), kind: "payment", text: "Did the July dividend go out by ACH?", source: "page", replies: [{ at: `${addDays(on, -29)}T15:00:00.000Z`, by, text: "Yes, to the account ending 7730. It cleared two days after the pay date." }], closed: addDays(on, -29) },
     ],
     activity: [{ at: `${addDays(on, -10)}T15:00:00.000Z`, by, about: "Messages", what: `Sent the meeting notice to ${notice.deliveries.length} holders` }],
-    worth: { projectIds: [], set: "1P", weight: 100, otherAssets: 62_000_000, debt: 4_500_000 },
+    worth: { projectIds: [], set: "1P", weight: 100, otherAssets: 62_000_000, debt: 0, loans: true },
     updated: at,
   };
   return b;
+}
+
+/** Wells with their owners, a bank, documents, a data room and a back office with work in it. */
+function extras(b: Ledgerbook, on: string, by: string, who: Record<"luis" | "dana" | "permian" | "blue" | "hart" | "okafor" | "chen" | "berg" | "ira" | "voss" | "price" | "kim" | "ruiz" | "lender" | "seed", Holder>) {
+  const back = (months: number, days = 0) => addDays(addMonths(on, -months), days);
+  const more = (name: string, x: Partial<Holder>) => {
+    const h = newHolder(name, { added: back(30), lastContact: back(3), relationship: "other", eConsent: true, tax: { form: "w9", on: back(20), last4: "3308" }, ...x });
+    b.holders.push(h);
+    return h;
+  };
+  const company = more("Red Mesa Energy, Inc.", { kind: "entity", email: "land@redmesa.example", address: A("1200 Main Street, Suite 400", "Midland", "TX", "79701") });
+  const ranch = more("Tilden Ranch Family Minerals, LLC", { kind: "entity", email: "minerals@tilden.example", address: A("RR 4, Box 118", "Stanton", "TX", "79782") });
+  const cap = more("Copperline Drilling Partners, L.P.", { kind: "entity", relationship: "partner", email: "jib@copperline.example", address: A("801 Cherry Street", "Fort Worth", "TX", "76102") });
+  const geo = more("Rosa Delgado", { relationship: "advisor", email: "rosa@delgado.example", address: A("19 Pecan Street", "San Angelo", "TX", "76901") });
+  const w1 = newProperty("Tilden 14 No. 1H", { place: "Martin County, Texas", operator: "Red Mesa Energy, Inc.", payout: 7_800_000, recovered: 5_900_000, notes: "Farmout from Copperline. They back in for 25% at payout." });
+  const w2 = newProperty("Mesa Verde Unit", { kind: "unit", place: "Lea County, New Mexico", operator: "Red Mesa Energy, Inc." });
+  b.properties = [w1, w2];
+  const wi = newInterest("wi", { holderId: company.id, before: 100, doc: "Farmout, 2024" });
+  const wi2 = newInterest("wi", { holderId: company.id, before: 62.5, doc: "Unit agreement" });
+  const post2 = (acts: (Action & { date: string })[]) => {
+    const r = post(b, acts, by, `${acts[0]!.date}T16:00:00.000Z`);
+    if (failed(r)) throw new Error(`demo: ${r.why}`);
+    Object.assign(b, r);
+  };
+  post2([{ type: "division", date: back(16), propertyId: w1.id, reason: "Farmout and lease", interests: [
+    wi,
+    newInterest("royalty", { holderId: ranch.id, before: 25, doc: "Lease, vol. 412 p. 88" }),
+    newInterest("orri", { holderId: geo.id, before: 2, after: 1, doc: "Assignment of override" }),
+    newInterest("reversion", { holderId: cap.id, after: 25, doc: "Farmout, article 5" }),
+  ] }]);
+  post2([{ type: "division", date: back(22), propertyId: w2.id, reason: "Unit agreement", interests: [
+    wi2,
+    newInterest("wi", { holderId: cap.id, before: 37.5, doc: "Unit agreement" }),
+    newInterest("royalty", { holderId: ranch.id, before: 18.75, doc: "Leases" }),
+    newInterest("orri", { holderId: geo.id, before: 1.5, from: wi2.id, doc: "Assignment of override" }),
+    newInterest("npi", { holderId: who.lender.id, before: 5, from: wi2.id, doc: "Loan kicker" }),
+  ] }]);
+  for (const [p, sales] of [[w1, [612_000, 588_500, 571_200]], [w2, [241_300, 238_900, 246_050]]] as const) {
+    const x = replay(b).divisions.get(p.id)!;
+    sales.forEach((revenue, i) => {
+      const costs = Math.round(revenue * 0.21) + 18_400;
+      p.statements.push({ id: newId("j"), month: back(4 - i).slice(0, 7), revenue, costs, afterPayout: false, lines: shareOut(x.interests, false, revenue, costs) });
+    });
+  }
+  b.tables = [{ id: newId("n"), name: "Preferred holders only", classIds: b.classes.filter((c) => c.kind === "preferred").map((c) => c.id) }];
+  b.loans = [
+    newLoan({ lender: "First Basin Bank, N.A.", contact: "Priya Nair, energy lending", email: "pnair@firstbasin.example", phone: "(555) 010-0177", kind: "rbl", rank: 1, commitment: 12_000_000, base: 6_500_000, baseOn: back(3), nextBase: addMonths(back(3), 6), rate: 8.05, rateText: "SOFR + 3.75%", start: back(20), matures: addMonths(on, 28), collateral: "first lien on proved reserves", covenants: [
+      { id: newId("v"), name: "Current ratio", test: "min", limit: 1, actual: 1.34, on: back(3) },
+      { id: newId("v"), name: "Debt to EBITDAX", test: "max", limit: 3, actual: 2.72, on: back(3) },
+      { id: newId("v"), name: "Production hedged, %", test: "min", limit: 50, actual: 58, on: back(3) },
+    ], moves: [
+      { id: newId("u"), date: back(20), kind: "draw", amount: 3_000_000, note: "Closing" },
+      { id: newId("u"), date: back(12), kind: "draw", amount: 1_600_000, note: "Tilden 14 completion" },
+      { id: newId("u"), date: back(5), kind: "repay", amount: 400_000, note: "" },
+      { id: newId("u"), date: back(1), kind: "interest", amount: 560_000, note: "To date" },
+    ] }),
+    newLoan({ lender: "Permian Iron Finance", kind: "equipment", rank: 2, commitment: 480_000, rate: 9.5, dayCount: 365, start: back(14), matures: addMonths(on, 34), collateral: "two pumping units", moves: [{ id: newId("u"), date: back(14), kind: "draw", amount: 480_000, note: "" }, { id: newId("u"), date: back(1), kind: "repay", amount: 118_000, note: "" }, { id: newId("u"), date: back(1), kind: "interest", amount: 46_000, note: "" }] }),
+  ];
+  b.accounts = [{ id: newId("a"), bank: "First Basin Bank, N.A.", name: "Operating", last4: "4410", balance: 1_284_300, on: back(0, -2) }, { id: newId("a"), bank: "First Basin Bank, N.A.", name: "Revenue suspense", last4: "4428", balance: 212_750, on: back(0, -2) }];
+  const file = (name: string, size: number, months: number) => ({ id: newId("f"), file: name, type: name.endsWith("pdf") ? "application/pdf" : "application/octet-stream", size, at: `${back(months)}T15:00:00.000Z`, by });
+  b.docs = [
+    newDoc("Certificate of incorporation", "Formation and bylaws", file("certificate-of-incorporation.pdf", 412_000, 60), { share: "all" }),
+    newDoc("Amended and restated bylaws", "Formation and bylaws", file("bylaws.pdf", 688_000, 18), { share: "all" }),
+    newDoc("Audited financial statements", "Financial statements", file("audited-financials.pdf", 2_940_000, 8), { share: "all", opened: { [who.hart.id]: `${back(7)}T15:00:00.000Z`, [who.blue.id]: `${back(7)}T18:00:00.000Z` } }),
+    newDoc("Stockholders' agreement", "Agreements", file("stockholders-agreement.pdf", 1_310_000, 18), { share: "some", to: [who.permian.id, who.blue.id] }),
+    newDoc("Year-end reserves report", "Oil and gas: reserves", file("reserves-report.pdf", 5_720_000, 10)),
+    newDoc("Tilden lease and farmout", "Oil and gas: leases and title", file("tilden-farmout.pdf", 3_020_000, 16)),
+    newDoc("Credit agreement, First Basin Bank", "Bank and loans", file("credit-agreement.pdf", 4_480_000, 20)),
+  ];
+  const put = (i: number, f: number) => ({ docId: b.docs![i]!.id, folder: ROOM_FOLDERS[f]! });
+  const buyer = newGuest({ name: "Hannah Cole", company: "Westfork Resources", email: "hcole@westfork.example", until: addDays(on, 45), folders: [], download: false, invited: addDays(on, -9), agreed: addDays(on, -8), lastIn: addDays(on, -1) });
+  const bank = newGuest({ name: "Omar Haddad", company: "Plains Capital Bank", email: "ohaddad@plainscap.example", until: addDays(on, 45), folders: [ROOM_FOLDERS[1]!, ROOM_FOLDERS[2]!], download: true, invited: addDays(on, -4) });
+  const at = (days: number, hour = 15) => `${addDays(on, -days)}T${hour}:10:00.000Z`;
+  b.rooms = [{ ...newRoom("Tilden package"), welcome: "Reserves, title and operating data for the Tilden 14 and Mesa Verde properties. Ask anything here: we answer within two business days.", open: true,
+    items: [put(0, 0), put(2, 1), put(4, 2), put(5, 4), put(6, 6)], guests: [buyer, bank],
+    questions: [{ id: newId("q"), guestId: buyer.id, at: at(3), text: "Is the Copperline back-in calculated before or after severance tax?", answer: "", everyone: false }],
+    log: [{ at: at(8), guestId: buyer.id, do: "enter", what: "" }, { at: at(8), guestId: buyer.id, do: "agree", what: "" }, { at: at(8, 16), guestId: buyer.id, do: "doc", what: "Year-end reserves report" }, { at: at(3), guestId: buyer.id, do: "enter", what: "" }, { at: at(3), guestId: buyer.id, do: "doc", what: "Tilden lease and farmout" }, { at: at(3), guestId: buyer.id, do: "ask", what: "" }, { at: at(1), guestId: buyer.id, do: "enter", what: "" }, { at: at(1), guestId: buyer.id, do: "doc", what: "Year-end reserves report" }] }];
+  b.desk = { auto: true, second: false, agents: [{ id: "demo-1", name: "Mina Okoro" }, { id: "demo-2", name: "Paul Reyes" }] };
+  b.logins = [who.hart.id, who.chen.id, who.berg.id, who.blue.id, who.permian.id];
+  b.service = [];
+  /** That many business days ago. */
+  const ago = (n: number) => {
+    let d = on;
+    while (businessDaysBetween(d, on) < n) d = addDays(d, -1);
+    return d;
+  };
+  const ask = (kind: string, h: Holder, days: number, fields: Record<string, string>, x: Partial<ServiceRequest> = {}) => {
+    const s = serviceOf(kind);
+    const files = s.papers.filter((p) => p.need).map((p) => ({ id: newId("u"), file: `${p.id}.pdf`, type: "application/pdf", size: 240_000, paper: p.id }));
+    b.service!.push(newService(b, { kind, holderId: h.id, received: ago(days), source: "page", fields, files, ...x }));
+  };
+  const pos = (h: Holder) => [...replay(b).secs.values()].find((s) => s.holderId === h.id && !s.closed)?.no ?? "";
+  ask("address", who.hart, 14, { street: "41 Marlborough Street, Apt 3", city: "Boston", state: "MA", zip: "02116" }, { status: "done", closed: ago(13), outcome: "New address on the record.", checks: { person: { by: "Mina Okoro", at: at(12) }, old: { by: "Mina Okoro", at: at(12) } } });
+  ask("trust", who.hart, 1, { position: pos(who.hart), to: "Eleanor Hart Revocable Trust", toAddress: "41 Marlborough Street, Apt 3, Boston, MA 02116", toEmail: "ehart@mail.example", qty: "50000" }, { urgent: true });
+  ask("lost", who.voss, 2, { position: pos(who.voss), how: "Lost when we moved house in the spring." }, { source: "letter", status: "waiting", files: [], thread: [{ at: at(1), by: "Paul Reyes", from: "desk", text: "Please send the notarized affidavit of loss. We have put a stop on the certificate meanwhile.", inside: false }] });
+  ask("deposit", who.chen, 0, { bank: "First Basin Bank", kind: "Checking", last4: "7730" });
+  ask("assign", geo, 3, { property: w1.name, to: "Delgado Family Royalty, LLC", toAddress: "19 Pecan Street, San Angelo, TX 76901", part: "All of it", effective: on }, { status: "review", checks: { person: { by: "Mina Okoro", at: at(1) } } });
+  ask("taxform", who.ruiz, 0, { form: "W-9", signed: on });
 }

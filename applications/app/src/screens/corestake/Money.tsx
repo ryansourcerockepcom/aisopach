@@ -40,7 +40,7 @@ export function Distributions({ c }: { c: Ctx }) {
       {book.distributions.length ? (
         <div className="lrtable">
           <div className="lrscroll">
-            <table>
+            <table className="grid">
               <thead>
                 <tr>
                   <th>Name</th>
@@ -145,7 +145,7 @@ function NewDistribution({ c, d, set, onDone }: { c: Ctx; d: Distribution; set: 
 function PayTable({ c, rows, pick, sel }: { c: Ctx; rows: Payment[]; pick?: (id: string, on: boolean) => void; sel?: Set<string> }) {
   return (
     <div className="lrscroll">
-      <table>
+      <table className="grid">
         <thead>
           <tr>
             {pick && <th />}
@@ -302,7 +302,7 @@ export function Votes({ c }: { c: Ctx }) {
         </div>
       </div>
       {!book.meetings.length && <Empty>None yet. Holders vote from their own page, and you can enter a paper ballot for anyone.</Empty>}
-      <div className="lrcards">
+      <div className="panel lrcards">
         {[...book.meetings].reverse().map((x) => {
           const r = result(book, x);
           return (
@@ -411,9 +411,9 @@ function MeetingView({ c, m, onBack }: { c: Ctx; m: Meeting; onBack: () => void 
         {m.place && `, ${m.place}`}. Record date {m.record}. {N(r.present)} of {N(r.entitled)} votes in, {pct(r.turnout)}.{" "}
         {m.kind === "meeting" && <Tag kind={r.quorum ? "good" : "warn"}>{r.quorum ? "Quorum reached" : `Quorum needs ${m.quorum}%`}</Tag>}
       </p>
-      <div className="lrcards wide">
+      <div className="panel lrcards wide">
         {r.tallies.map((t, i) => (
-          <div key={t.proposal.id} className="lrcard">
+          <div key={t.proposal.id} className="panel lrcard">
             <h3>
               {i + 1}. {t.proposal.title}
             </h3>
@@ -430,7 +430,7 @@ function MeetingView({ c, m, onBack }: { c: Ctx; m: Meeting; onBack: () => void 
       </div>
       <h2>Voters</h2>
       <div className="lrscroll">
-        <table>
+        <table className="grid">
           <thead>
             <tr>
               <th>Holder</th>
