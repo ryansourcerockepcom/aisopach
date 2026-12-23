@@ -134,13 +134,13 @@ struct Visit {
     acts: u32,
 }
 
-fn mail_pk(email: &str) -> String {
+pub(crate) fn mail_pk(email: &str) -> String {
     format!("LRMAIL#{}", hash(&address(email)))
 }
 fn address(email: &str) -> String {
     email.trim().to_ascii_lowercase()
 }
-fn room_pk(user: &str, book: &str) -> String {
+pub(crate) fn room_pk(user: &str, book: &str) -> String {
     format!("LRROOM#{user}#{book}")
 }
 /// What a signed-in person's browser calls a page or room: it says nothing about whose it is.

@@ -54,10 +54,10 @@ struct Join {
     expires: i64,
 }
 
-fn desk_pk(agent: &str) -> String {
+pub(crate) fn desk_pk(agent: &str) -> String {
     format!("LRDESK#{agent}")
 }
-fn join_pk(code: &str) -> String {
+pub(crate) fn join_pk(code: &str) -> String {
     format!("LRJOIN#{}", hash(code))
 }
 fn read<T: for<'a> Deserialize<'a>>(j: &str) -> Result<T, String> {

@@ -124,7 +124,7 @@ pub(crate) fn hold_pk(user: &str, book: &str) -> String {
 pub(crate) fn in_pk(user: &str, book: &str) -> String {
     format!("LRIN#{user}#{book}")
 }
-fn page_pk(hash: &str) -> String {
+pub(crate) fn page_pk(hash: &str) -> String {
     format!("LRPAGE#{hash}")
 }
 pub(crate) fn hash(token: &str) -> String {

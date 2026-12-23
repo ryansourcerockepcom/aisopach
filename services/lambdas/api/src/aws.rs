@@ -177,6 +177,9 @@ impl crate::corestake::HolderMail for Ses {
 pub struct Dynamo {
     pub client: aws_sdk_dynamodb::Client,
     pub table: String,
+    /// Corestake's own table (`AIS_CORESTAKE_TABLE`), with the same keys: companies, holders' pages, data rooms, sign-in
+    /// codes and desks. Only ais-api is given it.
+    pub corestake: Option<String>,
     /// The sign-in module's users table (`AIS_AUTH_USERS_TABLE`): read only, one `GetItem` of a `PROFILE` for its email.
     pub users_table: Option<String>,
 }
@@ -186,10 +189,30 @@ impl Dynamo {
         Ok(Dynamo {
             client: aws_sdk_dynamodb::Client::new(sdk),
             table: env("AIS_TABLE")?,
+            corestake: std::env::var("AIS_CORESTAKE_TABLE")
+                .ok()
+                .filter(|t| !t.is_empty()),
             users_table: std::env::var("AIS_AUTH_USERS_TABLE")
                 .ok()
                 .filter(|t| !t.is_empty()),
         })
+    }
+}
+
+/// Is this partition one of Corestake's (`corestake`, `keystone`, `desk`)? They all start `USERLR#` or `LR`; no tenant id,
+/// a Cognito sub, `CO#…` or `SITE`, does.
+fn is_corestake(pk: &str) -> bool {
+    pk.starts_with("USERLR#") || pk.starts_with("LR")
+}
+impl Dynamo {
+    /// Refuses, rather than write a company's records to the accounts table, when Corestake's table is not set.
+    fn table_for(&self, pk: &str) -> Result<&str, String> {
+        if !is_corestake(pk) {
+            return Ok(&self.table);
+        }
+        self.corestake
+            .as_deref()
+            .ok_or_else(|| "AIS_CORESTAKE_TABLE is not set".to_string())
     }
 }
 
@@ -547,7 +570,7 @@ impl Store for Dynamo {
         let out = self
             .client
             .get_item()
-            .table_name(&self.table)
+            .table_name(self.table_for(pk)?)
             .key("TenantId", s(pk))
             .key("Key", s(sk))
             .consistent_read(true)
@@ -564,7 +587,7 @@ impl Store for Dynamo {
             let out = self
                 .client
                 .query()
-                .table_name(&self.table)
+                .table_name(self.table_for(pk)?)
                 .key_condition_expression("TenantId = :t AND begins_with(#k, :p)")
                 .expression_attribute_names("#k", "Key")
                 .expression_attribute_values(":t", s(pk))
@@ -603,7 +626,7 @@ impl Store for Dynamo {
         let mut put = self
             .client
             .put_item()
-            .table_name(&self.table)
+            .table_name(self.table_for(pk)?)
             .item("TenantId", s(pk))
             .item("Key", s(sk))
             .item("Data", s(json))
@@ -635,7 +658,7 @@ impl Store for Dynamo {
         let out = self
             .client
             .delete_item()
-            .table_name(&self.table)
+            .table_name(self.table_for(pk)?)
             .key("TenantId", s(pk))
             .key("Key", s(sk))
             .return_values(aws_sdk_dynamodb::types::ReturnValue::AllOld)
@@ -1249,4 +1272,35 @@ pub async fn secret(sdk: &aws_config::SdkConfig, name: &str) -> Result<String, S
         .parameter
         .and_then(|p| p.value)
         .ok_or(format!("ssm {name} is empty"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_corestake;
+
+    #[test]
+    fn corestakes_records_and_nothing_else_go_to_its_table() {
+        for pk in [
+            crate::corestake::pk("u"),
+            crate::corestake::hold_pk("u", "b"),
+            crate::corestake::in_pk("u", "b"),
+            crate::corestake::page_pk("h"),
+            crate::keystone::mail_pk("a@b.example"),
+            crate::keystone::room_pk("u", "b"),
+            crate::desk::desk_pk("u"),
+            crate::desk::join_pk("c"),
+            "LRSES#h".to_string(),
+        ] {
+            assert!(is_corestake(&pk), "{pk}");
+        }
+        for pk in [
+            "SITE",
+            "CO#c1",
+            "USERPROJ#u",
+            "USEREVAL#u",
+            "8f14e45f-ceea-467a",
+        ] {
+            assert!(!is_corestake(pk), "{pk}");
+        }
+    }
 }
