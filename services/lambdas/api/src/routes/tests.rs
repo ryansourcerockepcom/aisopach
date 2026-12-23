@@ -3422,3 +3422,82 @@ async fn an_agent_works_on_the_owners_records_and_no_further() {
     set(json!({ "do": "remove", "agent": "agent" })).await;
     assert_eq!(l.by("agent", "GET", path, Value::Null).await.status, 404);
 }
+
+#[tokio::test]
+async fn a_resolution_is_signed_from_each_persons_own_link_and_only_for_the_words_sent() {
+    let l = Lr::new();
+    l.save(0, &["a"]).await;
+    let text = "RESOLVED, that Jane Doe is elected Chief Financial Officer.";
+    let seal = crate::corestake::hash(text);
+    let ask = |text: &str, seal: &str, email: &str| {
+        json!({ "do": "send", "paper": "n-1", "title": "Appoint an officer", "text": text, "seal": seal, "replyTo": "ir@redmesa.example",
+            "signers": [{ "id": "g-1", "name": "Luis Ortega", "email": email, "role": "Director" }] })
+    };
+    let go = async |b: Value| {
+        let r = l.at("POST", "/v1/corestake/lr-1/sign", b);
+        crate::signing::send(&l.c, &l.s, &l.m, &r, "lr-1").await
+    };
+    let token = |at: usize| {
+        let m = l.m.0.lock().unwrap();
+        let t = &m[at][4];
+        let i = t.find("https://app.example/sign#").unwrap() + 25;
+        t[i..i + 64].to_string()
+    };
+    // The seal has to be the seal of the words.
+    assert_eq!(go(ask(text, "00", "luis@x.example")).await.status, 400);
+    assert_eq!(go(ask(text, &seal, "luis")).await.status, 400);
+    let r = go(ask(text, &seal, "wrong@x.example")).await;
+    assert_eq!(r.body["signers"][0]["sent"], true);
+    // The company is never given the link.
+    assert!(!r.body.to_string().contains(&token(0)));
+    // Sent again to the right address: the first link stops working.
+    assert_eq!(go(ask(text, &seal, "luis@x.example")).await.status, 200);
+    let view = json!({ "do": "paper" });
+    assert_eq!(l.holder(&token(0), view.clone()).await.status, 404);
+    let t = token(1);
+    let r = l.holder(&t, view.clone()).await;
+    assert_eq!((r.status, &r.body["text"]), (200, &json!(text)));
+    // Other words cannot go out under the same document.
+    let other = "RESOLVED, that Jane Doe is paid $1.";
+    let r = go(ask(other, &crate::corestake::hash(other), "luis@x.example")).await;
+    assert_eq!(r.status, 409);
+    let sign = |seal: &str, agree: bool, mark: Value| json!({ "do": "sign", "name": "Luis Ortega", "seal": seal, "agree": agree, "mark": mark });
+    assert_eq!(
+        l.holder(&t, sign(&seal, false, json!([]))).await.status,
+        400
+    );
+    assert_eq!(l.holder(&t, sign("x", true, json!([]))).await.status, 409);
+    for m in [json!([[1, 2, 3]]), json!([[1, 5000]]), json!("x")] {
+        assert_eq!(l.holder(&t, sign(&seal, true, m)).await.status, 400);
+    }
+    let r = l
+        .holder(&t, sign(&seal, true, json!([[0, 0, 10, 20]])))
+        .await;
+    assert_eq!(
+        (r.status, &r.body["signedAs"]),
+        (200, &json!("Luis Ortega"))
+    );
+    // A second press, or a change of mind, changes nothing.
+    l.holder(&t, sign(&seal, true, json!([]))).await;
+    l.holder(&t, json!({ "do": "decline", "why": "No" })).await;
+    let r = l.go("GET", "/v1/corestake/lr-1/inbox", Value::Null).await;
+    let ev = r.body["events"].as_array().unwrap();
+    assert_eq!(
+        ev.iter()
+            .filter(|e| e["do"] == "sign" && e["hash"] == json!(seal) && e["signer"] == "g-1")
+            .count(),
+        1
+    );
+    assert!(ev.iter().all(|e| e["do"] != "decline"));
+    // A signing link is not a holder's page, and stops when the document is called back.
+    assert_eq!(l.holder(&t, json!({ "do": "view" })).await.status, 404);
+    let r = go(json!({ "do": "cancel", "paper": "n-1" })).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(l.holder(&t, view.clone()).await.status, 404);
+    // Deleting the company ends the links to everything it had out.
+    go(ask(text, &seal, "luis@x.example")).await;
+    let t = token(2);
+    assert_eq!(l.holder(&t, view.clone()).await.status, 200);
+    l.go("DELETE", "/v1/corestake/lr-1", Value::Null).await;
+    assert_eq!(l.holder(&t, view).await.status, 404);
+}

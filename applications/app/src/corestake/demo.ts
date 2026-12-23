@@ -3,13 +3,14 @@
 
 import { addBusinessDays, addDays, addMonths, isBusinessDay } from "./dates.ts";
 import { failed, nextNo, post, replay } from "./ledger.ts";
-import { AGREEMENT, type Action, AFFILIATE, type Holder, type Ledgerbook, type ServiceRequest, newBook, newClass, newHolder, newId, RESTRICTED } from "./model.ts";
+import { AGREEMENT, type Action, AFFILIATE, type Decision, type Holder, type Ledgerbook, type Officer, type ServiceRequest, newBook, newClass, newHolder, newId, RESTRICTED } from "./model.ts";
 import { declare, newDistribution } from "./money.ts";
 import { CHECKS, complete, newRequest } from "./requests.ts";
 import { compose, EVERYONE, TEMPLATES } from "./messages.ts";
 import { newLoan } from "./debt.ts";
 import { newInterest, newProperty, shareOut } from "./interests.ts";
 import { newDoc, newGuest, newRoom, ROOM_FOLDERS } from "./library.ts";
+import { draft, folderFor, seal, settle, sign, swap } from "./resolutions.ts";
 import { newService, serviceOf } from "./services.ts";
 
 const A = (street: string, city: string, state: string, zip: string, country = "US") => ({ street, city, state, zip, country });
@@ -216,6 +217,20 @@ function extras(b: Ledgerbook, on: string, by: string, who: Record<"luis" | "dan
     items: [put(0, 0), put(2, 1), put(4, 2), put(5, 4), put(6, 6)], guests: [buyer, bank],
     questions: [{ id: newId("q"), guestId: buyer.id, at: at(3), text: "Is the Copperline back-in calculated before or after severance tax?", answer: "", everyone: false }],
     log: [{ at: at(8), guestId: buyer.id, do: "enter", what: "" }, { at: at(8), guestId: buyer.id, do: "agree", what: "" }, { at: at(8, 16), guestId: buyer.id, do: "doc", what: "Year-end reserves report" }, { at: at(3), guestId: buyer.id, do: "enter", what: "" }, { at: at(3), guestId: buyer.id, do: "doc", what: "Tilden lease and farmout" }, { at: at(3), guestId: buyer.id, do: "ask", what: "" }, { at: at(1), guestId: buyer.id, do: "enter", what: "" }, { at: at(1), guestId: buyer.id, do: "doc", what: "Year-end reserves report" }] }];
+  const seatFor = (name: string, role: Officer["role"], title: string, months: number): Officer => ({ id: newId("o"), name, email: `${name.split(" ")[0]!.toLowerCase()}@redmesa.example`, role, title, from: back(months), until: "" });
+  b.officers = [seatFor("Luis Ortega", "director", "Director", 60), seatFor("Dana Whitfield", "director", "Director", 60), seatFor("Priscilla Boone", "director", "Director", 42), seatFor("Luis Ortega", "officer", "Chief Executive Officer", 60), seatFor("Dana Whitfield", "officer", "Secretary", 60)];
+  // One resolution signed with its follow-ups under way, and one out for signing.
+  const decide = (items: Decision[], date: string, said: string, signed: number) => {
+    let r = seal(b, draft(b, items, { said, date, on: date, by }));
+    r = { ...r, created: `${date}T14:00:00.000Z`, signers: r.signers.map((s) => ({ ...s, sent: `${date}T14:05:00.000Z` })) };
+    for (const [i, s] of r.signers.slice(0, signed).entries()) r = sign(r, s.id, { at: `${addDays(date, i)}T1${6 + i}:20:00.000Z`, how: "link", name: s.name, mark: [], by: s.email });
+    Object.assign(b, swap(b, settle(b, r, date)));
+    return r.id;
+  };
+  const done = decide([{ kind: "bank", fields: { bank: "First Basin Bank, N.A.", signers: "Luis Ortega and Dana Whitfield", rule: "Any one of them", over: "50000", kinds: "Operating, Revenue suspense" } }], addDays(on, -12), "Open operating and suspense accounts at First Basin Bank", 3);
+  b.resolutions = b.resolutions!.map((r) => (r.id === done ? { ...r, docId: `d-${r.id}`, todos: r.todos.map((t) => (t.id === "cert" ? { ...t, done: { by, at: `${addDays(on, -8)}T15:00:00.000Z` } } : t)) } : r));
+  b.docs.push(newDoc(`${b.resolutions[0]!.no} ${b.resolutions[0]!.title}`, folderFor(b.resolutions[0]!), file("bank-resolution.pdf", 38_000, 0), { id: `d-${done}`, date: addDays(on, -10), note: b.resolutions[0]!.signers.map((x) => x.name).join(", ") }));
+  decide([{ kind: "officer", fields: { who: "Nadia Price", title: "Chief Financial Officer", email: "nadia@redmesa.example" } }], addDays(on, -2), "Appoint Nadia Price as CFO", 1);
   b.desk = { auto: true, second: false, agents: [{ id: "demo-1", name: "Mina Okoro" }, { id: "demo-2", name: "Paul Reyes" }] };
   b.logins = [who.hart.id, who.chen.id, who.berg.id, who.blue.id, who.permian.id];
   b.service = [];

@@ -9,6 +9,7 @@ import { fill, values } from "./messages.ts";
 import { INTEREST, interestsOf } from "./interests.ts";
 import { docOfFile, docsFor, type PageDoc } from "./library.ts";
 import { type Choice, type Holder, type Ledgerbook, newId, type Room, type SentFile } from "./model.ts";
+import { type SignEvent, takeSign } from "./resolutions.ts";
 import { isOpenService, newService, papersMissing, serviceOf, STATUS } from "./services.ts";
 import { type Line, statementLines } from "./output.ts";
 
@@ -119,13 +120,14 @@ export type HolderEvent = { id: string; holder: string; at: number } & (
 );
 /** Something a guest did in a data room. */
 export type GuestEvent = { id: string; room: string; guest: string; at: number; do: "enter" | "agree" | "doc" | "ask"; what: string };
-export type InboxEvent = HolderEvent | GuestEvent;
+export type InboxEvent = HolderEvent | GuestEvent | SignEvent;
 const ofGuest = (e: InboxEvent): e is GuestEvent => "room" in e;
+const ofSigner = (e: InboxEvent): e is SignEvent => "paper" in e;
 const ROOM_LOG = 5000;
 const TAKEN = 2000;
 export function takeIn(book: Ledgerbook, events: InboxEvent[]): Ledgerbook {
   const had = new Set(book.taken);
-  const fresh = events.filter((e) => !had.has(e.id) && (ofGuest(e) ? (book.rooms ?? []).some((r) => r.id === e.room) : book.holders.some((h) => h.id === e.holder))).sort((a, b) => a.at - b.at);
+  const fresh = events.filter((e) => !had.has(e.id) && (ofSigner(e) ? (book.resolutions ?? []).some((r) => r.id === e.paper) : ofGuest(e) ? (book.rooms ?? []).some((r) => r.id === e.room) : book.holders.some((h) => h.id === e.holder))).sort((a, b) => a.at - b.at);
   if (!fresh.length) return book;
   let b = book;
   const note = (at: string, who: string, about: string, what: string) => (b = { ...b, activity: [...b.activity, { at, by: who, about, what }] });
@@ -133,6 +135,10 @@ export function takeIn(book: Ledgerbook, events: InboxEvent[]): Ledgerbook {
     const when = new Date(e.at * 1000);
     const at = when.toISOString();
     const day = today(when);
+    if (ofSigner(e)) {
+      b = takeSign(b, e);
+      continue;
+    }
     if (ofGuest(e)) {
       b = { ...b, rooms: b.rooms!.map((r) => (r.id !== e.room ? r : guestDid(b, r, e, at, day))) };
       continue;

@@ -14,6 +14,7 @@ import type { ProjectValue } from "../../corestake/modeling.ts";
 import { type Company, type Ledgerbook, newBook, newId } from "../../corestake/model.ts";
 import { packetFor, pageHolders, takeIn } from "../../corestake/portal.ts";
 import { clearInbox, deleteBook, deskDo, dropFile, fetchBook, fileLink, inbox, inviteAll, myDesk, onServer, pushPages, pushRooms, putFile, saveBook } from "../../corestake/server.ts";
+import { openTodos } from "../../corestake/resolutions.ts";
 import { isOpenService, queueRows } from "../../corestake/services.ts";
 import { forget, keep, type Kept, kept, readBook } from "../../corestake/store.ts";
 import { download, mayExport, showIn } from "../../exportgate.ts";
@@ -34,13 +35,14 @@ import { Documents, Keystone } from "./Library.tsx";
 import { Messages } from "./Messages.tsx";
 import { Distributions, Votes } from "./Money.tsx";
 import { People } from "./People.tsx";
+import { FileSigned, Resolutions } from "./Resolutions.tsx";
 import { LedgerTab, Securities, Transfers } from "./Securities.tsx";
 import { Modeling, Overview, Reports, Setup } from "./Tools.tsx";
 import { type Aim, type Ctx, Dialog, Empty, KEYSTONE, N, Pick, PRODUCT, type Tab, Text, Why } from "./ui.tsx";
 
 type Item<T> = [T, string, string];
 const NAV: { group: string; items: Item<Tab>[] }[] = [
-  { group: "Company", items: [["overview", "Overview", "What needs you, and who owns it"], ["holders", "Holders", "Everyone with a stake, their details and their login"], ["messages", "Messages", "Write to holders and answer them"], ["votes", "Votes", "Meetings and written consents"]] },
+  { group: "Company", items: [["overview", "Overview", "What needs you, and who owns it"], ["holders", "Holders", "Everyone with a stake, their details and their login"], ["messages", "Messages", "Write to holders and answer them"], ["votes", "Votes", "Meetings and written consents"], ["resolutions", "Resolutions and filings", "Decide it, sign it, file it, and what to do next"]] },
   { group: "Ownership", items: [["cap", "Cap tables", "By holder, class, series or property, on any date"], ["securities", "Securities", "Stock, preferred, options, warrants, SAFEs, notes"], ["interests", "Oil and gas interests", "Working, royalty, override, net profits, reversionary"], ["banks", "Banks and loans", "Lenders, borrowing base, covenants, accounts"]] },
   { group: "Back office", items: [["desk", "Requests", "Everything holders ask for, assigned to agents"], ["transfers", "Transfers", "The checks before a transfer is registered"], ["distributions", "Distributions", "Dividends and payments to owners"]] },
   { group: "Documents", items: [["docs", "Documents", "Corporate records, shared with holders"], ["rooms", `${KEYSTONE} data room`, "Rooms for buyers, lenders and investors"]] },
@@ -356,7 +358,7 @@ export function CorestakeScreen({ session, onBack, onAccount }: { session: Sessi
         put(next);
         // Cleared only once they are safely in the saved record.
         if (await flush()) await clearInbox(session, id, got.events.map((e) => e.id));
-        if (fresh && got.events.some((e) => e.do !== "open" && e.do !== "enter" && e.do !== "doc")) setToast("Holders have been in touch. What they sent is in the record.");
+        if (fresh && got.events.some((e) => e.do !== "open" && e.do !== "enter" && e.do !== "doc" && e.do !== "read")) setToast(got.events.some((e) => "paper" in e && e.do === "sign") ? "Someone signed. It is in the record." : "Holders have been in touch. What they sent is in the record.");
       } catch {
         // Tried again in a minute.
       }
@@ -519,6 +521,7 @@ export function CorestakeScreen({ session, onBack, onAccount }: { session: Sessi
     ? {
         desk: (book.service ?? []).filter(isOpenService).length,
         transfers: book.requests.filter((r) => r.status !== "done" && r.status !== "rejected").length,
+        resolutions: (book.resolutions ?? []).filter((r) => r.status === "signing").length + openTodos(book).filter(({ t }) => t.due && t.due <= on).length,
         messages: book.inquiries.filter((q) => !q.closed).length,
         rooms: (book.rooms ?? []).reduce((a, r) => a + r.questions.filter((q) => !q.answer).length, 0),
       }
@@ -529,6 +532,7 @@ export function CorestakeScreen({ session, onBack, onAccount }: { session: Sessi
       for (const [k, label, hint] of [...NAV.flatMap((g) => g.items), ...FOOT]) out.push({ id: `tab:${k}`, group: "Screens", label, hint, run: () => ctx?.go(k) });
       for (const h of book.holders) out.push({ id: `h:${h.id}`, group: "Holders", label: h.name, hint: h.email, run: () => ctx?.go("holders", { holder: h.id }) });
       for (const p of book.properties ?? []) out.push({ id: `p:${p.id}`, group: "Properties", label: p.name, hint: p.place, run: () => ctx?.go("interests", { property: p.id }) });
+      for (const r of book.resolutions ?? []) out.push({ id: `r:${r.id}`, group: "Resolutions", label: r.title, hint: r.no, run: () => ctx?.go("resolutions", { resolution: r.id }) });
       for (const d of book.docs ?? []) out.push({ id: `d:${d.id}`, group: "Documents", label: d.name, hint: d.folder, run: () => ctx?.go("docs") });
     }
     for (const k of list) out.push({ id: `c:${k.owner ?? ""}${k.id}`, group: "Companies", label: k.name, hint: k.desk ?? "", run: () => void open(k.id, k.owner) });
@@ -696,7 +700,7 @@ export function CorestakeScreen({ session, onBack, onAccount }: { session: Sessi
               <>
                 {isDemo(ctx.book) && <p className="lrnote">This is a made-up company to look around in. It stays in this browser, and none of its messages are sent.</p>}
                 {!desk.current.edits && <p className="lrnote">You can look at this company but not change it.</p>}
-                {!ctx.book.classes.length && !["setup", "interests", "banks", "docs", "rooms"].includes(tab) && (
+                {!ctx.book.classes.length && !["setup", "interests", "banks", "docs", "rooms", "resolutions"].includes(tab) && (
                   <div className="lrnote lrfirst">
                     <p>
                       <b>First, add a class of {ctx.book.company.tax === "partnership" ? "units" : "stock"}.</b> Shares, transfers and votes all need one.
@@ -706,6 +710,7 @@ export function CorestakeScreen({ session, onBack, onAccount }: { session: Sessi
                     </button>
                   </div>
                 )}
+                <FileSigned c={ctx} get={() => ref.current ?? ctx.book} edits={desk.current.edits} />
                 <div className="lrbodywrap" key={`${tab}${visit}`}>
                   {tab === "overview" && <Overview c={ctx} />}
                   {tab === "cap" && <CapTables c={ctx} />}
@@ -718,6 +723,7 @@ export function CorestakeScreen({ session, onBack, onAccount }: { session: Sessi
                   {tab === "distributions" && <Distributions c={ctx} />}
                   {tab === "votes" && <Votes c={ctx} />}
                   {tab === "messages" && <Messages c={ctx} get={() => ref.current ?? ctx.book} />}
+                  {tab === "resolutions" && <Resolutions c={ctx} get={() => ref.current ?? ctx.book} />}
                   {tab === "docs" && <Documents c={ctx} />}
                   {tab === "rooms" && <Keystone c={ctx} />}
                   {tab === "reports" && <Reports c={ctx} />}

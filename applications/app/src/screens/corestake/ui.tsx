@@ -10,7 +10,7 @@ export const PRODUCT = "Corestake";
 /** The data rooms inside it. */
 export const KEYSTONE = "Keystone";
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-export type Tab = "overview" | "desk" | "interests" | "banks" | "docs" | "rooms" | "cap" | "holders" | "securities" | "transfers" | "ledger" | "distributions" | "votes" | "messages" | "modeling" | "reports" | "setup";
+export type Tab = "overview" | "resolutions" | "desk" | "interests" | "banks" | "docs" | "rooms" | "cap" | "holders" | "securities" | "transfers" | "ledger" | "distributions" | "votes" | "messages" | "modeling" | "reports" | "setup";
 /** What a screen opens on: a holder, or a message to start. */
 export interface Aim {
   holder?: string;
@@ -26,6 +26,8 @@ export interface Aim {
   transfer?: string;
   property?: string;
   room?: string;
+  /** A resolution to open. */
+  resolution?: string;
 }
 export interface Ctx {
   book: Ledgerbook;

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use api::aws::{Dynamo, LambdaJobs, S3, Ses, Stripe, load};
-use api::{Caller, Config, Req, Resp, access, corestake, desk, keystone, routes};
+use api::{Caller, Config, Req, Resp, access, corestake, desk, keystone, routes, signing};
 use lambda_http::{Body, Error, Request, RequestExt, Response, service_fn};
 
 struct App {
@@ -93,6 +93,10 @@ async fn handle(app: &App, req: Request) -> Result<Response<Body>, Error> {
         && let Some(book) = corestake::invite_path(&r.path)
     {
         keystone::invite(&app.cfg, &app.store, &app.mail, &r, book).await
+    } else if r.method == "POST"
+        && let Some(book) = signing::sign_path(&r.path)
+    {
+        signing::send(&app.cfg, &app.store, &app.mail, &r, book).await
     } else {
         routes::route(&app.cfg, &app.store, &app.objects, &app.pay, &app.jobs, &r).await
     };

@@ -43,6 +43,7 @@ pub mod myevals;
 pub mod myprojects;
 pub mod payzone;
 pub mod routes;
+pub mod signing;
 pub mod teams;
 pub mod trial;
 
