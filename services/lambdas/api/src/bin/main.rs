@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use api::aws::{Dynamo, LambdaJobs, S3, Ses, Stripe, load};
-use api::{Caller, Config, Req, access, corestake, routes};
+use api::{Caller, Config, Req, Resp, access, corestake, desk, keystone, routes};
 use lambda_http::{Body, Error, Request, RequestExt, Response, service_fn};
 
 struct App {
@@ -76,17 +76,29 @@ async fn handle(app: &App, req: Request) -> Result<Response<Body>, Error> {
         ),
         now_s: now.unix_timestamp(),
     };
+    // An agent's request for a company on someone else's desk is handled as the owner's own.
+    let r = match desk::stand_in(&app.store, r).await {
+        Ok(r) => r,
+        Err(out) => return answer(out),
+    };
     let out = if r.method == "POST" && r.path == access::PATH {
         access::route(&app.store, &app.mail, &r).await
     } else if r.method == "POST" && r.path == corestake::HOLDER_PATH {
-        corestake::holder(&app.store, &r).await
+        corestake::holder(&app.cfg, &app.store, &app.objects, &app.mail, &r).await
     } else if r.method == "POST"
         && let Some(book) = corestake::send_path(&r.path)
     {
         corestake::send(&app.cfg, &app.store, &app.mail, &r, book).await
+    } else if r.method == "POST"
+        && let Some(book) = corestake::invite_path(&r.path)
+    {
+        keystone::invite(&app.cfg, &app.store, &app.mail, &r, book).await
     } else {
         routes::route(&app.cfg, &app.store, &app.objects, &app.pay, &app.jobs, &r).await
     };
+    answer(out)
+}
+fn answer(out: Resp) -> Result<Response<Body>, Error> {
     Ok(Response::builder()
         .status(out.status)
         .header("content-type", "application/json")

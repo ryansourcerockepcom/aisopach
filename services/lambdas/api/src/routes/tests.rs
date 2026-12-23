@@ -2883,7 +2883,10 @@ impl Lr {
     async fn holder(&self, token: &str, mut body: Value) -> Resp {
         body["token"] = json!(token);
         crate::corestake::holder(
+            &self.c,
             &self.s,
+            &self.o,
+            &self.m,
             &req(
                 "POST",
                 crate::corestake::HOLDER_PATH,
@@ -3055,7 +3058,12 @@ async fn holder_links_expire_end_when_revoked_and_are_capped() {
         None,
     );
     late.now_s += (crate::corestake::PAGE_DAYS + 1) * 86_400;
-    assert_eq!(crate::corestake::holder(&l.s, &late).await.status, 404);
+    assert_eq!(
+        crate::corestake::holder(&l.c, &l.s, &l.o, &l.m, &late)
+            .await
+            .status,
+        404
+    );
     for wrong in ["", "abc", &"0".repeat(64), &"é".repeat(32)] {
         assert_eq!(l.holder(wrong, json!({ "do": "view" })).await.status, 404);
     }
@@ -3123,4 +3131,294 @@ async fn sending_needs_a_licence_and_a_trial_sends_few() {
     let r = go(&send(Some("u1"), 2)).await;
     assert_eq!((r.status, r.body["code"].as_str()), (429, Some("too_many")));
     assert_eq!(l.m.0.lock().unwrap().len(), 20);
+}
+
+impl Lr {
+    /// Anyone's request, stood in for the owner first, as the Lambda does.
+    async fn by(&self, who: &str, method: &str, path: &str, body: Value) -> Resp {
+        let mut r = req(method, path, &body.to_string(), Some(who));
+        r.caller.as_mut().unwrap().user_id = who.into();
+        match crate::desk::stand_in(&self.s, r).await {
+            Ok(r) => route(&self.c, &self.s, &self.o, &self.p, &self.s, &r).await,
+            Err(r) => r,
+        }
+    }
+    /// The six digits in the last email sent.
+    fn code(&self) -> String {
+        let m = self.m.0.lock().unwrap();
+        m.last().unwrap()[4]
+            .split("code is ")
+            .nth(1)
+            .unwrap()
+            .chars()
+            .take(6)
+            .collect()
+    }
+    async fn open_door(&self, body: Value) -> Resp {
+        self.holder("", body).await
+    }
+    async fn sign_in(&self, email: &str) -> String {
+        let r = self
+            .open_door(json!({ "do": "code", "email": email }))
+            .await;
+        assert_eq!(r.status, 200);
+        let r = self
+            .open_door(json!({ "do": "signin", "email": email, "code": self.code() }))
+            .await;
+        r.body["token"].as_str().unwrap().to_string()
+    }
+    async fn give_login(&self, holder: &str, email: &str, packet: Value) -> Resp {
+        self.go(
+            "POST",
+            "/v1/corestake/lr-1/pages",
+            json!({ "pages": [{ "holder": holder, "login": email, "packet": packet }] }),
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn a_shareholder_signs_in_with_a_code_and_sends_a_request_with_papers() {
+    let l = Lr::new();
+    l.save(0, &["a"]).await;
+    // An address nobody gave a login gets the same answer, and no email.
+    let r = l
+        .open_door(json!({ "do": "code", "email": "jane@x.example" }))
+        .await;
+    assert_eq!((r.status, l.m.0.lock().unwrap().len()), (200, 0));
+    let file = l
+        .go(
+            "POST",
+            "/v1/corestake/lr-1/files",
+            json!({ "id": "f-1", "name": "Bylaws.pdf", "kind": "application/pdf", "bytes": 10 }),
+        )
+        .await;
+    assert!(
+        file.body["url"]
+            .as_str()
+            .unwrap()
+            .contains("projects/users/admin-sub/corestake-lr-1/files/f-1")
+    );
+    let packet = json!({ "name": "Jane", "documents": [{ "id": "f-1" }] });
+    assert_eq!(
+        l.give_login("h-1", "Jane@X.example", packet).await.status,
+        200
+    );
+    let t = l.sign_in("jane@x.example").await;
+    let r = l.holder(&t, json!({ "do": "view" })).await;
+    let key = r.body["pages"][0]["key"].clone();
+    assert_eq!(r.body["pages"][0]["page"]["name"], "Jane");
+    assert!(!r.body.to_string().contains("admin-sub"));
+    let doc = |id: &str| json!({ "do": "doc", "page": key, "document": id });
+    assert!(
+        l.holder(&t, doc("f-1")).await.body["url"]
+            .as_str()
+            .is_some()
+    );
+    assert_eq!(l.holder(&t, doc("f-2")).await.status, 400);
+    // Papers go up first; a request can name only what this holder sent.
+    let up = l
+        .holder(
+            &t,
+            json!({ "do": "upload", "page": key, "name": "deed.pdf", "bytes": 20 }),
+        )
+        .await;
+    let ask = |f: &Value| json!({ "do": "submit", "page": key, "service": "gift", "fields": { "to": "Ann" }, "files": [{ "id": f, "paper": "deed" }] });
+    assert_eq!(l.holder(&t, ask(&json!("f-1"))).await.status, 400);
+    let r = l.holder(&t, ask(&up.body["id"])).await;
+    let id = r.body["asked"][0]["id"].clone();
+    assert!(id.as_str().unwrap().starts_with("r-"));
+    let more = json!({ "do": "reply", "page": key, "request": id, "text": "And this" });
+    assert_eq!(l.holder(&t, more).await.status, 200);
+    assert_eq!(
+        l.holder(
+            &t,
+            json!({ "do": "reply", "page": key, "request": "r-x", "text": "x" })
+        )
+        .await
+        .status,
+        400
+    );
+    let q = l.go("GET", "/v1/corestake/queue", Value::Null).await;
+    assert_eq!(q.body["books"][0]["waiting"][0]["service"], "gift");
+    // A changed address moves the login; an ended one shuts the door.
+    l.give_login("h-1", "new@x.example", json!({})).await;
+    let r = l.holder(&t, json!({ "do": "view" })).await;
+    assert_eq!(r.body["pages"], json!([]));
+    assert_eq!(l.holder(&t, doc("f-1")).await.status, 404);
+    let t = l.sign_in("new@x.example").await;
+    l.holder(&t, json!({ "do": "signout" })).await;
+    assert_eq!(l.holder(&t, json!({ "do": "view" })).await.status, 404);
+    // Erasing the account leaves nothing behind but sign-in codes and visits.
+    crate::corestake::erase_all(&l.s, &l.o, "admin-sub")
+        .await
+        .unwrap();
+    assert!(
+        l.s.docs
+            .lock()
+            .unwrap()
+            .keys()
+            .all(|(_, k)| k == "CODE" || k == "S")
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_code_works_once_and_guessing_runs_out() {
+    let l = Lr::new();
+    l.save(0, &["a"]).await;
+    l.give_login("h-1", "jane@x.example", json!({})).await;
+    l.open_door(json!({ "do": "code", "email": "jane@x.example" }))
+        .await;
+    let code = l.code();
+    let try_it =
+        |c: &str| l.open_door(json!({ "do": "signin", "email": "jane@x.example", "code": c }));
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for _ in 0..crate::keystone::CODE_TRIES {
+        assert_eq!(try_it(wrong).await.status, 400);
+    }
+    assert_eq!(try_it(&code).await.status, 400, "too many wrong tries");
+    l.open_door(json!({ "do": "code", "email": "jane@x.example" }))
+        .await;
+    let code = l.code();
+    assert_eq!(try_it(&code).await.status, 200);
+    assert_eq!(try_it(&code).await.status, 400, "used");
+    for _ in 0..20 {
+        l.open_door(json!({ "do": "code", "email": "jane@x.example" }))
+            .await;
+    }
+    assert_eq!(
+        l.m.0.lock().unwrap().len(),
+        crate::keystone::CODES_PER_DAY as usize
+    );
+}
+
+#[tokio::test]
+async fn a_data_room_shows_each_guest_only_what_they_may_see() {
+    let l = Lr::new();
+    l.save(0, &["a"]).await;
+    for f in ["f-1", "f-2"] {
+        l.go(
+            "POST",
+            "/v1/corestake/lr-1/files",
+            json!({ "id": f, "name": "x.pdf", "kind": "application/pdf", "bytes": 10 }),
+        )
+        .await;
+    }
+    let room = |open: bool, guests: Value| {
+        json!({ "rooms": [{ "id": "k-1", "name": "Sale", "company": "Red Mesa", "open": open, "terms": "Keep it secret", "welcome": "Hello",
+            "documents": [{ "id": "f-1", "folder": "Wells" }, { "id": "f-2", "folder": "Tax" }],
+            "questions": [{ "guest": "g-2", "text": "Private?", "everyone": false }, { "guest": "g-2", "text": "Shared?", "everyone": true }], "guests": guests }] })
+    };
+    let guests = json!([{ "id": "g-1", "email": "buyer@x.example", "folders": ["Wells"] }, { "id": "g-2", "email": "bank@x.example", "download": true }]);
+    let set = async |b: Value| l.go("POST", "/v1/corestake/lr-1/rooms", b).await.status;
+    assert_eq!(set(room(true, guests.clone())).await, 200);
+    let t = l.sign_in("buyer@x.example").await;
+    let r = l.holder(&t, json!({ "do": "view" })).await;
+    let seen = &r.body["rooms"][0];
+    assert_eq!(
+        (&seen["agreed"], seen.get("documents")),
+        (&json!(false), None)
+    );
+    let key = seen["key"].clone();
+    let act = |what: &str, more: Value| {
+        let mut b = json!({ "do": what, "room": key });
+        b.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        b
+    };
+    let doc = |f: &str| act("doc", json!({ "document": f }));
+    assert_eq!(l.holder(&t, doc("f-1")).await.status, 400, "terms first");
+    let r = l.holder(&t, act("agree", json!({}))).await;
+    assert_eq!(r.body["documents"].as_array().unwrap().len(), 1);
+    assert_eq!(r.body["questions"].as_array().unwrap().len(), 1);
+    assert!(!r.body.to_string().contains("g-2") && !r.body.to_string().contains("bank@x.example"));
+    assert_eq!(l.holder(&t, doc("f-1")).await.status, 200);
+    assert_eq!(l.holder(&t, doc("f-2")).await.status, 400);
+    let save = act("doc", json!({ "document": "f-1", "save": true }));
+    assert_eq!(l.holder(&t, save).await.status, 400, "read only");
+    let r = l.go("GET", "/v1/corestake/lr-1/inbox", Value::Null).await;
+    assert!(
+        r.body["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["guest"] == "g-1")
+    );
+    // Only people with a place can be invited by email.
+    let ask = |to: &str| {
+        l.at("POST", "/v1/corestake/lr-1/invite", json!({ "replyTo": "ir@x.example", "emails": [{ "to": to, "subject": "Room", "text": "Hi" }] }))
+    };
+    let go = async |to: &str| {
+        crate::keystone::invite(&l.c, &l.s, &l.m, &ask(to), "lr-1")
+            .await
+            .status
+    };
+    assert_eq!(
+        (go("buyer@x.example").await, go("else@x.example").await),
+        (200, 400)
+    );
+    // Shut, or without them, it opens to them no more.
+    set(room(false, guests)).await;
+    assert_eq!(l.holder(&t, doc("f-1")).await.status, 404);
+    set(room(true, json!([]))).await;
+    let r = l.holder(&t, json!({ "do": "view" })).await;
+    assert_eq!(r.body["rooms"], json!([]));
+}
+
+#[tokio::test]
+async fn an_agent_works_on_the_owners_records_and_no_further() {
+    let l = Lr::new();
+    l.save(0, &["a"]).await;
+    assert_eq!(
+        l.by("agent", "GET", "/v1/corestake/admin-sub.lr-1", Value::Null)
+            .await
+            .status,
+        404
+    );
+    let desk = "/v1/corestake/desk";
+    let r = l
+        .go(
+            "POST",
+            desk,
+            json!({ "do": "invite", "role": "agent", "desk": "Mesa Transfer" }),
+        )
+        .await;
+    let join = json!({ "do": "join", "code": r.body["code"] });
+    assert_eq!(l.by("agent", "POST", desk, join.clone()).await.status, 200);
+    assert_eq!(
+        l.by("other", "POST", desk, join).await.status,
+        404,
+        "good once"
+    );
+    // The agent has no licence: the owner's covers the work.
+    let r = l
+        .by("agent", "GET", "/v1/corestake/queue", Value::Null)
+        .await;
+    assert_eq!(
+        (&r.body["books"][0]["desk"], &r.body["books"][0]["owner"]),
+        (&json!("Mesa Transfer"), &json!("admin-sub"))
+    );
+    let save =
+        json!({ "baseVersion": 1, "book": lr_book(&["a", "b"]), "queue": [{ "id": "r-1" }] });
+    let path = "/v1/corestake/admin-sub.lr-1";
+    assert_eq!(l.by("agent", "POST", path, save.clone()).await.status, 200);
+    let q = l.go("GET", "/v1/corestake/queue", Value::Null).await;
+    assert_eq!(q.body["books"][0]["rows"][0]["id"], "r-1");
+    assert_eq!(l.by("agent", "DELETE", path, Value::Null).await.status, 403);
+    for closed in ["admin-sub.queue", "admin-sub.desk", "x.lr-1"] {
+        let p = format!("/v1/corestake/{closed}");
+        assert_eq!(
+            l.by("agent", "GET", &p, Value::Null).await.status,
+            404,
+            "{closed}"
+        );
+    }
+    let set = |v: Value| l.go("POST", desk, v);
+    let r = set(json!({ "do": "role", "agent": "agent", "role": "viewer" })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(l.by("agent", "POST", path, save).await.status, 403);
+    assert_eq!(l.by("agent", "GET", path, Value::Null).await.status, 200);
+    set(json!({ "do": "remove", "agent": "agent" })).await;
+    assert_eq!(l.by("agent", "GET", path, Value::Null).await.status, 404);
 }

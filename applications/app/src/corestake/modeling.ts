@@ -3,6 +3,8 @@
 
 import { asCommon, cents, interest, outstanding, type Security, type State } from "./ledger.ts";
 import { capTable } from "./ledger.ts";
+import { toTheCent } from "./cents.ts";
+import { owed } from "./debt.ts";
 import type { Ledgerbook } from "./model.ts";
 
 // ---------- a sale, or any value to share out ----------
@@ -60,15 +62,6 @@ function claims(book: Ledgerbook, st: State, on: string, vestedOnly: (s: Securit
     }
   }
   return out;
-}
-
-/** Rounds to cents so that the parts still add up to the whole: the cents left over go to the largest fractions. */
-function toTheCent(xs: number[]): number[] {
-  const c = xs.map((x) => Math.floor(x * 100 + 1e-6));
-  const over = Math.round(xs.reduce((a, b) => a + b, 0) * 100) - c.reduce((a, b) => a + b, 0);
-  const next = xs.map((x, i) => [x * 100 - c[i]!, i] as const).sort((a, b) => b[0] - a[0]);
-  for (const [, i] of next.slice(0, Math.max(0, over))) c[i]!++;
-  return c.map((x) => x / 100);
 }
 
 /**
@@ -237,7 +230,8 @@ export function nav(book: Ledgerbook, st: State, projects: ProjectValue[], on: s
     return p ? [{ id, name: p.name, at: p.at, value: ((w.set === "1P" ? p.pv1p : p.pv2p) * w.weight) / 100 }] : [];
   });
   const reserves = cents(list.reduce((a, p) => a + p.value, 0));
-  const net = cents(reserves + w.otherAssets - w.debt);
+  const debt = cents(w.debt + (w.loans ? owed(book, on) : 0));
+  const net = cents(reserves + w.otherAssets - debt);
   const split = waterfall(book, st, Math.max(0, net), on);
-  return { reserves, other: w.otherAssets, debt: w.debt, net, projects: list, missing: w.projectIds.filter((id) => !have.has(id)), perCommon: split.perCommon, split };
+  return { reserves, other: w.otherAssets, debt, net, projects: list, missing: w.projectIds.filter((id) => !have.has(id)), perCommon: split.perCommon, split };
 }

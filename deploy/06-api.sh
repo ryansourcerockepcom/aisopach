@@ -68,7 +68,7 @@ ensure_route() {
 }
 
 # Open: Stripe signs its webhook, an access request comes from people with no account (capped per day), and a holder's
-# page is opened by the long random link in their email (api/src/corestake.rs).
+# page is opened by the long random link in their email, or by signing in with a code (api/src/keystone.rs).
 ensure_route "POST /v1/billing/webhook"
 ensure_route "POST /v1/access"
 ensure_route "POST /v1/holder"
@@ -136,7 +136,9 @@ done
 # Corestake: companies' ownership records, email to their holders, and what holders send back (api/src/corestake.rs).
 for key in "GET /v1/corestake" "GET /v1/corestake/{book}" "POST /v1/corestake/{book}" "DELETE /v1/corestake/{book}" \
     "POST /v1/corestake/{book}/send" "POST /v1/corestake/{book}/pages" "POST /v1/corestake/{book}/revoke" \
-    "GET /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/inbox"; do
+    "GET /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/invite" \
+    "POST /v1/corestake/{book}/rooms" "POST /v1/corestake/{book}/files" "GET /v1/corestake/{book}/files/{file}" \
+    "DELETE /v1/corestake/{book}/files/{file}"; do
   ensure_route "$key" "$auth"
 done
 

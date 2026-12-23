@@ -165,8 +165,184 @@ export type Action =
   | { type: "stop"; secId: string; reason: string }
   | { type: "unstop"; secId: string; reason: string }
   | { type: "leave"; secId: string }
+  /** Who owns what in an oil and gas property from this date on: the whole division of interest, replacing the last. */
+  | { type: "division"; propertyId: string; interests: Interest[]; reason: string }
+  /** The property reached payout on this date, so the after-payout interests take over. */
+  | { type: "payout"; propertyId: string; basis: string }
   | { type: "void"; entryId: string; reason: string };
 export type Entry = EntryBase & Action;
+
+// ---------- oil and gas interests ----------
+
+/**
+ * wi: working interest, pays its share of the costs. royalty: the lease royalty. orri: overriding royalty, carved out of
+ * the working interest's revenue and free of cost. npi: a share of the working interest's profit. reversion: a working
+ * interest that begins at payout (a back-in).
+ */
+export type InterestKind = "wi" | "royalty" | "orri" | "npi" | "reversion";
+export interface Interest {
+  id: string;
+  holderId: string;
+  kind: InterestKind;
+  /** Percent before payout: of costs (wi), of revenue (royalty, orri) or of profit (npi). A reversion has 0. */
+  before: number;
+  /** Percent after payout. null: the same, except that a working interest gives up its part of any reversion. */
+  after: number | null;
+  /** wi: its net revenue percent when the documents fix it. null: worked out from the burdens. */
+  nri: number | null;
+  nriAfter: number | null;
+  /** The working interest it comes out of. Empty: all of them, in proportion. */
+  from: string;
+  /** The assignment or recording it rests on. */
+  doc: string;
+}
+export type PropertyKind = "well" | "unit" | "lease" | "field" | "project";
+/** One month of a property's revenue and costs, shared out to its owners when it was posted. */
+export interface JointStatement {
+  id: string;
+  month: string;
+  revenue: number;
+  costs: number;
+  afterPayout: boolean;
+  lines: { holderId: string; kind: InterestKind; revenue: number; costs: number; profit: number; net: number }[];
+}
+/** A well, unit, lease or project with its own table of owners. The owners themselves are on the ledger. */
+export interface Property {
+  id: string;
+  name: string;
+  kind: PropertyKind;
+  place: string;
+  operator: string;
+  /** Its project in AIsopach Forecast, when it has one. */
+  projectId: string;
+  /** What the working interest has to get back before payout; 0: no payout applies. */
+  payout: number;
+  /** Already recovered when the record began here. */
+  recovered: number;
+  statements: JointStatement[];
+  notes: string;
+}
+/** A named cap table over some of the classes: one series, one fund, one business line. */
+export interface TableDef {
+  id: string;
+  name: string;
+  classIds: string[];
+}
+
+// ---------- banks and lenders ----------
+
+export type LoanKind = "rbl" | "revolver" | "term" | "mezz" | "equipment" | "other";
+export interface LoanMove {
+  id: string;
+  date: string;
+  kind: "draw" | "repay" | "interest" | "fee";
+  amount: number;
+  note: string;
+}
+export interface Covenant {
+  id: string;
+  name: string;
+  test: "min" | "max";
+  limit: number;
+  /** The latest reading, and when it was taken. null: not tested yet. */
+  actual: number | null;
+  on: string;
+}
+export interface Loan {
+  id: string;
+  lender: string;
+  /** The lender's own holdings here (warrants, an override), when it is also a holder. */
+  holderId: string;
+  contact: string;
+  email: string;
+  phone: string;
+  kind: LoanKind;
+  /** 1 is paid first. */
+  rank: number;
+  commitment: number;
+  /** Borrowing base; null: none. */
+  base: number | null;
+  baseOn: string;
+  nextBase: string;
+  rate: number;
+  /** How the rate is set: "SOFR + 3.50%". */
+  rateText: string;
+  dayCount: 360 | 365;
+  start: string;
+  matures: string;
+  collateral: string;
+  covenants: Covenant[];
+  moves: LoanMove[];
+  notes: string;
+}
+export interface BankAccount {
+  id: string;
+  bank: string;
+  name: string;
+  last4: string;
+  balance: number;
+  on: string;
+}
+
+// ---------- documents and data rooms ----------
+
+export interface DocFile {
+  /** Names the stored file; a new one for every version. */
+  id: string;
+  file: string;
+  type: string;
+  size: number;
+  at: string;
+  by: string;
+}
+export interface Doc {
+  id: string;
+  name: string;
+  folder: string;
+  date: string;
+  note: string;
+  /** Newest first. */
+  versions: DocFile[];
+  /** Whose pages it is on: nobody's, every holder's, or these. */
+  share: "none" | "all" | "some";
+  to: string[];
+  /** Who opened it from their page, and when first. */
+  opened: Record<string, string>;
+}
+export interface Guest {
+  id: string;
+  name: string;
+  email: string;
+  company: string;
+  /** Last day the room opens for them; empty: until it closes. */
+  until: string;
+  /** false: files open on screen with no download button. */
+  download: boolean;
+  /** Folders of the room they may see; empty: all of it. */
+  folders: string[];
+  invited: string;
+  agreed: string;
+  lastIn: string;
+}
+export interface RoomEvent {
+  at: string;
+  guestId: string;
+  do: "enter" | "agree" | "doc" | "ask";
+  what: string;
+}
+/** A Keystone data room: some of the documents, laid out for guests who sign in with their email. */
+export interface Room {
+  id: string;
+  name: string;
+  welcome: string;
+  open: boolean;
+  /** Text to accept before anything shows; empty: none. */
+  terms: string;
+  items: { docId: string; folder: string }[];
+  guests: Guest[];
+  questions: { id: string; guestId: string; at: string; text: string; answer: string; everyone: boolean }[];
+  log: RoomEvent[];
+}
 
 export type RequestStatus = "received" | "review" | "approved" | "rejected" | "done";
 export interface TransferRequest {
@@ -318,6 +494,8 @@ export interface Worth {
   weight: number;
   otherAssets: number;
   debt: number;
+  /** Take off what the loans in the bank section owe as well. */
+  loans?: boolean;
 }
 
 export interface Ledgerbook {
@@ -339,6 +517,16 @@ export interface Ledgerbook {
   updated: string;
   /** Things holders sent from their pages that are already in here, so none is taken in twice. */
   taken?: string[];
+  // Added after the first version: a record saved before then has none of these.
+  tables?: TableDef[];
+  properties?: Property[];
+  loans?: Loan[];
+  accounts?: BankAccount[];
+  docs?: Doc[];
+  folders?: string[];
+  rooms?: Room[];
+  /** Holders with a login of their own: they sign in with their email and a code. */
+  logins?: string[];
 }
 
 export const RESTRICTED: Legend = {

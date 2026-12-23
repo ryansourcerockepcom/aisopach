@@ -753,6 +753,39 @@ impl Objects for S3 {
             .map(|t| t.value().to_string()))
     }
 
+    async fn presign_file(
+        &self,
+        key: &str,
+        name: &str,
+        kind: &str,
+        show: bool,
+    ) -> Result<String, String> {
+        let cfg =
+            PresigningConfig::expires_in(Duration::from_secs(300)).map_err(|e| e.to_string())?;
+        // Only characters that are safe inside the quotes of the header.
+        let name: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || " ._()-".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let how = if show { "inline" } else { "attachment" };
+        let req = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .response_content_disposition(format!("{how}; filename=\"{name}\""))
+            .response_content_type(kind)
+            .presigned(cfg)
+            .await
+            .map_err(|e| format!("presign file: {e}"))?;
+        Ok(req.uri().to_string())
+    }
     async fn presign_get(&self, key: &str) -> Result<String, String> {
         let cfg =
             PresigningConfig::expires_in(Duration::from_secs(900)).map_err(|e| e.to_string())?;

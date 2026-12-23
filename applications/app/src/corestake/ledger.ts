@@ -1,9 +1,12 @@
 // The ledger itself: writing entries, sealing them, and replaying them into who owns what on any date.
 
-import type { Action, Entry, Form, Ledgerbook, NewSec, ShareClass, Vesting } from "./model.ts";
+import type { Action, Entry, Form, Interest, Ledgerbook, NewSec, ShareClass, Vesting } from "./model.ts";
+import { divisionFault } from "./interests.ts";
 import { addMonths, isDate, monthsBetween } from "./dates.ts";
+import { cents } from "./cents.ts";
 import { sha256 } from "./sha256.ts";
 
+export { cents };
 export type SecKind = "stock" | "option" | "warrant" | "rsu" | "safe" | "note";
 /** One certificate, book-entry position, option, warrant, SAFE or note. */
 export interface Security {
@@ -63,6 +66,8 @@ export interface State {
   secs: Map<string, Security>;
   control: Map<string, Control>;
   pools: Map<string, Pool>;
+  /** Oil and gas properties: the interests in force, and the day each reached payout. */
+  divisions: Map<string, { interests: Interest[]; since: string; payout: string }>;
   /** Entries that could not be applied, with why. A sound ledger has none. */
   faults: { entry: Entry; why: string }[];
   /** Entries in effect, in the order applied. */
@@ -73,7 +78,6 @@ export interface State {
 const Q = 1e6;
 /** Quantities are kept to six decimals (LLC units and fund interests have fractions). */
 export const q6 = (n: number) => Math.round(n * Q) / Q;
-export const cents = (n: number) => Math.round((n + Number.EPSILON * Math.sign(n)) * 100) / 100;
 
 const kindOf: Record<"iso" | "nso" | "warrant" | "rsu", SecKind> = { iso: "option", nso: "option", warrant: "warrant", rsu: "rsu" };
 /** Far enough ahead to mean "everything". */
@@ -103,6 +107,7 @@ function replayed(book: Pick<Ledgerbook, "entries" | "classes" | "plans">, asOf:
     secs: new Map(),
     control: new Map(book.classes.map((c) => [c.id, { classId: c.id, authorized: c.authorized, issued: 0, retired: 0 }])),
     pools: new Map(book.plans.map((p) => [p.id, { classId: p.classId, reserved: p.reserved, granted: 0 }])),
+    divisions: new Map(),
     faults: [],
     applied: [],
     voided: new Set(book.entries.flatMap((e) => (e.type === "void" ? [e.entryId] : []))),
@@ -437,6 +442,20 @@ function apply(st: State, e: Entry): string | null {
       if (typeof s === "string") return s;
       if (!s.vesting) return `${s.no} does not vest.`;
       s.left = e.date;
+      return null;
+    }
+    case "division": {
+      const why = divisionFault(e.interests);
+      if (why) return why;
+      const had = st.divisions.get(e.propertyId);
+      st.divisions.set(e.propertyId, { interests: e.interests, since: e.date, payout: had?.payout ?? "" });
+      return null;
+    }
+    case "payout": {
+      const x = st.divisions.get(e.propertyId);
+      if (!x) return "Set out who owns the property first.";
+      if (x.payout) return `Payout was already recorded, on ${x.payout}.`;
+      st.divisions.set(e.propertyId, { ...x, payout: e.date });
       return null;
     }
     case "void":

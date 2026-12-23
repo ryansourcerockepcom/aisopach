@@ -5,7 +5,8 @@
 //! must start from the version on the server, so two computers cannot overwrite each other; and its ledger must begin
 //! with exactly the entries already saved, so history can be added to but never rewritten.
 //!
-//! A holder has no account. Their page opens with a long random token that is emailed to them; only its hash is kept.
+//! A holder has no AIsopach account. Their page opens with a long random token that is emailed to them, of which only the
+//! hash is kept, or by signing in with their email and a code (`keystone`), when the company gave them a login.
 //! What the page shows (`packet`) is made by the company's app and holds only that holder's own figures. What a holder
 //! does there (reads, confirms, votes, writes) waits in an inbox until the company's app takes it into the record.
 //!
@@ -15,6 +16,7 @@
 //!   `USERLR#<user>`          `SENT#<message>#<holder>` an email sent, so a retry never sends it twice
 //!   `LRHOLD#<user>#<book>`   `H#<holder>`             a holder's page (`Hold`)
 //!   `LRPAGE#<token hash>`    `PAGE`                   which page a token opens (`Page`)
+//!   `USERLR#<user>`          `FILE#<book>#<file>`     a document's size and name (`keystone`)
 //!   `LRIN#<user>#<book>`     `E#<time>-<random>`      what holders did, waiting
 
 use std::future::Future;
@@ -50,7 +52,7 @@ const TEXT_MAX: usize = 20_000;
 pub const PAGE_DAYS: i64 = 180;
 const LINKS_PER_HOLDER: usize = 12;
 /// What one holder can do in a day.
-pub const ACTS_PER_DAY: u32 = 40;
+pub const ACTS_PER_DAY: u32 = 200;
 const INBOX_PAGE: usize = 500;
 
 /// Sends one plain-text email to a holder, under the company's name.
@@ -67,9 +69,9 @@ pub trait HolderMail {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Saved {
+pub(crate) struct Saved {
     id: String,
-    name: String,
+    pub(crate) name: String,
     version: u64,
     #[serde(default)]
     key: String,
@@ -78,7 +80,7 @@ struct Saved {
     head: String,
     saved_at: i64,
     #[serde(default)]
-    deleted: bool,
+    pub(crate) deleted: bool,
     #[serde(default)]
     history: Vec<String>,
 }
@@ -88,8 +90,10 @@ fn shown(s: &Saved) -> Value {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Hold {
-    packet: Value,
+pub(crate) struct Hold {
+    pub(crate) packet: Value,
+    /// The address they sign in with; empty: they have no login.
+    pub(crate) login: String,
     /// Hashes of the links that open it, oldest first.
     links: Vec<String>,
     day: String,
@@ -99,34 +103,37 @@ struct Hold {
     votes: serde_json::Map<String, Value>,
     acks: Vec<String>,
     wrote: Vec<Value>,
+    /// Requests they made, shown as received until the company's app lists them.
+    asked: Vec<Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Page {
-    user: String,
-    book: String,
-    holder: String,
-    expires: i64,
+pub(crate) struct Page {
+    pub(crate) user: String,
+    pub(crate) book: String,
+    pub(crate) holder: String,
+    #[serde(default)]
+    pub(crate) expires: i64,
 }
 
-fn pk(user: &str) -> String {
+pub(crate) fn pk(user: &str) -> String {
     format!("USERLR#{user}")
 }
-fn hold_pk(user: &str, book: &str) -> String {
+pub(crate) fn hold_pk(user: &str, book: &str) -> String {
     format!("LRHOLD#{user}#{book}")
 }
-fn in_pk(user: &str, book: &str) -> String {
+pub(crate) fn in_pk(user: &str, book: &str) -> String {
     format!("LRIN#{user}#{book}")
 }
 fn page_pk(hash: &str) -> String {
     format!("LRPAGE#{hash}")
 }
-fn hash(token: &str) -> String {
+pub(crate) fn hash(token: &str) -> String {
     Sha256::digest(token.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
 }
-fn line(s: &str, max: usize) -> String {
+pub(crate) fn line(s: &str, max: usize) -> String {
     let s: String = s
         .chars()
         .take(max)
@@ -134,7 +141,7 @@ fn line(s: &str, max: usize) -> String {
         .collect();
     s.trim().to_string()
 }
-fn words(s: &str, max: usize) -> String {
+pub(crate) fn words(s: &str, max: usize) -> String {
     let s: String = s
         .chars()
         .filter(|c| !c.is_control() || *c == '\n')
@@ -142,14 +149,18 @@ fn words(s: &str, max: usize) -> String {
         .collect();
     s.trim().to_string()
 }
-fn bad(m: &str) -> Resp {
+pub(crate) fn bad(m: &str) -> Resp {
     refused(400, "bad_request", m)
 }
-fn missing() -> Resp {
+pub(crate) fn missing() -> Resp {
     refused(404, "not_found", "No such company record.")
 }
 
-async fn saved<S: Store>(store: &S, user: &str, id: &str) -> Result<Option<Saved>, String> {
+pub(crate) async fn saved<S: Store>(
+    store: &S,
+    user: &str,
+    id: &str,
+) -> Result<Option<Saved>, String> {
     if !safe_id(id) {
         return Ok(None);
     }
@@ -170,6 +181,11 @@ async fn put_saved<S: Store>(
     store
         .put_doc(&pk(user), &format!("BOOK#{}", s.id), &j, s.version, expect)
         .await
+}
+
+/// Paths that look at the lock themselves: an agent whose own account is locked still works on other people's desks.
+pub(crate) fn own_lock(path: &str) -> bool {
+    matches!(path, ROOT | "/v1/corestake/queue" | "/v1/corestake/desk")
 }
 
 /// `/v1/corestake` and everything under it but `/send`. Locked accounts were refused before this.
@@ -201,12 +217,47 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
     let rest = path.trim_start_matches(ROOT).trim_matches('/');
     let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
     match (req.method.as_str(), parts.as_slice()) {
-        ("GET", []) => {
+        (_, ["desk"]) => crate::desk::route(store, caller, req).await,
+        ("GET", [] | ["queue"]) => {
+            let desks = crate::desk::desks(store, me).await?;
+            // A locked account may still work on the desks it was invited to, under their licences.
+            let shut = crate::trial::shut(cfg, store, caller, req).await.err();
+            if desks.is_empty()
+                && let Some(r) = shut
+            {
+                return Ok(r);
+            }
+            let mut all: Vec<(String, String, bool)> = desks;
+            if shut.is_none() {
+                all.insert(0, (String::new(), String::new(), true));
+            }
             let mut out = Vec::new();
-            for (_, j, _) in store.docs(&pk(me), "BOOK#").await? {
-                match serde_json::from_str::<Saved>(&j) {
-                    Ok(s) => out.push(shown(&s)),
-                    Err(e) => eprintln!("company record skipped: {e}"),
+            for (owner, desk, edits) in all {
+                let user = if owner.is_empty() { me } else { &owner };
+                let mut books = Vec::new();
+                for (_, j, _) in store.docs(&pk(user), "BOOK#").await? {
+                    match serde_json::from_str::<Saved>(&j) {
+                        Ok(s) => books.push(s),
+                        Err(e) => eprintln!("company record skipped: {e}"),
+                    }
+                }
+                let rows = if parts.is_empty() {
+                    books.iter().map(shown).collect()
+                } else {
+                    let live: Vec<_> = books
+                        .into_iter()
+                        .filter(|s| !s.deleted)
+                        .map(|s| (s.id, s.name))
+                        .collect();
+                    crate::desk::queue_of(store, user, &live).await?
+                };
+                for mut x in rows {
+                    if !owner.is_empty() {
+                        x["owner"] = json!(owner);
+                        x["desk"] = json!(desk);
+                        x["edits"] = json!(edits);
+                    }
+                    out.push(x);
                 }
             }
             Ok(resp(200, json!({ "books": out })))
@@ -237,12 +288,14 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
                 return Ok(changed());
             }
             close_pages(store, me, id).await?;
+            crate::keystone::close_rooms(store, me, id).await?;
+            store.delete_doc(&pk(me), &format!("QUEUE#{id}")).await?;
             Ok(resp(200, json!({ "deleted": id })))
         }
         ("GET", [id, "inbox"]) => {
-            if saved(store, me, id).await?.is_none() {
+            let Some(s) = saved(store, me, id).await? else {
                 return Ok(missing());
-            }
+            };
             let mut events = Vec::new();
             for (k, j, _) in store.docs(&in_pk(me, id), "E#").await? {
                 if events.len() >= INBOX_PAGE {
@@ -252,7 +305,7 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
                 v["id"] = json!(k.trim_start_matches("E#"));
                 events.push(v);
             }
-            Ok(resp(200, json!({ "events": events })))
+            Ok(resp(200, json!({ "events": events, "version": s.version })))
         }
         // The app has taken these in and saved: they need not wait here any longer.
         ("POST", [id, "inbox"]) => {
@@ -277,6 +330,8 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
             struct One {
                 holder: String,
                 packet: Value,
+                /// Given: they sign in with this address. Empty: their login ends. Left out: as it was.
+                login: Option<String>,
             }
             #[derive(Deserialize)]
             struct Pages {
@@ -296,8 +351,18 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
                 if !safe_id(&x.holder) || x.packet.to_string().len() > PACKET_MAX_BYTES {
                     return Ok(bad("One of these pages is too large."));
                 }
+                if x.login
+                    .as_ref()
+                    .is_some_and(|l| !l.is_empty() && !is_email(l))
+                {
+                    return Ok(bad("One of these holders has no working email address."));
+                }
                 let k = format!("H#{}", x.holder);
-                if store.doc(&hold_pk(me, id), &k).await?.is_some() {
+                let gives = x.login.as_ref().is_some_and(|l| !l.is_empty());
+                if gives || store.doc(&hold_pk(me, id), &k).await?.is_some() {
+                    if let Some(l) = &x.login {
+                        crate::keystone::set_login(store, me, id, &x.holder, l).await?;
+                    }
                     change(store, me, id, &x.holder, |h| h.packet = x.packet.clone()).await?;
                     n += 1;
                 }
@@ -322,9 +387,22 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
                 for l in &h.links {
                     store.delete_doc(&page_pk(l), "PAGE").await?;
                 }
+                crate::keystone::set_login(store, me, id, &w.holder, "").await?;
                 store.delete_doc(&hold_pk(me, id), &k).await?;
             }
             Ok(resp(200, json!({ "ok": true })))
+        }
+        ("POST", [id, "rooms" | "files"]) | ("GET" | "DELETE", [id, "files", _]) => {
+            if req.method == "POST"
+                && let Err(r) =
+                    entitlement(cfg, store, caller, &req.today, Product::Reserves).await?
+            {
+                return Ok(refused(402, r.code, &r.message));
+            }
+            if saved(store, me, id).await?.is_none_or(|s| s.deleted) {
+                return Ok(missing());
+            }
+            crate::keystone::owner(store, objects, me, id, req, &parts[1..]).await
         }
         _ => Ok(refused(404, "not_found", "No such route.")),
     }
@@ -350,6 +428,9 @@ async fn save<S: Store, O: Objects>(
     struct Save {
         base_version: u64,
         book: Value,
+        /// Its open requests, for the back office queue.
+        #[serde(default)]
+        queue: Vec<Value>,
     }
     if !safe_id(id) {
         return Ok(bad("That is not a company record's id."));
@@ -434,6 +515,10 @@ async fn save<S: Store, O: Objects>(
         objects.delete(&key).await?;
         return Ok(changed());
     }
+    // The save is done; the queue is put right by the next one if this fails.
+    if let Err(e) = crate::desk::set_queue(store, me, id, &s.queue).await {
+        eprintln!("queue not kept: {e}");
+    }
     for k in drop {
         // The save is done; an old copy left behind harms nothing.
         if let Err(e) = objects.delete(&k).await {
@@ -451,7 +536,7 @@ fn broken() -> Resp {
 }
 
 /// Changes a holder's page, trying again when something else changed it in between.
-async fn change<S: Store>(
+pub(crate) async fn change<S: Store>(
     store: &S,
     user: &str,
     book: &str,
@@ -487,6 +572,7 @@ async fn close_pages<S: Store>(store: &S, user: &str, book: &str) -> Result<(), 
             for l in &h.links {
                 store.delete_doc(&page_pk(l), "PAGE").await?;
             }
+            crate::keystone::set_login(store, user, book, k.trim_start_matches("H#"), "").await?;
         }
         store.delete_doc(&hold_pk(user, book), &k).await?;
     }
@@ -500,10 +586,13 @@ pub async fn erase_all<S: Store, O: Objects>(
     user: &str,
 ) -> Result<usize, String> {
     let mut n = 0;
+    crate::desk::erase(store, user).await?;
     for (k, j, _) in store.docs(&pk(user), "").await? {
         if k.starts_with("BOOK#") {
             let s: Saved = serde_json::from_str(&j).map_err(|e| format!("{user}/{k}: {e}"))?;
             close_pages(store, user, &s.id).await?;
+            crate::keystone::close_rooms(store, user, &s.id).await?;
+            crate::keystone::erase_files(store, objects, user, &s.id).await?;
             for (e, _, _) in store.docs(&in_pk(user, &s.id), "E#").await? {
                 store.delete_doc(&in_pk(user, &s.id), &e).await?;
             }
@@ -514,7 +603,10 @@ pub async fn erase_all<S: Store, O: Objects>(
             }
             n += 1;
         }
-        store.delete_doc(&pk(user), &k).await?;
+        // Its files' own entries went with it.
+        if !k.starts_with("FILE#") {
+            store.delete_doc(&pk(user), &k).await?;
+        }
     }
     Ok(n)
 }
@@ -527,6 +619,15 @@ pub fn send_path(path: &str) -> Option<&str> {
         .strip_prefix(ROOT)?
         .strip_prefix('/')?
         .strip_suffix("/send")
+        .filter(|id| safe_id(id))
+}
+
+/// `/v1/corestake/<book>/invite`, the id when the path is one.
+pub fn invite_path(path: &str) -> Option<&str> {
+    path.trim_end_matches('/')
+        .strip_prefix(ROOT)?
+        .strip_prefix('/')?
+        .strip_suffix("/invite")
         .filter(|id| safe_id(id))
 }
 
@@ -607,16 +708,7 @@ async fn send_all<S: Store + Sync, M: HolderMail + Sync>(
             return Ok(bad("One holder's page is too large to send."));
         }
     }
-    let trial = !is_admin(cfg, caller)
-        && store
-            .licence(&caller.tenant_id)
-            .await?
-            .is_some_and(|l| l.plan.id == TRIAL_PLAN);
-    let cap = if trial {
-        EMAILS_PER_DAY_TRIAL
-    } else {
-        EMAILS_PER_DAY
-    };
+    let cap = daily(cfg, store, caller).await?;
     if !count(store, me, &req.today, b.emails.len() as u32, cap).await? {
         return Ok(refused(
             429,
@@ -697,8 +789,26 @@ async fn send_all<S: Store + Sync, M: HolderMail + Sync>(
     Ok(resp(200, json!({ "emails": out })))
 }
 
+/// Emails this account can send in a day.
+pub(crate) async fn daily<S: Store>(
+    cfg: &Config,
+    store: &S,
+    caller: &Caller,
+) -> Result<u32, String> {
+    let trial = !is_admin(cfg, caller)
+        && store
+            .licence(&caller.tenant_id)
+            .await?
+            .is_some_and(|l| l.plan.id == TRIAL_PLAN);
+    Ok(if trial {
+        EMAILS_PER_DAY_TRIAL
+    } else {
+        EMAILS_PER_DAY
+    })
+}
+
 /// Books `n` emails against today's allowance; false when they would pass it.
-async fn count<S: Store>(
+pub(crate) async fn count<S: Store>(
     store: &S,
     user: &str,
     today: &str,
@@ -756,35 +866,99 @@ enum Act {
     Consent {
         yes: bool,
     },
+    /// Opens a document the company put on their page.
+    Doc {
+        document: String,
+    },
+    /// Asks where to send one file that goes with a request.
+    Upload {
+        name: String,
+        #[serde(default)]
+        kind: String,
+        bytes: u64,
+    },
+    /// Asks the company for a transfer or a change. Nothing on the record moves until the company acts on it.
+    Submit {
+        service: String,
+        fields: serde_json::Map<String, Value>,
+        #[serde(default)]
+        files: Vec<Paper>,
+    },
+    /// Adds words or files to a request made before.
+    Reply {
+        request: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        files: Vec<Paper>,
+    },
 }
 
-/// `POST /v1/holder`, open: the token in the body is the only key.
-pub async fn holder<S: Store + Sync>(store: &S, req: &Req) -> Resp {
-    act(store, req).await.unwrap_or_else(internal)
+/// A file sent with a request, and which of the papers asked for it is.
+#[derive(Serialize, Deserialize)]
+struct Paper {
+    id: String,
+    paper: String,
+}
+const PAPERS_MAX: usize = 20;
+const FIELDS_MAX: usize = 30;
+
+/// `POST /v1/holder`, open: the token in the body is the only key, a link's or a sign-in's (`keystone`).
+pub async fn holder<S: Store + Sync, O: Objects + Sync, M: HolderMail + Sync>(
+    cfg: &Config,
+    store: &S,
+    objects: &O,
+    mail: &M,
+    req: &Req,
+) -> Resp {
+    enter(cfg, store, objects, mail, req)
+        .await
+        .unwrap_or_else(internal)
 }
 
-async fn act<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
-    let closed = || {
-        refused(
-            404,
-            "closed",
-            "This link no longer works. Use the link in the newest email from the company, or ask the company for one.",
-        )
-    };
+pub(crate) fn closed() -> Resp {
+    refused(
+        404,
+        "closed",
+        "This link no longer works. Use the link in the newest email from the company, or ask the company for one.",
+    )
+}
+
+async fn enter<S: Store + Sync, O: Objects + Sync, M: HolderMail + Sync>(
+    cfg: &Config,
+    store: &S,
+    objects: &O,
+    mail: &M,
+    req: &Req,
+) -> Result<Resp, String> {
     let Ok(v) = serde_json::from_slice::<Value>(&req.body) else {
         return Ok(closed());
     };
+    if let Some(r) = crate::keystone::door(cfg, store, mail, req, &v).await? {
+        return Ok(r);
+    }
     let token = v["token"].as_str().unwrap_or_default();
     if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(closed());
     }
     let Some((j, _)) = store.doc(&page_pk(&hash(token)), "PAGE").await? else {
-        return Ok(closed());
+        return crate::keystone::signed_in(store, objects, req, &v, &hash(token)).await;
     };
     let p: Page = serde_json::from_str(&j).map_err(|e| e.to_string())?;
     if p.expires < req.now_s {
         return Ok(closed());
     }
+    act(store, objects, req, &p, &v).await
+}
+
+/// One thing a holder does on one page.
+pub(crate) async fn act<S: Store, O: Objects>(
+    store: &S,
+    objects: &O,
+    req: &Req,
+    p: &Page,
+    v: &Value,
+) -> Result<Resp, String> {
     let Some((j, _)) = store
         .doc(&hold_pk(&p.user, &p.book), &format!("H#{}", p.holder))
         .await?
@@ -801,6 +975,48 @@ async fn act<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
             .and_then(|l| l.iter().find(|x| x["id"].as_str() == Some(id)))
             .cloned()
     };
+    let spent = if h.day == req.today { h.acts } else { 0 };
+    let much = || {
+        refused(
+            429,
+            "too_many",
+            "That is a lot for one day. Write to the company directly, or come back tomorrow.",
+        )
+    };
+    if let Act::Upload { name, kind, bytes } = &a {
+        if spent >= ACTS_PER_DAY {
+            return Ok(much());
+        }
+        let id = format!("u-{}", uuid::Uuid::new_v4().simple());
+        let r = crate::keystone::take_file(
+            store,
+            objects,
+            &p.user,
+            &p.book,
+            crate::keystone::NewFile {
+                id: id.clone(),
+                name: name.clone(),
+                kind: kind.clone(),
+                bytes: *bytes,
+                from: p.holder.clone(),
+            },
+            req.now_s,
+        )
+        .await?;
+        if r.status != 200 {
+            return Ok(r);
+        }
+        change(store, &p.user, &p.book, &p.holder, |h| {
+            if h.day != req.today {
+                h.day = req.today.clone();
+                h.acts = 0;
+            }
+            h.acts += 1;
+        })
+        .await?;
+        return Ok(resp(200, json!({ "id": id, "url": r.body["url"] })));
+    }
+    let mut url_out = None;
     // What goes to the company, if anything.
     let event = match &a {
         Act::View if h.opened == req.today => None,
@@ -847,17 +1063,66 @@ async fn act<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
             Some(json!({ "do": "details", "text": text }))
         }
         Act::Consent { yes } => Some(json!({ "do": "consent", "yes": yes })),
+        Act::Doc { document } => {
+            let Some(d) = has("documents", document) else {
+                return Ok(bad("That document is not on your page."));
+            };
+            let Some(url) =
+                crate::keystone::file_url(store, objects, &p.user, &p.book, document, true).await?
+            else {
+                return Ok(bad(
+                    "That document is no longer kept here. Ask the company for it.",
+                ));
+            };
+            url_out = Some(url);
+            Some(json!({ "do": "doc", "document": d["id"] }))
+        }
+        Act::Upload { .. } => None,
+        Act::Submit {
+            service,
+            fields,
+            files,
+        } => {
+            if !safe_id(service) || fields.len() > FIELDS_MAX {
+                return Ok(bad("That request could not be read."));
+            }
+            let mut clean = serde_json::Map::new();
+            for (k, x) in fields {
+                let (true, Some(x)) = (safe_id(k), x.as_str()) else {
+                    return Ok(bad("That request could not be read."));
+                };
+                clean.insert(k.clone(), json!(words(x, 2_000)));
+            }
+            let Some(files) = papers(store, p, files).await? else {
+                return Ok(bad("One of the files did not arrive. Add it again."));
+            };
+            let id = format!("r-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+            Some(
+                json!({ "do": "submit", "request": id, "service": service, "fields": clean, "files": files }),
+            )
+        }
+        Act::Reply {
+            request,
+            text,
+            files,
+        } => {
+            let known = has("requests", request).is_some()
+                || h.asked.iter().any(|x| x["id"] == json!(request));
+            let text = words(text, 4_000);
+            if !known || (text.is_empty() && files.is_empty()) {
+                return Ok(bad("Write something, or add a file."));
+            }
+            let Some(files) = papers(store, p, files).await? else {
+                return Ok(bad("One of the files did not arrive. Add it again."));
+            };
+            Some(json!({ "do": "reply", "request": request, "text": text, "files": files }))
+        }
     };
     let Some(mut event) = event else {
         return Ok(resp(200, seen(&h)));
     };
-    let spent = if h.day == req.today { h.acts } else { 0 };
     if spent >= ACTS_PER_DAY {
-        return Ok(refused(
-            429,
-            "too_many",
-            "That is a lot for one day. Try again tomorrow, or email the company.",
-        ));
+        return Ok(much());
     }
     event["holder"] = json!(p.holder);
     event["at"] = json!(req.now_s);
@@ -895,13 +1160,45 @@ async fn act<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
                 h.wrote.drain(..cut);
             }
             Act::Consent { yes } => h.packet["emailOk"] = json!(yes),
+            Act::Submit { service, .. } => {
+                h.asked
+                    .push(json!({ "id": event["request"], "at": req.now_s, "service": service }));
+                let cut = h.asked.len().saturating_sub(40);
+                h.asked.drain(..cut);
+            }
+            Act::Doc { .. } | Act::Upload { .. } | Act::Reply { .. } => {}
         }
     })
     .await?;
-    Ok(resp(200, seen(&h)))
+    let mut out = seen(&h);
+    if let Some(u) = url_out {
+        out["url"] = json!(u);
+    }
+    Ok(resp(200, out))
 }
-fn seen(h: &Hold) -> Value {
-    json!({ "page": h.packet, "votes": h.votes, "acks": h.acks, "wrote": h.wrote })
+/// The files, when every one was sent by this holder; their names come from what is stored.
+async fn papers<S: Store>(
+    store: &S,
+    p: &Page,
+    files: &[Paper],
+) -> Result<Option<Vec<Value>>, String> {
+    if files.len() > PAPERS_MAX {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    for f in files {
+        let Some(k) = crate::keystone::sent_by(store, &p.user, &p.book, &f.id, &p.holder).await?
+        else {
+            return Ok(None);
+        };
+        let mut k = k;
+        k["paper"] = json!(line(&f.paper, 100));
+        out.push(k);
+    }
+    Ok(Some(out))
+}
+pub(crate) fn seen(h: &Hold) -> Value {
+    json!({ "page": h.packet, "votes": h.votes, "acks": h.acks, "wrote": h.wrote, "asked": h.asked })
 }
 
 #[cfg(test)]

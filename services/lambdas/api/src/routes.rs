@@ -81,7 +81,8 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
     .any(|p| {
         path.strip_prefix(p)
             .is_some_and(|r| r.is_empty() || r.starts_with('/'))
-    }) && let Err(r) = crate::trial::shut(cfg, store, caller, req).await
+    }) && !crate::corestake::own_lock(path)
+        && let Err(r) = crate::trial::shut(cfg, store, caller, req).await
     {
         return r;
     }
