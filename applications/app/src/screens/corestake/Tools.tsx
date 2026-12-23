@@ -1,7 +1,7 @@
 // Modeling, reports, setup and the overview.
 
 import { useMemo, useState } from "react";
-import { download } from "../../exportgate.ts";
+import { download, printPage } from "../../exportgate.ts";
 import { addDays, addMonths } from "../../corestake/dates.ts";
 import { findings } from "../../corestake/compliance.ts";
 import { ocfFiles } from "../../corestake/files.ts";
@@ -11,8 +11,9 @@ import { nav, round, type Round, waterfall } from "../../corestake/modeling.ts";
 import { boardPack, fingerprint, recordPackage, tableCsv, tablesPdf, tablesXlsx } from "../../corestake/output.ts";
 import { type Ask, className, nameOf, type ReportGroup, REPORTS, runReport, say, type Table } from "../../corestake/reports.ts";
 import { zip } from "../../xlsx.ts";
+import { Charts } from "./Charts.tsx";
 import { firstDay } from "./Messages.tsx";
-import { type Ctx, Empty, Kpi, N, Num, pct, Pick, price, slug, TableView, Tag, Text, Tick, usd, Why, XLSX_MIME } from "./ui.tsx";
+import { type Ctx, Empty, Kpi, N, Num, Pick, price, slug, TableView, Tag, Text, Tick, usd, Why, XLSX_MIME } from "./ui.tsx";
 
 const askOf = (c: Ctx, over: Partial<Ask> = {}): Ask => ({ asOf: c.on, from: addDays(addMonths(c.on, -12), 1), year: Number(c.on.slice(0, 4)), projects: c.projects, ...over });
 export const rep = (c: Ctx, id: string, over: Partial<Ask> = {}) => runReport(REPORTS.find((r) => r.id === id)!, c.book, askOf(c, over));
@@ -21,12 +22,13 @@ export const rep = (c: Ctx, id: string, over: Partial<Ask> = {}) => runReport(RE
 
 export function Overview({ c }: { c: Ctx }) {
   const { book, on } = c;
-  const st = replay(book, on);
+  const st = useMemo(() => replay(book, on), [book, on]);
   const cap = capTable(book, st);
   const list = useMemo(() => findings(book, on), [book, on]);
   const raised = st.applied.reduce((a, e) => a + (e.type === "issue" ? e.qty * e.price : e.type === "note" ? e.amount : e.type === "exercise" ? e.paid : 0), 0);
   const v = useMemo(() => (book.worth.projectIds.length || book.worth.otherAssets ? nav(book, st, c.projects, on) : null), [book, st, c.projects, on]);
   const all = replay(book);
+  const [now, soon] = (["act", "soon"] as const).map((l) => list.filter((f) => f.level === l).length) as [number, number];
   const act = { act: "Do now", soon: "Coming up", note: "Good to know" } as const;
   return (
     <section>
@@ -45,6 +47,9 @@ export function Overview({ c }: { c: Ctx }) {
           <button type="button" onClick={() => c.go("reports")}>
             Reports
           </button>
+          <button type="button" onClick={printPage}>
+            Print
+          </button>
         </div>
       </div>
       <div className="kpis">
@@ -54,7 +59,17 @@ export function Overview({ c }: { c: Ctx }) {
         <Kpi label="Money raised" value={usd(raised, 0)} />
         {v && <Kpi label="Value of one common share" value={price(Number(v.perCommon.toFixed(4)))} sub={`${usd(v.net, 0)} net asset value`} />}
       </div>
-      <div className="lrtwo">
+      {list.length > 0 && (
+        <p className="lrneeds">
+          {now > 0 && <Tag kind="bad">{now} to do now</Tag>}
+          {soon > 0 && <Tag kind="warn">{soon} coming up</Tag>}
+          <button type="button" className="lrlink" onClick={() => document.getElementById("needs")?.scrollIntoView({ behavior: "smooth" })}>
+            See what needs you
+          </button>
+        </p>
+      )}
+      <Charts c={c} st={st} v={v} />
+      <div className="lrtwo" id="needs">
         <div className="panel lrcard">
           <h2>What needs you</h2>
           {!list.length && <Empty>Nothing. The record is complete and no limit is close.</Empty>}
@@ -74,26 +89,6 @@ export function Overview({ c }: { c: Ctx }) {
           </ul>
         </div>
         <div className="panel lrcard">
-          <h2>Who owns it</h2>
-          <ul className="lrown">
-            {cap.rows.slice(0, 10).map((r) => {
-              const p = cap.full ? (100 * r.full) / cap.full : 0;
-              return (
-                <li key={r.holderId}>
-                  <button type="button" className="lrlink" onClick={() => c.go("holders", { holder: r.holderId })}>
-                    {nameOf(book, r.holderId)}
-                  </button>
-                  <span className="lrbar" aria-hidden="true">
-                    <i style={{ width: `${p}%` }} />
-                  </span>
-                  <b>{pct(p)}</b>
-                </li>
-              );
-            })}
-          </ul>
-          <button type="button" onClick={() => c.go("cap")}>
-            Whole cap table
-          </button>
           <h2>Latest entries</h2>
           <ol className="lrtimeline">
             {[...book.entries].reverse().slice(0, 6).map((e) => (
