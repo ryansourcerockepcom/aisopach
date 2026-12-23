@@ -1,7 +1,7 @@
 // A made-up company to look around in: a small oil and gas producer with founders, two preferred rounds, an option plan,
 // SAFEs, transfers, distributions, a vote and messages, so that every screen and report has something in it.
 
-import { addBusinessDays, addDays, addMonths, businessDaysBetween } from "./dates.ts";
+import { addBusinessDays, addDays, addMonths, isBusinessDay } from "./dates.ts";
 import { failed, nextNo, post, replay } from "./ledger.ts";
 import { AGREEMENT, type Action, AFFILIATE, type Holder, type Ledgerbook, type ServiceRequest, newBook, newClass, newHolder, newId, RESTRICTED } from "./model.ts";
 import { declare, newDistribution } from "./money.ts";
@@ -222,7 +222,7 @@ function extras(b: Ledgerbook, on: string, by: string, who: Record<"luis" | "dan
   /** That many business days ago. */
   const ago = (n: number) => {
     let d = on;
-    while (businessDaysBetween(d, on) < n) d = addDays(d, -1);
+    for (let i = 0; i < n; i++) do d = addDays(d, -1); while (!isBusinessDay(d));
     return d;
   };
   const ask = (kind: string, h: Holder, days: number, fields: Record<string, string>, x: Partial<ServiceRequest> = {}) => {

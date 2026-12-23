@@ -148,7 +148,7 @@ export function BackOffice({ c }: { c: Ctx }) {
                 </td>
                 <td>{nameOf(book, x.holderId)}</td>
                 <td>
-                  {serviceOf(x.kind).title}
+                  {serviceOf(x.kind).title}{" "}
                   {x.urgent && <Tag kind="bad">Urgent</Tag>}
                 </td>
                 <td>{x.received}</td>
