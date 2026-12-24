@@ -4,6 +4,26 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { daysTo, gateNow, onGate } from "../exportgate.ts";
 import type { HelpView } from "./HelpPanel.tsx";
 
+/** The logo and the module's name. Pressing it goes to the person's modules, where there is such a page to go to. */
+export function Brand({ product, onClick }: { product?: string; onClick?: () => void }) {
+  const inside = (
+    <>
+      <img src="/mark.svg" alt="" width={28} height={28} />
+      <span className="word">
+        <b>AI</b>sopach
+      </span>
+      {product && <span className="product">{product}</span>}
+    </>
+  );
+  return onClick ? (
+    <button type="button" className="brand badgehit" onClick={onClick} title="Your modules">
+      {inside}
+    </button>
+  ) : (
+    <div className="brand">{inside}</div>
+  );
+}
+
 /** Help, from anywhere: the Help button or F1 opens it on the screen in hand. */
 export function useHelp() {
   const [open, setOpen] = useState(false);
@@ -36,7 +56,7 @@ export function AccountButton({ onClick, current }: { onClick: () => void; curre
       className="helpbtn"
       aria-current={current ? "page" : undefined}
       onClick={onClick}
-      title="Your licence, AI credit, passkeys and sign out"
+      title="Your modules, AI credit, passkeys and sign out"
     >
       Account
       {trialEnds && <span className="trialdays">Trial: {left ? `${left} day${left === 1 ? "" : "s"} left` : "last day"}</span>}

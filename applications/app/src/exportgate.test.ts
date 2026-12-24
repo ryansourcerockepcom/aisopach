@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { closeNotice, daysTo, download, forgetLicence, gateNow, mayExport, noteLicence } from "./exportgate.ts";
+import { closeNotice, daysTo, download, forgetLicence, gateNow, inModule, mayExport, modulesNow, noteLicence } from "./exportgate.ts";
 
 const yes = { entitled: true, reason: null, licence: null, access: { state: "open" as const, until: null } };
 const over = (state: "grace" | "locked", until: string | null = null) => ({
@@ -46,6 +46,44 @@ test("a locked account has no notice, just the lock; a running trial shows its l
   noteLicence({ ...yes, licence: { plan, status: "active", starts: "2026-12-22", paid_through: "2027-01-05", seats: 1 } });
   assert.deepEqual([gateNow().state, gateNow().trialEnds], ["open", "2027-01-05"]);
   forgetLicence();
+});
+
+test("each module lets files out on its own licence", () => {
+  const mod = (id: "reserves" | "payzone" | "corestake", state: "open" | "grace" | "locked") => ({
+    id,
+    state,
+    until: state === "grace" ? "2027-01-19" : null,
+    entitled: state === "open",
+    reason: state === "open" ? null : { code: "licence_expired", message: "It is over." },
+    licence: null,
+  });
+  const some = { ...yes, modules: [mod("reserves", "grace"), mod("payzone", "locked"), mod("corestake", "open")] };
+  forgetLicence();
+  inModule(null);
+  noteLicence(some);
+  assert.deepEqual(modulesNow(), ["reserves", "corestake"]);
+  assert.deepEqual([gateNow().state, gateNow().notice, gateNow().module], ["open", "sign-in", "reserves"], "told at sign-in, wherever they land");
+  closeNotice();
+  inModule("corestake");
+  assert.equal(mayExport(), true, "the module still paid for carries on");
+  inModule("reserves");
+  assert.equal(gateNow().state, "grace");
+  assert.equal(gateNow().notice, null);
+  assert.equal(mayExport(), false);
+  assert.equal(gateNow().notice, "stopped");
+  inModule("payzone");
+  assert.deepEqual([gateNow().state, gateNow().notice], ["shut", null], "one module locked does not lock the account");
+
+  // Invited to a company's desk: Corestake opens without a licence of their own.
+  const guest = { ...some, desks: true, modules: [mod("reserves", "locked"), mod("payzone", "locked"), mod("corestake", "locked")], access: { state: "locked" as const, until: null } };
+  noteLicence(guest);
+  assert.deepEqual(modulesNow(), ["corestake"]);
+  inModule("corestake");
+  assert.equal(gateNow().state, "open");
+  noteLicence({ ...guest, desks: false });
+  assert.equal(gateNow().state, "locked");
+  forgetLicence();
+  inModule("reserves");
 });
 
 test("days left count whole days, by the server's clock", () => {

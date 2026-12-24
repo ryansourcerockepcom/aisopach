@@ -5042,15 +5042,97 @@ ul.checks { list-style: none; padding-left: 0; }
 .pzowner + .pzacct {
   margin-left: 12px;
 }
-.pzplan {
-  margin-top: 14px;
-  padding: 12px 14px;
-  border: 1px solid #d8920f;
-  border-radius: 10px;
-  background: rgba(242, 178, 51, 0.08);
+/* ---------- the account's modules ---------- */
+/* Over the looks' own button and panel rules. */
+:root:root:root:root button.brand {
+  font: inherit;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+button.brand:focus-visible {
+  outline: 2px solid var(--phos);
+  outline-offset: 4px;
+}
+.modgrid {
+  list-style: none;
+  margin: 0 0 28px;
+  padding: 0;
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+}
+.modcard {
+  --mod: #34e27a;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 10px;
-  justify-items: start;
+  margin: 0;
+}
+:root:root:root .modcard {
+  border-top: 3px solid var(--mod);
+}
+.modcard[data-module="payzone"] {
+  --mod: #ffb000;
+}
+.modcard[data-module="corestake"] {
+  --mod: #b57bff;
+}
+.modcard :is(h3, p) {
+  margin: 0;
+}
+.modcard .row {
+  margin-top: auto;
+  padding-top: 6px;
+  align-items: center;
+}
+:root:root:root .modoff {
+  border-top-style: dashed;
+}
+:root:root:root :is(.modcard, .modlist) h3 {
+  color: var(--white);
+  font-size: 16px;
+  font-weight: 700;
+}
+.modsoon,
+.modlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.modsoon li {
+  padding: 4px 0;
+}
+.modlist li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px 8px;
+  border-top: 1px solid var(--rule);
+}
+.modlist li.on {
+  outline: 2px solid var(--phos);
+  border-radius: 6px;
+}
+.modlist h3 {
+  margin: 0 0 4px;
+}
+.modlist .chip {
+  margin-left: 6px;
+}
+.modticks {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.modticks legend {
+  padding: 0;
 }
 .pzsync {
   margin-left: auto;

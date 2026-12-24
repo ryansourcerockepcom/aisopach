@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use account::{Licence, LicenceStatus, Plan, Product, Seats, TRIAL_PLAN, Term, entitled};
+use account::{Licence, LicenceStatus, Plan, Product, Seats, Term, entitled};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue};
 
@@ -37,6 +37,9 @@ pub struct Grant {
     /// YYYY-MM-DD, the last free day; None: no end.
     #[serde(default)]
     pub until: Option<String>,
+    /// The modules given, each as its own licence. Grants from before there were modules gave Forecast.
+    #[serde(default = "forecast")]
+    pub modules: Vec<Product>,
     #[serde(default)]
     pub project: Option<Starter>,
     pub made_at: i64,
@@ -48,6 +51,10 @@ pub struct Grant {
     /// Whether the project was copied; false when it was gone by then.
     #[serde(default)]
     pub project_given: bool,
+}
+
+fn forecast() -> Vec<Product> {
+    vec![Product::Reserves]
 }
 
 fn sk(email: &str) -> String {
@@ -65,17 +72,17 @@ fn clean_email(s: &str) -> Option<String> {
     .then_some(e)
 }
 
-fn licence_for(tenant: &str, g: &Grant, today: &str) -> Licence {
+fn licence_for(tenant: &str, g: &Grant, module: Product, today: &str) -> Licence {
     Licence {
         tenant_id: tenant.to_string(),
         plan: Plan {
             id: FREE_PLAN.into(),
-            name: "AIsopach Forecast (free)".into(),
+            name: format!("AIsopach {} (free)", module.name()),
             price_cents: 0,
             term: Term::OneTime,
             seats: Seats::PerUser,
             starter_credit_micros: 0,
-            product: Product::Reserves,
+            product: module,
         },
         status: LicenceStatus::Active,
         starts: today.to_string(),
@@ -93,21 +100,23 @@ async fn read<S: Store>(store: &S, email: &str) -> Result<Option<(Grant, u64)>, 
     }
 }
 
-/// Gives the caller the free licence waiting under their verified email, if there is one and they have no working
-/// licence. Safe to run twice at once: the project is written only where there is none, and the licence is the same.
+/// Gives the caller the free licences waiting under their verified email, for the modules they have no working licence
+/// for. Safe to run twice at once: the project is written only where there is none, and the licence is the same.
 pub async fn take_up<S: Store, O: Objects>(
     store: &S,
     objects: &O,
     caller: &Caller,
     req: &Req,
 ) -> Result<(), String> {
-    let lic = store.licence(&caller.tenant_id).await?;
-    // A trial, running or over, gives way to the free licence.
-    if lic.as_ref().is_some_and(|l| l.plan.id != TRIAL_PLAN) {
-        let users = store.users(&caller.tenant_id).await?;
-        if entitled(lic.as_ref(), &req.today, users).is_ok() {
-            return Ok(());
-        }
+    let lics = store.licences_of(&caller.tenant_id).await?;
+    let users = store.users(&caller.tenant_id).await?;
+    // The trial does not count: a free licence outlasts it.
+    let has = |m: Product| {
+        lics.iter()
+            .any(|l| !l.is_trial() && l.opens(m) && entitled(Some(l), &req.today, users).is_ok())
+    };
+    if Product::ALL.into_iter().all(has) {
+        return Ok(());
     }
     let Some(email) = store
         .email_of(&caller.user_id)
@@ -122,12 +131,22 @@ pub async fn take_up<S: Store, O: Objects>(
     if g.tenant_id.is_some() || g.until.as_deref().is_some_and(|u| u < req.today.as_str()) {
         return Ok(());
     }
+    let new: Vec<Licence> = g
+        .modules
+        .iter()
+        .filter(|m| !has(**m))
+        .map(|m| licence_for(&caller.tenant_id, &g, *m, &req.today))
+        .collect();
+    // They have a working licence for all of it: the free one waits until that ends.
+    if new.is_empty() {
+        return Ok(());
+    }
     if let Some(p) = &g.project {
         g.project_given =
             myprojects::give_copy(store, objects, &p.owner, &p.id, caller, req.now_s).await?;
     }
-    // Marked as taken before the licence is written, so a grant the admin takes back meanwhile gives nothing.
-    // Losing this write to the same person's other request is fine: that one gives the licence.
+    // Marked as taken before the licences are written, so a grant the admin takes back meanwhile gives nothing.
+    // Losing this write to the same person's other request is fine: that one gives them.
     let until = g.clone();
     g.tenant_id = Some(caller.tenant_id.clone());
     g.taken_at = Some(req.now_s);
@@ -135,9 +154,7 @@ pub async fn take_up<S: Store, O: Objects>(
     if store
         .put_doc(PK, &sk(&email), &j, ver + 1, Expect::Version(ver))
         .await?
-        && let Err(e) = store
-            .put_licence(&licence_for(&caller.tenant_id, &until, &req.today))
-            .await
+        && let Err(e) = write_all(store, &lics, &new).await
     {
         // Put back as it was, so the next visit tries again.
         let j = serde_json::to_string(&until).map_err(|e| e.to_string())?;
@@ -145,6 +162,13 @@ pub async fn take_up<S: Store, O: Objects>(
             .put_doc(PK, &sk(&email), &j, ver + 2, Expect::Version(ver + 1))
             .await?;
         return Err(e);
+    }
+    Ok(())
+}
+
+async fn write_all<S: Store>(store: &S, had: &[Licence], new: &[Licence]) -> Result<(), String> {
+    for l in new {
+        crate::trial::give(store, had, l).await?;
     }
     Ok(())
 }
@@ -165,6 +189,9 @@ struct New {
     email: String,
     #[serde(default)]
     until: Option<String>,
+    /// Left out: Forecast.
+    #[serde(default = "forecast")]
+    modules: Vec<Product>,
     /// One of the admin's own projects.
     #[serde(default)]
     project_id: Option<String>,
@@ -201,8 +228,18 @@ async fn list<S: Store>(store: &S) -> Result<Resp, String> {
 async fn give<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<Resp, String> {
     let bad = |m: &str| Ok(refused(400, "bad_request", m));
     let Ok(n) = serde_json::from_slice::<New>(&req.body) else {
-        return bad("Send the person's email.");
+        return bad("Send the person's email, and the modules they get.");
     };
+    // In the app's order, each once, and without what another one already includes.
+    let modules: Vec<Product> = Product::ALL
+        .into_iter()
+        .filter(|m| {
+            n.modules.contains(m) && !n.modules.iter().any(|other| other != m && other.covers(*m))
+        })
+        .collect();
+    if modules.is_empty() {
+        return bad("Choose at least one module.");
+    }
     let Some(email) = clean_email(&n.email) else {
         return bad("That does not look like an email address.");
     };
@@ -221,6 +258,9 @@ async fn give<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<Resp, S
     }
     let project = match n.project_id.filter(|p| !p.is_empty()) {
         None => None,
+        Some(_) if !modules.contains(&Product::Reserves) => {
+            return bad("A copy of a project needs Forecast: tick it, or choose no project.");
+        }
         Some(id) => {
             let mine = if safe_id(&id) {
                 myprojects::list(store, &caller.user_id).await?
@@ -240,6 +280,7 @@ async fn give<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<Resp, S
     let g = Grant {
         email: email.clone(),
         until,
+        modules,
         project,
         made_at: req.now_s,
         tenant_id: None,
@@ -260,7 +301,7 @@ async fn give<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<Resp, S
     Ok(resp(200, json!({ "free": g })))
 }
 
-/// Takes a free licence back. A licence the person has bought since is left alone, and so are their projects.
+/// Takes a free licence back, every module of it. What the person has bought is left alone, and so are their projects.
 async fn remove<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
     let email = serde_json::from_slice::<Which>(&req.body)
         .ok()
@@ -272,10 +313,11 @@ async fn remove<S: Store>(store: &S, req: &Req) -> Result<Resp, String> {
     let Some((g, _)) = read(store, &email).await? else {
         return Ok(missing());
     };
-    if let Some(t) = &g.tenant_id
-        && let Some(mut lic) = store.licence(t).await?
-        && lic.plan.id == FREE_PLAN
-    {
+    let theirs = match &g.tenant_id {
+        Some(t) => store.licences_of(t).await?,
+        None => vec![],
+    };
+    for mut lic in theirs.into_iter().filter(|l| l.plan.id == FREE_PLAN) {
         lic.status = LicenceStatus::Cancelled;
         // A cancelled licence runs to its last day; a free one stops now, so its last day was yesterday. The days to
         // renew count from there.

@@ -239,13 +239,42 @@ fn a_reserves_licence_opens_payzone_and_a_payzone_licence_opens_only_payzone() {
     let res =
         licence_from_checkout("t1", &plan(Term::Monthly, Seats::PerUser), "2026-12-01", 1).unwrap();
     let pzl = licence_from_checkout("t1", &pz, "2026-12-01", 1).unwrap();
-    assert!(entitled_to(Some(&res), "2026-12-10", 1, Product::Payzone).is_ok());
-    assert!(entitled_to(Some(&res), "2026-12-10", 1, Product::Reserves).is_ok());
-    assert!(entitled_to(Some(&pzl), "2026-12-10", 1, Product::Payzone).is_ok());
+    assert!(
+        entitled_to(
+            std::slice::from_ref(&res),
+            "2026-12-10",
+            1,
+            Product::Payzone
+        )
+        .is_ok()
+    );
+    assert!(
+        entitled_to(
+            std::slice::from_ref(&res),
+            "2026-12-10",
+            1,
+            Product::Reserves
+        )
+        .is_ok()
+    );
+    assert!(
+        entitled_to(
+            std::slice::from_ref(&pzl),
+            "2026-12-10",
+            1,
+            Product::Payzone
+        )
+        .is_ok()
+    );
     assert_eq!(
-        entitled_to(Some(&pzl), "2026-12-10", 1, Product::Reserves)
-            .unwrap_err()
-            .code,
+        entitled_to(
+            std::slice::from_ref(&pzl),
+            "2026-12-10",
+            1,
+            Product::Reserves
+        )
+        .unwrap_err()
+        .code,
         "wrong_product"
     );
     // A licence saved before products existed reads as Reserves.
@@ -314,4 +343,69 @@ fn a_trial_locks_the_day_after_it_ends() {
     assert_eq!(l.paid_through.as_deref(), Some("2027-01-05"));
     assert_eq!(access(Some(&l), "2027-01-05"), Access::Open);
     assert_eq!(access(Some(&l), "2027-01-06"), Access::Locked);
+}
+
+#[test]
+fn each_module_stands_on_its_own_licence_and_the_account_on_the_best_of_them() {
+    let of = |product, id: &str, from: &str, term| {
+        let p = Plan {
+            id: id.into(),
+            product,
+            ..plan(term, Seats::PerUser)
+        };
+        licence_from_checkout("t", &p, from, 1).unwrap()
+    };
+    // Forecast ran out on 2026-11-30 (30 days to renew: 2026-12-30); Corestake runs to 2027-06-30.
+    let forecast = of(Product::Reserves, "annual", "2025-12-01", Term::Annual);
+    let stake = of(
+        Product::Corestake,
+        "corestake_monthly",
+        "2026-07-01",
+        Term::Annual,
+    );
+    let both = [forecast.clone(), stake.clone()];
+    let day = "2026-12-20";
+    assert!(entitled_to(&both, day, 1, Product::Corestake).is_ok());
+    assert_eq!(
+        entitled_to(&both, day, 1, Product::Payzone)
+            .unwrap_err()
+            .code,
+        "licence_expired",
+        "PayZone came with Forecast"
+    );
+    let grace = Access::Grace {
+        until: Some("2026-12-30".into()),
+    };
+    assert_eq!(module_access(&both, day, Product::Reserves), grace);
+    assert_eq!(module_access(&both, day, Product::Corestake), Access::Open);
+    assert_eq!(account_access(&both, "2027-01-20"), Access::Open);
+    assert_eq!(
+        module_access(&both, "2027-01-20", Product::Reserves),
+        Access::Locked
+    );
+    // A module it never had is locked, and says what to do; no licence at all is a first visit.
+    let r = entitled_to(&both[1..], day, 1, Product::Reserves).unwrap_err();
+    assert_eq!(r.code, "wrong_product");
+    assert!(r.message.contains("Forecast"));
+    assert_eq!(
+        module_access(&both[1..], day, Product::Reserves),
+        Access::Locked
+    );
+    assert_eq!(module_access(&[], day, Product::Reserves), Access::Open);
+
+    // A running trial opens every module, and a bought licence speaks before it.
+    let mut trial = of(Product::Reserves, TRIAL_PLAN, "2026-12-10", Term::OneTime);
+    trial.paid_through = Some("2026-12-24".into());
+    let with = [trial.clone(), stake.clone()];
+    for m in Product::ALL {
+        assert!(entitled_to(&with, day, 1, m).is_ok());
+    }
+    assert_eq!(lead(&with, day, 1, Some(Product::Corestake)), Some(&stake));
+    assert_eq!(lead(&with, day, 1, Some(Product::Payzone)), Some(&trial));
+    assert_eq!(
+        module_access(&with, "2026-12-25", Product::Payzone),
+        Access::Locked
+    );
+    let slots: Vec<_> = [&trial, &forecast, &stake].map(|l| l.slot()).into();
+    assert_eq!(slots, ["LICENCE#trial", "LICENCE", "LICENCE#corestake"]);
 }

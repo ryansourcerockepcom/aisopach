@@ -1,11 +1,12 @@
-//! The free trial: someone who signs up without a licence gets the whole app for `TRIAL_DAYS` days. It is kept as an
+//! The free trial: someone who signs up without a licence gets every module for `TRIAL_DAYS` days. It is kept as an
 //! ordinary licence under the plan id `trial`, so everything that asks for a licence works during it and stops with it.
 //! Once it has ended the account's saved work is shut too (`shut`) until they buy.
 //!
 //! It is written once, only where the account has no licence at all, so it can never restart or replace another one.
 
 use account::{
-    Access, Licence, LicenceStatus, Plan, Product, Seats, TRIAL_PLAN, Term, access, days_after,
+    Access, Licence, LicenceStatus, Plan, Product, Seats, TRIAL_PLAN, Term, days_after,
+    module_access,
 };
 
 use crate::routes::{internal, refused};
@@ -36,7 +37,7 @@ fn licence_for(tenant: &str, today: &str) -> Licence {
 
 /// Starts the trial for an account that has never had a licence.
 pub async fn start<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<(), String> {
-    if store.licence(&caller.tenant_id).await?.is_none() {
+    if store.licences_of(&caller.tenant_id).await?.is_empty() {
         store
             .put_first_licence(&licence_for(&caller.tenant_id, &req.today))
             .await?;
@@ -44,23 +45,39 @@ pub async fn start<S: Store>(store: &S, caller: &Caller, req: &Req) -> Result<()
     Ok(())
 }
 
-/// Refuses a locked account (its trial is over, or its licence ended and the days to renew it have passed): the
-/// projects, teams and evaluations wait for a licence. Nothing is deleted.
+/// Writes a licence for one module. A trial from before modules is kept under the name Forecast's licence now has: it is
+/// moved aside first, so it still opens the other modules for the days it has left.
+pub async fn give<S: Store>(store: &S, had: &[Licence], new: &Licence) -> Result<(), String> {
+    if let Some(t) = had.iter().find(|l| l.is_trial()) {
+        store.put_licence(t).await?;
+    }
+    store.put_licence(new).await
+}
+
+/// Refuses a module that is locked for this account (it never had it, its trial is over, or its licence ended and the
+/// days to renew it have passed): the work saved there waits for a licence. Nothing is deleted.
 pub async fn shut<S: Store>(
     cfg: &Config,
     store: &S,
     caller: &Caller,
     req: &Req,
+    module: Product,
 ) -> Result<(), Resp> {
     if is_admin(cfg, caller) {
         return Ok(());
     }
-    let lic = store.licence(&caller.tenant_id).await.map_err(internal)?;
-    match access(lic.as_ref(), &req.today) {
+    let lics = store
+        .licences_of(&caller.tenant_id)
+        .await
+        .map_err(internal)?;
+    match module_access(&lics, &req.today, module) {
         Access::Locked => Err(refused(
             402,
             "locked",
-            "This account is locked until it has a licence. Buy or renew one on the Account page.",
+            &format!(
+                "{} is locked on this account until it has a licence for it. Buy or renew one on the Account page.",
+                module.name()
+            ),
         )),
         _ => Ok(()),
     }
