@@ -19,6 +19,7 @@ import {
   setPromoActive,
 } from "../live/api.ts";
 import { daysTo } from "../exportgate.ts";
+import { MODULES, type ModuleId, moduleName } from "../modules.ts";
 import type { Session } from "../live/auth.ts";
 import { remoteFor } from "../live/cloud.ts";
 
@@ -61,6 +62,7 @@ function Prices({ session }: { session: Session }) {
   const [monthly, setMonthly] = useState("");
   const [annual, setAnnual] = useState("");
   const [payzone, setPayzone] = useState("");
+  const [corestake, setCorestake] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,6 +72,7 @@ function Prices({ session }: { session: Session }) {
     setMonthly(fromCents(p.find((x) => x.id === "monthly")?.price_cents));
     setAnnual(fromCents(p.find((x) => x.id === "annual")?.price_cents));
     setPayzone(fromCents(p.find((x) => x.id === "payzone_monthly")?.price_cents));
+    setCorestake(fromCents(p.find((x) => x.id === "corestake_monthly")?.price_cents));
   }, []);
   useEffect(() => {
     adminPlans(session).then(
@@ -90,6 +93,7 @@ function Prices({ session }: { session: Session }) {
         { id: "monthly", priceCents: toCents(monthly), seats: "per_user" },
         { id: "annual", priceCents: toCents(annual), seats: "per_user" },
         { id: "payzone_monthly", priceCents: toCents(payzone), seats: "per_user" },
+        { id: "corestake_monthly", priceCents: toCents(corestake), seats: "per_user" },
       ]);
       show(r.plans);
       setSource("admin");
@@ -104,16 +108,18 @@ function Prices({ session }: { session: Session }) {
   const m = toCents(monthly);
   const a = toCents(annual);
   const z = toCents(payzone);
+  const k = toCents(corestake);
   const changed =
     plans !== null &&
     (m !== (plans.find((x) => x.id === "monthly")?.price_cents ?? 0) ||
       a !== (plans.find((x) => x.id === "annual")?.price_cents ?? 0) ||
-      z !== (plans.find((x) => x.id === "payzone_monthly")?.price_cents ?? 0));
+      z !== (plans.find((x) => x.id === "payzone_monthly")?.price_cents ?? 0) ||
+      k !== (plans.find((x) => x.id === "corestake_monthly")?.price_cents ?? 0));
   return (
     <section className="panel">
       <h2>Prices</h2>
       <p className="muted small">
-        What a licence costs per user, in US dollars. Leave a box empty to take that plan off sale. A change applies to new
+        What each module costs per user, in US dollars. People add modules to their one account and pay for each. Leave a box empty to take that plan off sale. A change applies to new
         checkouts; people already subscribed keep the price they signed up at.
       </p>
       <form
@@ -124,16 +130,20 @@ function Prices({ session }: { session: Session }) {
         }}
       >
         <label className="field inline">
-          <span>Monthly, $ per user</span>
+          <span>Forecast, monthly</span>
           <input inputMode="decimal" value={monthly} placeholder="not on sale" onChange={(e) => setMonthly(e.target.value)} />
         </label>
         <label className="field inline">
-          <span>Annual, $ per user</span>
+          <span>Forecast, annual</span>
           <input inputMode="decimal" value={annual} placeholder="not on sale" onChange={(e) => setAnnual(e.target.value)} />
         </label>
-        <label className="field inline" title="PayZone alone, without the reserves app. Each evaluation is charged on top, from AI credit.">
-          <span>PayZone only, monthly, $ per user</span>
+        <label className="field inline" title="PayZone without Forecast, which includes it. Each evaluation is charged on top, from AI credit.">
+          <span>PayZone, monthly</span>
           <input inputMode="decimal" value={payzone} placeholder="not on sale" onChange={(e) => setPayzone(e.target.value)} />
+        </label>
+        <label className="field inline">
+          <span>Corestake, monthly</span>
+          <input inputMode="decimal" value={corestake} placeholder="not on sale" onChange={(e) => setCorestake(e.target.value)} />
         </label>
         <button type="submit" className="primary" disabled={busy || !changed}>
           Save prices
@@ -164,6 +174,10 @@ function FreeLicences({ session }: { session: Session }) {
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [email, setEmail] = useState("");
   const [project, setProject] = useState("");
+  const [modules, setModules] = useState<ModuleId[]>(["reserves"]);
+  // Forecast includes PayZone, and a project opens in Forecast.
+  const ticked = (m: ModuleId) => modules.includes(m) || (m === "payzone" && modules.includes("reserves"));
+  const projectId = modules.includes("reserves") ? project : "";
   const [until, setUntil] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [given, setGiven] = useState<string | null>(null);
@@ -195,7 +209,7 @@ function FreeLicences({ session }: { session: Session }) {
   }
   const give = () =>
     run(async () => {
-      const f = await giveFree(session, { email, ...(until ? { until } : {}), ...(project ? { projectId: project } : {}) });
+      const f = await giveFree(session, { email, modules, ...(until ? { until } : {}), ...(projectId ? { projectId } : {}) });
       setFree((all) => [f, ...(all ?? [])]);
       setGiven(f.email);
       setEmail("");
@@ -210,7 +224,7 @@ function FreeLicences({ session }: { session: Session }) {
     <section className="panel">
       <h2>Free licences</h2>
       <p className="muted small">
-        Give someone the app at no charge, by email. They need no account yet: it is theirs the first time they sign in
+        Give someone the modules you tick at no charge, by email. They need no account yet: it is theirs the first time they sign in
         with that email. Choose a project and they also get their own copy of it, as it stands that day; what they change
         does not touch yours. AI credit is not included.
       </p>
@@ -225,9 +239,23 @@ function FreeLicences({ session }: { session: Session }) {
           <span>Email</span>
           <input type="email" required value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} />
         </label>
+        <fieldset className="modticks">
+          <legend>Modules</legend>
+          {MODULES.map((m) => (
+            <label key={m.id}>
+              <input
+                type="checkbox"
+                checked={ticked(m.id)}
+                disabled={m.id === "payzone" && modules.includes("reserves")}
+                onChange={(e) => setModules((all) => (e.target.checked ? [...all, m.id] : all.filter((x) => x !== m.id)))}
+              />{" "}
+              {m.name}
+            </label>
+          ))}
+        </fieldset>
         <label className="field inline">
           <span>Copy of a project</span>
-          <select value={project} onChange={(e) => setProject(e.target.value)}>
+          <select value={projectId} disabled={!modules.includes("reserves")} onChange={(e) => setProject(e.target.value)}>
             <option value="">none</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -240,7 +268,7 @@ function FreeLicences({ session }: { session: Session }) {
           <span>Last day (blank: no end)</span>
           <input type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
         </label>
-        <button type="submit" className="primary" disabled={busy || !email.trim()}>
+        <button type="submit" className="primary" disabled={busy || !email.trim() || !modules.length}>
           Give free licence
         </button>
       </form>
@@ -258,6 +286,7 @@ function FreeLicences({ session }: { session: Session }) {
             <thead>
               <tr>
                 <th>Email</th>
+                <th>Modules</th>
                 <th>Project</th>
                 <th>Ends</th>
                 <th>Given</th>
@@ -269,6 +298,7 @@ function FreeLicences({ session }: { session: Session }) {
               {free.map((f) => (
                 <tr key={f.email}>
                   <td>{f.email}</td>
+                  <td>{f.modules.map(moduleName).join(", ")}</td>
                   <td>
                     {f.project?.name ?? ""}
                     {f.project && f.takenAt && !f.projectGiven ? " (was deleted, not copied)" : ""}
@@ -280,7 +310,7 @@ function FreeLicences({ session }: { session: Session }) {
                     {removing === f.email ? (
                       <>
                         <button type="button" disabled={busy} onClick={() => void takeBack(f.email)}>
-                          End their free licence
+                          End their free licences
                         </button>{" "}
                         <button type="button" onClick={() => setRemoving(null)}>
                           Keep
@@ -466,7 +496,7 @@ function Promos({ session }: { session: Session }) {
     <section className="panel">
       <h2>Promo codes</h2>
       <p className="muted small">
-        Each code gives free months of the monthly plan. Tell people the code; they choose Monthly on their Account page
+        Each code gives free months of the Forecast monthly plan. Tell people the code; they choose Monthly on their Account page
         and type it on the checkout page under "Add promotion code". With nothing to pay, no card is asked for. When the
         free months end Stripe asks them for a card; without one the licence ends.
       </p>

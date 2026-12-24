@@ -20,7 +20,7 @@ fn sign(secret: &str, t: i64, body: &[u8]) -> String {
 
 #[derive(Default)]
 struct Mem {
-    licences: Mutex<HashMap<String, Licence>>,
+    licences: Mutex<std::collections::BTreeMap<(String, &'static str), Licence>>,
     ledgers: Mutex<HashMap<String, Ledger>>,
     jobs: Mutex<HashMap<String, crate::assist::Job>>,
     started: Mutex<Vec<String>>,
@@ -79,14 +79,19 @@ impl Store for Mem {
             .remove(&(pk.to_string(), sk.to_string()))
             .is_some())
     }
-    async fn licence(&self, t: &str) -> Result<Option<Licence>, String> {
-        Ok(self.licences.lock().unwrap().get(t).cloned())
+    async fn licences_of(&self, t: &str) -> Result<Vec<Licence>, String> {
+        let all = self.licences.lock().unwrap();
+        Ok(all
+            .iter()
+            .filter(|((x, _), _)| x == t)
+            .map(|(_, l)| l.clone())
+            .collect())
     }
     async fn put_licence(&self, l: &Licence) -> Result<(), String> {
         self.licences
             .lock()
             .unwrap()
-            .insert(l.tenant_id.clone(), l.clone());
+            .insert((l.tenant_id.clone(), l.slot()), l.clone());
         Ok(())
     }
     async fn licences(&self) -> Result<Vec<Licence>, String> {
@@ -94,10 +99,11 @@ impl Store for Mem {
     }
     async fn put_first_licence(&self, l: &Licence) -> Result<bool, String> {
         let mut m = self.licences.lock().unwrap();
-        if m.contains_key(&l.tenant_id) {
+        let k = (l.tenant_id.clone(), l.slot());
+        if m.contains_key(&k) {
             return Ok(false);
         }
-        m.insert(l.tenant_id.clone(), l.clone());
+        m.insert(k, l.clone());
         Ok(true)
     }
     async fn ledger(&self, t: &str) -> Result<Ledger, String> {
@@ -2181,7 +2187,7 @@ async fn a_payzone_plan_opens_payzone_but_not_the_reserves_tools() {
     .await;
     assert_eq!(intake.status, 402);
     assert_eq!(intake.body["code"], "wrong_product");
-    // Buying Reserves on top of a running PayZone plan is refused with the way through.
+    // Forecast can be added beside it.
     let buy = route(
         &c,
         &s,
@@ -2191,20 +2197,206 @@ async fn a_payzone_plan_opens_payzone_but_not_the_reserves_tools() {
         &req(
             "POST",
             "/v1/billing/checkout",
-            &format!(
-                r#"{{"product":"licence","plan":"{}"}}"#,
-                c.plan.as_ref().unwrap().id
-            ),
+            r#"{"product":"licence","plan":"std"}"#,
             Some("t1"),
         ),
     )
     .await;
-    assert_eq!(buy.status, 409);
+    assert_eq!(buy.status, 200);
+}
+
+/// The module's state in a `/v1/me` answer.
+fn state(me: &Resp, module: &str) -> String {
+    let all = me.body["modules"].as_array().unwrap();
+    let m = all.iter().find(|m| m["id"] == module).unwrap();
+    m["state"].as_str().unwrap().into()
+}
+
+#[tokio::test]
+async fn one_account_adds_modules_one_at_a_time_and_ends_them_one_at_a_time() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let go = async |r: Req| route(&c, &s, &o, &p, &s, &r).await;
+    let on = |day: &str, method: &str, path: &str, body: &str| {
+        let mut r = req(method, path, body, Some("t1"));
+        r.today = day.into();
+        r
+    };
+    let event = |id: &str, kind: &str, plan: &str| {
+        hook(&format!(
+            r#"{{"id":"{id}","type":"{kind}","created":{NOW},"data":{{"object":{{"billing_reason":"subscription_cycle","metadata":{{"tenant_id":"t1","product":"licence","plan":"{plan}","seats":"1"}}}}}}}}"#
+        ))
+    };
+    // Corestake is not on sale until it has a price.
+    let buy = r#"{"product":"licence","plan":"corestake_monthly"}"#;
+    assert_eq!(
+        go(on("2026-12-17", "POST", "/v1/billing/checkout", buy))
+            .await
+            .body["code"],
+        "no_plan"
+    );
+    let prices = r#"{"plans":[{"id":"monthly","priceCents":7900},{"id":"payzone_monthly","priceCents":2900},{"id":"corestake_monthly","priceCents":5000}]}"#;
+    let set = go(admin_req("POST", "/v1/admin/plans", prices)).await;
+    assert_eq!(set.body["plans"][2]["product"], "corestake");
+
+    // The trial opens everything. Buying Corestake during it leaves the rest of the trial alone.
+    let me = go(on("2026-12-17", "GET", "/v1/me", "")).await;
+    for m in ["reserves", "payzone", "corestake"] {
+        assert_eq!(state(&me, m), "open", "{m}");
+    }
+    assert_eq!(
+        go(on("2026-12-17", "POST", "/v1/billing/checkout", buy))
+            .await
+            .status,
+        200
+    );
+    let sold = event("e1", "checkout.session.completed", "corestake_monthly");
+    assert_eq!(go(sold).await.status, 200);
+    let me = go(on("2026-12-20", "GET", "/v1/me", "")).await;
+    assert_eq!(state(&me, "reserves"), "open");
+    assert_eq!(
+        me.body["modules"][2]["licence"]["plan"]["id"],
+        "corestake_monthly"
+    );
+    assert_eq!(me.body["modules"][0]["licence"]["plan"]["id"], "trial");
+
+    // The trial over: Corestake opens, the other two do not, and the account is not locked.
+    let me = go(on("2027-01-05", "GET", "/v1/me", "")).await;
+    assert_eq!(
+        (state(&me, "reserves"), state(&me, "corestake")),
+        ("locked".into(), "open".into())
+    );
+    assert_eq!(me.body["access"]["state"], "open");
+    assert_eq!(me.body["entitled"], true);
+    for (path, status) in [
+        ("/v1/projects", 402),
+        ("/v1/teams", 402),
+        ("/v1/evaluations", 402),
+        ("/v1/corestake", 200),
+    ] {
+        assert_eq!(
+            go(on("2027-01-05", "GET", path, "")).await.status,
+            status,
+            "{path}"
+        );
+    }
+    // Buying the same module twice is refused; another is an add-on.
+    let again = go(on("2027-01-05", "POST", "/v1/billing/checkout", buy)).await;
+    assert_eq!(again.body["code"], "already_licensed");
+    let more = r#"{"product":"licence","plan":"monthly"}"#;
+    assert_eq!(
+        go(on("2027-01-05", "POST", "/v1/billing/checkout", more))
+            .await
+            .status,
+        200
+    );
+    go(event("e2", "checkout.session.completed", "monthly")).await;
+    let pz = r#"{"product":"licence","plan":"payzone_monthly"}"#;
+    let has = go(on("2027-01-05", "POST", "/v1/billing/checkout", pz)).await;
+    assert_eq!(has.status, 409);
     assert!(
-        buy.body["message"]
+        has.body["message"]
             .as_str()
             .unwrap()
-            .contains("Reserves includes PayZone")
+            .contains("Forecast, which includes PayZone")
+    );
+
+    // A renewal and an end each touch their own module.
+    go(event("e3", "invoice.paid", "monthly")).await;
+    go(event("e4", "charge.refunded", "corestake_monthly")).await;
+    let me = go(on("2027-02-10", "GET", "/v1/me", "")).await;
+    assert_eq!(
+        me.body["modules"][0]["licence"]["paid_through"],
+        "2027-02-16"
+    );
+    assert_eq!(state(&me, "corestake"), "locked");
+    assert_eq!(state(&me, "payzone"), "open");
+    // Still a customer: not on the admin's list of ended accounts, and not to be deleted.
+    let mut ended = admin_req("GET", "/v1/admin/ended", "");
+    ended.today = "2027-02-10".into();
+    assert_eq!(go(ended).await.body["ended"], json!([]));
+    let mut del = admin_req("POST", "/v1/admin/ended/delete", r#"{"tenantId":"t1"}"#);
+    del.today = "2027-02-10".into();
+    assert_eq!(go(del).await.status, 409);
+}
+
+#[tokio::test]
+async fn a_trial_kept_under_the_old_name_survives_buying_forecast() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    // As written before modules: the trial sits where Forecast's licence goes.
+    let first = req("GET", "/v1/me", "", Some("t1"));
+    route(&c, &s, &o, &p, &s, &first).await;
+    {
+        let mut m = s.licences.lock().unwrap();
+        let t = m.remove(&("t1".to_string(), "LICENCE#trial")).unwrap();
+        m.insert(("t1".into(), "LICENCE"), t);
+    }
+    let body = format!(
+        r#"{{"id":"e1","type":"checkout.session.completed","created":{NOW},"data":{{"object":{{"metadata":{{"tenant_id":"t1","product":"licence","plan":"std"}}}}}}}}"#
+    );
+    assert_eq!(route(&c, &s, &o, &p, &s, &hook(&body)).await.status, 200);
+    let me = route(&c, &s, &o, &p, &s, &first).await;
+    assert_eq!(me.body["licence"]["plan"]["id"], "std");
+    assert_eq!(state(&me, "corestake"), "open");
+}
+
+#[tokio::test]
+async fn a_free_licence_gives_the_modules_the_admin_ticked() {
+    let (c, s, o, p) = (
+        cfg(Term::Monthly, Seats::PerUser),
+        Mem::default(),
+        Bucket::default(),
+        Pay::default(),
+    );
+    let go = async |r: Req| route(&c, &s, &o, &p, &s, &r).await;
+    s.emails
+        .lock()
+        .unwrap()
+        .insert("u1".into(), "a@b.com".into());
+    for bad in [
+        r#"{"email":"a@b.com","modules":[]}"#,
+        r#"{"email":"a@b.com","modules":["landman"]}"#,
+        r#"{"email":"a@b.com","modules":["corestake"],"projectId":"demo1"}"#,
+    ] {
+        assert_eq!(
+            go(admin_req("POST", "/v1/admin/free", bad)).await.status,
+            400,
+            "{bad}"
+        );
+    }
+    let give = r#"{"email":"a@b.com","modules":["corestake","payzone"]}"#;
+    let r = go(admin_req("POST", "/v1/admin/free", give)).await;
+    assert_eq!(r.body["free"]["modules"], json!(["payzone", "corestake"]));
+    let mut late = req("GET", "/v1/me", "", Some("t1"));
+    late.today = "2027-06-01".into();
+    let me = go(late).await;
+    assert_eq!(
+        [
+            state(&me, "reserves"),
+            state(&me, "payzone"),
+            state(&me, "corestake")
+        ],
+        ["locked", "open", "open"]
+    );
+    // Taken back: both stop, with the days to renew.
+    let mut back = admin_req("POST", "/v1/admin/free/remove", r#"{"email":"a@b.com"}"#);
+    back.today = "2027-06-02".into();
+    assert_eq!(go(back).await.status, 200);
+    let mut then = req("GET", "/v1/me", "", Some("t1"));
+    then.today = "2027-06-02".into();
+    let me = go(then).await;
+    assert_eq!(
+        [state(&me, "payzone"), state(&me, "corestake")],
+        ["grace", "grace"]
     );
 }
 

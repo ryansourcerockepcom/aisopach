@@ -199,7 +199,7 @@ export function PayZoneScreen({ session, onBack, onAccount }: { session: Session
         <section className="pzcard pznew">
           <h2>Subscribe to use PayZone</h2>
           <p className="pzsub">
-            PayZone comes with every AIsopach Reserves plan, or on its own
+            PayZone comes with Forecast, or on its own as an add-on to your account
             {pzPlan ? ` for ${dollars(pzPlan.price_cents)} a month per user` : ""}. Each evaluation is then charged as it runs,
             with the price shown before anything starts. You can open the K2 example and evaluation files without a plan.
           </p>

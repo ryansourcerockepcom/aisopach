@@ -34,6 +34,18 @@ pub fn default_payzone_plan() -> Plan {
     }
 }
 
+/// Corestake on its own. It has no default price: it is on sale once the admin sets one.
+pub const CORESTAKE_PLAN: &str = "corestake_monthly";
+
+/// The module a plan sells, by its id: what a Stripe event names, whether or not the plan is still on sale.
+pub fn module_of(plan_id: &str) -> Product {
+    match plan_id {
+        PAYZONE_PLAN => Product::Payzone,
+        CORESTAKE_PLAN => Product::Corestake,
+        _ => Product::Reserves,
+    }
+}
+
 /// Ryan's prices (2026-12-19): $79 per user per month, $499 per user per year. Used until he saves others in the
 /// admin panel or the configuration names its own.
 pub fn default_plans() -> Vec<Plan> {
@@ -161,7 +173,7 @@ struct PlansIn {
     plans: Vec<PlanIn>,
 }
 
-/// The plans the admin asked for, checked: only `monthly`, `annual` and `payzone_monthly`, each once; a plan with no
+/// The plans the admin asked for, checked: only `monthly`, `annual`, `payzone_monthly` and `corestake_monthly`, each once; a plan with no
 /// price is left off sale (PayZone's is kept as a zero-price marker so `plans_on_sale` does not add the default back).
 pub fn plans_from(input: &Value) -> Result<Vec<Plan>, String> {
     let PlansIn { plans } = serde_json::from_value(input.clone())
@@ -184,7 +196,16 @@ pub fn plans_from(input: &Value) -> Result<Vec<Plan>, String> {
                 "AIsopach PayZone (monthly)",
                 Product::Payzone,
             ),
-            _ => return Err("Plans are monthly, annual or PayZone monthly.".into()),
+            CORESTAKE_PLAN => (
+                Term::Monthly,
+                "AIsopach Corestake (monthly)",
+                Product::Corestake,
+            ),
+            _ => {
+                return Err(
+                    "Plans are monthly, annual, PayZone monthly or Corestake monthly.".into(),
+                );
+            }
         };
         if out.iter().any(|x| x.id == p.id) {
             return Err(format!("The {} plan is listed twice.", p.id));
@@ -234,7 +255,8 @@ pub fn plans_from(input: &Value) -> Result<Vec<Plan>, String> {
     out.sort_by_key(|p| match p.id.as_str() {
         "monthly" => 0,
         "annual" => 1,
-        _ => 2,
+        PAYZONE_PLAN => 2,
+        _ => 3,
     });
     Ok(out)
 }

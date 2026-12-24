@@ -96,7 +96,7 @@ function GuideView({ screen, onGo, onSend }: { screen: string; onGo?: (key: stri
                 <p className="eyebrow">{h.kind === "guide" ? "Screen" : h.kind === "faq" ? "Question" : "Word"}</p>
                 <b>{h.title}</b>
                 <p className="muted">{h.text}</p>
-                {h.kind === "guide" && h.key && onGo && !["portfolio", "new-project"].includes(h.key) ? (
+                {h.kind === "guide" && h.key && onGo && !["portfolio", "new-project", "modules"].includes(h.key) ? (
                   <button type="button" className="link" onClick={() => onGo(h.key as string)}>
                     Go to {h.title}
                   </button>

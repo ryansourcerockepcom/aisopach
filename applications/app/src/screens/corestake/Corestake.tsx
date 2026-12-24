@@ -26,7 +26,7 @@ import { isZip, readXlsx } from "../../xlsxread.ts";
 import { Disclaimer, PrintDisclaimer } from "../Disclaimer.tsx";
 import { HelpPanel } from "../HelpPanel.tsx";
 import { Palette, type PaletteItem } from "../Palette.tsx";
-import { AccountButton, HelpButton, useHelp } from "../TopBar.tsx";
+import { AccountButton, Brand, HelpButton, useHelp } from "../TopBar.tsx";
 import { Banks } from "./Banks.tsx";
 import { CapTables } from "./CapTables.tsx";
 import { BackOffice, Everywhere, Team } from "./Desk.tsx";
@@ -71,7 +71,7 @@ function valued(): ProjectValue[] {
 /** "jane.doe@x.com" reads as Jane Doe until they set a name. */
 const nameFrom = (email: string) => email.split("@")[0]!.split(/[._-]+/).filter(Boolean).map((w) => w[0]!.toUpperCase() + w.slice(1)).join(" ");
 
-export function CorestakeScreen({ session, onBack, onAccount }: { session: Session | null; onBack?: () => void; onAccount?: () => void }) {
+export function CorestakeScreen({ session, onBack, onAccount, onModules }: { session: Session | null; /** Back to Forecast; left out where the account does not have it. */ onBack?: () => void; onAccount?: () => void; onModules?: () => void }) {
   const server = LIVE && !!session;
   // Records are filed by person, so nothing shows until it is known who this is.
   const [who, setWho] = useState<{ id: string; email?: string | null } | null>(server ? null : { id: "" });
@@ -556,13 +556,7 @@ export function CorestakeScreen({ session, onBack, onAccount }: { session: Sessi
         Skip to the page
       </a>
       <header className="top">
-        <div className="brand">
-          <img src="/mark.svg" alt="" width={28} height={28} />
-          <span className="word">
-            <b>AI</b>sopach
-          </span>
-          <span className="product">{PRODUCT}</span>
-        </div>
+        <Brand product={PRODUCT} onClick={onModules} />
         <nav className="crumbs" aria-label="Where you are">
           {book ? (
             <>

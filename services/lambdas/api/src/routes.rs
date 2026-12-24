@@ -1,6 +1,6 @@
 use account::{
-    Access, Entry, EntryKind, LicenceStatus, Product, Refusal, Term, access, entitled, entitled_to,
-    licence_from_checkout, renew, verify_stripe,
+    Access, Entry, EntryKind, Licence, LicenceStatus, Product, Refusal, Term, account_access,
+    entitled, entitled_to, lead, licence_from_checkout, module_access, renew, verify_stripe,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -70,19 +70,19 @@ pub async fn route<S: Store + Sync, O: Objects + Sync, P: Payments + Sync, J: Jo
             Err(e) => eprintln!("free licence not given: {e}"),
         }
     }
-    // A locked account's saved work stays shut until it has a licence again.
-    if [
-        "/v1/teams",
-        "/v1/evaluations",
-        "/v1/projects",
-        crate::corestake::ROOT,
+    // Each module's saved work stays shut until the account has a licence for that module.
+    if let Some((_, module)) = [
+        ("/v1/teams", Product::Reserves),
+        ("/v1/evaluations", Product::Payzone),
+        ("/v1/projects", Product::Reserves),
+        (crate::corestake::ROOT, Product::Corestake),
     ]
-    .iter()
-    .any(|p| {
+    .into_iter()
+    .find(|(p, _)| {
         path.strip_prefix(p)
             .is_some_and(|r| r.is_empty() || r.starts_with('/'))
     }) && !crate::corestake::own_lock(path)
-        && let Err(r) = crate::trial::shut(cfg, store, caller, req).await
+        && let Err(r) = crate::trial::shut(cfg, store, caller, req, module).await
     {
         return r;
     }
@@ -276,13 +276,41 @@ pub async fn entitlement<S: Store>(
     if is_admin(cfg, caller) {
         return Ok(Ok(()));
     }
-    let lic = store.licence(&caller.tenant_id).await?;
+    let lics = store.licences_of(&caller.tenant_id).await?;
     let users = store.users(&caller.tenant_id).await?;
-    Ok(entitled_to(lic.as_ref(), today, users, wanted))
+    Ok(entitled_to(&lics, today, users, wanted))
+}
+
+fn standing(a: Access) -> Value {
+    let (state, until) = match a {
+        Access::Open => ("open", None),
+        Access::Grace { until } => ("grace", until),
+        Access::Locked => ("locked", None),
+    };
+    json!({ "state": state, "until": until })
+}
+
+/// One module as this account has it: where it stands, and the licence behind that.
+fn module_json(lics: &[Licence], today: &str, users: u32, m: Product, admin: bool) -> Value {
+    let lic = lead(lics, today, users, Some(m));
+    let (access, why) = if admin {
+        (Access::Open, None)
+    } else {
+        (
+            module_access(lics, today, m),
+            entitled_to(lics, today, users, m).err(),
+        )
+    };
+    let mut v = standing(access);
+    v["id"] = json!(m);
+    v["entitled"] = json!(why.is_none());
+    v["reason"] = json!(why.map(|r| json!({ "code": r.code, "message": r.message })));
+    v["licence"] = json!(lic);
+    v
 }
 
 async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Resp {
-    let lic = match store.licence(&caller.tenant_id).await {
+    let lics = match store.licences_of(&caller.tenant_id).await {
         Ok(l) => l,
         Err(e) => return internal(e),
     };
@@ -299,21 +327,28 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
         Err(e) => return internal(e),
     };
     let admin = is_admin(cfg, caller);
+    let modules: Vec<Value> = Product::ALL
+        .into_iter()
+        .map(|m| module_json(&lics, &req.today, users, m, admin))
+        .collect();
+    // Someone invited to another company's Corestake desk works there without a Corestake licence of their own.
+    let desks = match crate::desk::desks(store, &caller.user_id).await {
+        Ok(d) => !d.is_empty(),
+        Err(e) => return internal(e),
+    };
+    // The account as a whole: open while any module is.
+    let lic = lead(&lics, &req.today, users, None);
     let ent = if admin {
         Ok(())
     } else {
-        entitled(lic.as_ref(), &req.today, users)
+        entitled(lic, &req.today, users)
     };
-    let standing = if admin {
+    let whole = if admin {
         Access::Open
     } else {
-        access(lic.as_ref(), &req.today)
+        account_access(&lics, &req.today)
     };
-    let (state, until) = match standing {
-        Access::Open => ("open", None),
-        Access::Grace { until } => ("grace", until),
-        Access::Locked => ("locked", None),
-    };
+    let opens = |m: Product| admin || entitled_to(&lics, &req.today, users, m).is_ok();
     resp(
         200,
         json!({
@@ -321,15 +356,18 @@ async fn me<S: Store>(cfg: &Config, store: &S, caller: &Caller, req: &Req) -> Re
             "tenantId": caller.tenant_id,
             "isAdmin": admin,
             "entitled": ent.is_ok(),
-            // Which products this account opens: a Reserves plan opens both, a PayZone plan PayZone alone.
+            // Every module we sell, whether or not this account has it.
+            "modules": modules,
+            "desks": desks,
+            // The two below are for an app from before modules.
             "products": {
-                "reserves": admin || entitled_to(lic.as_ref(), &req.today, users, Product::Reserves).is_ok(),
-                "payzone": admin || entitled_to(lic.as_ref(), &req.today, users, Product::Payzone).is_ok(),
+                "reserves": opens(Product::Reserves),
+                "payzone": opens(Product::Payzone),
             },
+            "licence": lic,
             "reason": ent.err().map(|r| json!({ "code": r.code, "message": r.message })),
             // "grace": over, with until `until` to renew; "locked": nothing opens until they buy.
-            "access": { "state": state, "until": until },
-            "licence": lic,
+            "access": standing(whole),
             "users": users,
             "creditMicros": ledger.balance(),
             "plans": plans,
@@ -520,26 +558,33 @@ async fn checkout<S: Store, P: Payments>(
         let Some(plan) = plan else {
             return refused(503, "no_plan", "Licences are not on sale yet.");
         };
-        // A second subscription on top of a running one would charge twice.
-        let lic = match store.licence(&caller.tenant_id).await {
+        // A second subscription for what a running one already opens would charge twice. Another module is an add-on.
+        let lics = match store.licences_of(&caller.tenant_id).await {
             Ok(l) => l,
             Err(e) => return internal(e),
         };
-        if let Some(l) = &lic
-            && l.plan.term != Term::OneTime
-            && matches!(l.status, LicenceStatus::Active | LicenceStatus::PastDue)
-            && l.paid_through
-                .as_deref()
-                .is_some_and(|end| end >= req.today.as_str())
-        {
+        if let Some(l) = lics.iter().find(|l| {
+            l.plan.product.covers(plan.product)
+                && l.plan.term != Term::OneTime
+                && matches!(l.status, LicenceStatus::Active | LicenceStatus::PastDue)
+                && l.paid_through
+                    .as_deref()
+                    .is_some_and(|end| end >= req.today.as_str())
+        }) {
             return refused(
                 409,
                 "already_licensed",
-                if l.plan.product == Product::Payzone && plan.product == Product::Reserves {
-                    "This account has a running PayZone plan. Reserves includes PayZone: cancel the PayZone plan under \
-                     Billing, and choose Reserves when it ends."
+                &if l.plan.product == plan.product {
+                    format!(
+                        "This account already has a running {} subscription.",
+                        plan.product.name()
+                    )
                 } else {
-                    "This account already has a running subscription."
+                    format!(
+                        "This account has {}, which includes {}.",
+                        l.plan.product.name(),
+                        plan.product.name()
+                    )
                 },
             );
         }
@@ -616,6 +661,20 @@ fn metadata(obj: &Value) -> &Value {
     &Value::Null
 }
 
+/// The licence a Stripe event is about: the tenant's own for the module its plan sells.
+async fn bought<S: Store>(
+    store: &S,
+    tenant: &str,
+    meta: &Value,
+) -> Result<Option<Licence>, String> {
+    let module = admin::module_of(meta["plan"].as_str().unwrap_or_default());
+    Ok(store
+        .licences_of(tenant)
+        .await?
+        .into_iter()
+        .find(|l| !l.is_trial() && l.plan.product == module))
+}
+
 async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &Req) -> Resp {
     // Never check a signature against an empty secret.
     if !pay.ready() {
@@ -667,7 +726,8 @@ async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &
                     .unwrap_or(1);
                 let lic =
                     licence_from_checkout(tenant, plan, &day, seats).map_err(|r| r.message)?;
-                store.put_licence(&lic).await?;
+                let had = store.licences_of(tenant).await?;
+                crate::trial::give(store, &had, &lic).await?;
                 if plan.starter_credit_micros > 0 {
                     store
                         .book(
@@ -703,8 +763,7 @@ async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &
                 Ok(json!({ "credit": if fresh { "added" } else { "already booked" } }))
             }
             ("invoice.paid", "licence") if obj["billing_reason"] == "subscription_cycle" => {
-                let lic = store
-                    .licence(tenant)
+                let lic = bought(store, tenant, meta)
                     .await?
                     .ok_or("renewal for a tenant with no licence")?;
                 store
@@ -726,7 +785,9 @@ async fn webhook<S: Store, P: Payments>(store: &S, pay: &P, cfg: &Config, req: &
                 Ok(json!({ "licence": "renewed" }))
             }
             ("customer.subscription.deleted", "licence") | ("charge.refunded", "licence") => {
-                let mut lic = store.licence(tenant).await?.ok_or("no licence to end")?;
+                let mut lic = bought(store, tenant, meta)
+                    .await?
+                    .ok_or("no licence to end")?;
                 lic.status = if kind == "charge.refunded" {
                     // Over today: the days to renew count from here.
                     if lic.paid_through.as_ref().is_none_or(|end| *end > day) {

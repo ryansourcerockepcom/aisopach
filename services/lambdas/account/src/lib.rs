@@ -43,7 +43,8 @@ pub enum Seats {
     PerCompany,
 }
 
-/// Which product a plan opens. Reserves (the evaluation app) includes PayZone; a PayZone plan opens PayZone alone.
+/// A module of the platform. One account holds any of them, each on its own licence, added or ended without touching
+/// the others (Messer, 2026-12-23). Forecast (`Reserves`) includes PayZone.
 /// Plans and licences saved before PayZone was sold on its own carry no product and are Reserves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,12 +52,23 @@ pub enum Product {
     #[default]
     Reserves,
     Payzone,
+    Corestake,
 }
 
 impl Product {
+    /// Every module, in the order the app lists them.
+    pub const ALL: [Product; 3] = [Product::Reserves, Product::Payzone, Product::Corestake];
+
     /// Whether a licence for `self` opens `wanted`.
     pub fn covers(self, wanted: Product) -> bool {
-        self == Product::Reserves || self == wanted
+        self == wanted || (self == Product::Reserves && wanted == Product::Payzone)
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Product::Reserves => "Forecast",
+            Product::Payzone => "PayZone",
+            Product::Corestake => "Corestake",
+        }
     }
 }
 
@@ -114,6 +126,27 @@ pub struct Licence {
     pub paid_through: Option<String>,
     /// Seats bought: 1 for a per-company licence, which covers every user in the tenant.
     pub seats: u32,
+}
+
+impl Licence {
+    pub fn is_trial(&self) -> bool {
+        self.plan.id == TRIAL_PLAN
+    }
+    /// Whether this licence is for `wanted`. The free trial tries every module.
+    pub fn opens(&self, wanted: Product) -> bool {
+        self.is_trial() || self.plan.product.covers(wanted)
+    }
+    /// The name an account keeps it under: one licence for each module, and the trial beside them, so buying one
+    /// module leaves the trial of the others running. Forecast has the name every licence had before there were
+    /// modules (trials from then are under it too).
+    pub fn slot(&self) -> &'static str {
+        match self.plan.product {
+            _ if self.is_trial() => "LICENCE#trial",
+            Product::Reserves => "LICENCE",
+            Product::Payzone => "LICENCE#payzone",
+            Product::Corestake => "LICENCE#corestake",
+        }
+    }
 }
 
 fn is_day(d: &str) -> bool {
@@ -263,6 +296,54 @@ pub fn access(lic: Option<&Licence>, today: &str) -> Access {
     }
 }
 
+/// How much `a` still allows: open, then the longest time left to renew, then locked.
+fn rank(a: &Access) -> (u8, Option<String>) {
+    match a {
+        Access::Open => (3, None),
+        Access::Grace { until: None } => (2, None),
+        Access::Grace { until: Some(u) } => (1, Some(u.clone())),
+        Access::Locked => (0, None),
+    }
+}
+fn best<'a>(lics: impl Iterator<Item = &'a Licence>, today: &str) -> Option<Access> {
+    lics.map(|l| access(Some(l), today))
+        .max_by(|a, b| rank(a).cmp(&rank(b)))
+}
+
+/// What the account may do with its work in one module. A module it has no licence for is locked, unless the account
+/// has no licence of any kind yet: its first visit starts the trial.
+pub fn module_access(lics: &[Licence], today: &str, wanted: Product) -> Access {
+    if lics.is_empty() {
+        return Access::Open;
+    }
+    best(lics.iter().filter(|l| l.opens(wanted)), today).unwrap_or(Access::Locked)
+}
+
+/// What the account may do as a whole: locked only once every module is.
+pub fn account_access(lics: &[Licence], today: &str) -> Access {
+    best(lics.iter(), today).unwrap_or(Access::Open)
+}
+
+/// The licence that speaks for a module (or, with None, for the account): a working one before an ended one, one of its
+/// own before the trial or another module's.
+pub fn lead<'a>(
+    lics: &'a [Licence],
+    today: &str,
+    users: u32,
+    wanted: Option<Product>,
+) -> Option<&'a Licence> {
+    lics.iter()
+        .filter(|l| wanted.is_none_or(|w| l.opens(w)))
+        .max_by_key(|l| {
+            (
+                entitled(Some(l), today, users).is_ok(),
+                rank(&access(Some(l), today)),
+                !l.is_trial(),
+                l.plan.product == wanted.unwrap_or_default(),
+            )
+        })
+}
+
 /// The day `days` after `d`.
 pub fn days_after(d: &str, days: u32) -> String {
     (0..days).fold(d.to_string(), |d, _| next_day(&d))
@@ -320,20 +401,23 @@ pub fn entitled(lic: Option<&Licence>, today: &str, users: u32) -> Result<(), Re
     Ok(())
 }
 
-/// `entitled`, and the licence's product opens `wanted` (a Reserves licence opens everything).
+/// May this account use `wanted` today, on any of its licences?
 pub fn entitled_to(
-    lic: Option<&Licence>,
+    lics: &[Licence],
     today: &str,
     users: u32,
     wanted: Product,
 ) -> Result<(), Refusal> {
-    entitled(lic, today, users)?;
-    match lic {
-        Some(l) if !l.plan.product.covers(wanted) => Err(refuse(
+    match lead(lics, today, users, Some(wanted)) {
+        Some(l) => entitled(Some(l), today, users),
+        None if lics.is_empty() => entitled(None, today, users),
+        None => Err(refuse(
             "wrong_product",
-            "This account's plan is for PayZone only. Reserves needs an AIsopach Reserves plan.",
+            format!(
+                "This account does not have {} yet. Add it on the Account page.",
+                wanted.name()
+            ),
         )),
-        _ => Ok(()),
     }
 }
 

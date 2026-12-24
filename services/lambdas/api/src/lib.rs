@@ -2,7 +2,7 @@
 //!
 //! | Route                         | Who          | What                                                          |
 //! |-------------------------------|--------------|---------------------------------------------------------------|
-//! | `GET  /v1/me`                 | signed in    | licence, entitlement and AI credit balance                    |
+//! | `GET  /v1/me`                 | signed in    | the modules this account has, its licences and AI credit      |
 //! | `POST /v1/uploads`            | licensed     | a presigned PUT for one file, size signed into the URL        |
 //! | `POST /v1/intake`             | licensed     | read an uploaded file: kinds, sheets, mapped production       |
 //! | `POST /v1/billing/checkout`   | signed in    | a Stripe Checkout URL for the licence or a credit pack        |
@@ -158,12 +158,16 @@ pub struct Resp {
 }
 
 pub trait Store {
-    fn licence(&self, tenant: &str)
-    -> impl Future<Output = Result<Option<Licence>, String>> + Send;
+    /// The account's licences: at most one for each module, and its trial.
+    fn licences_of(
+        &self,
+        tenant: &str,
+    ) -> impl Future<Output = Result<Vec<Licence>, String>> + Send;
+    /// Writes a licence over the one the account has under the same `Licence::slot`.
     fn put_licence(&self, lic: &Licence) -> impl Future<Output = Result<(), String>> + Send;
-    /// Every account's licence, for the admin.
+    /// Every account's licences, for the admin.
     fn licences(&self) -> impl Future<Output = Result<Vec<Licence>, String>> + Send;
-    /// Writes a tenant's first licence; false, and nothing written, when it already has one of any kind.
+    /// Writes a licence where the account has none under that slot; false, and nothing written, when it has.
     fn put_first_licence(&self, lic: &Licence)
     -> impl Future<Output = Result<bool, String>> + Send;
     fn ledger(&self, tenant: &str) -> impl Future<Output = Result<Ledger, String>> + Send;
