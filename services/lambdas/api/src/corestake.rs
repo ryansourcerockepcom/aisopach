@@ -291,6 +291,7 @@ async fn run<S: Store + Sync, O: Objects + Sync>(
             }
             close_pages(store, me, id).await?;
             crate::keystone::close_rooms(store, me, id).await?;
+            crate::signing::close(store, me, id, "S#").await?;
             store.delete_doc(&pk(me), &format!("QUEUE#{id}")).await?;
             Ok(resp(200, json!({ "deleted": id })))
         }
@@ -594,6 +595,7 @@ pub async fn erase_all<S: Store, O: Objects>(
             let s: Saved = serde_json::from_str(&j).map_err(|e| format!("{user}/{k}: {e}"))?;
             close_pages(store, user, &s.id).await?;
             crate::keystone::close_rooms(store, user, &s.id).await?;
+            crate::signing::close(store, user, &s.id, "S#").await?;
             crate::keystone::erase_files(store, objects, user, &s.id).await?;
             for (e, _, _) in store.docs(&in_pk(user, &s.id), "E#").await? {
                 store.delete_doc(&in_pk(user, &s.id), &e).await?;
@@ -941,6 +943,9 @@ async fn enter<S: Store + Sync, O: Objects + Sync, M: HolderMail + Sync>(
         return Ok(closed());
     };
     if let Some(r) = crate::keystone::door(cfg, store, mail, req, &v).await? {
+        return Ok(r);
+    }
+    if let Some(r) = crate::signing::door(store, req, &v).await? {
         return Ok(r);
     }
     let token = v["token"].as_str().unwrap_or_default();

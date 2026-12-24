@@ -137,6 +137,7 @@ done
 for key in "GET /v1/corestake" "GET /v1/corestake/{book}" "POST /v1/corestake/{book}" "DELETE /v1/corestake/{book}" \
     "POST /v1/corestake/{book}/send" "POST /v1/corestake/{book}/pages" "POST /v1/corestake/{book}/revoke" \
     "GET /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/inbox" "POST /v1/corestake/{book}/invite" \
+    "POST /v1/corestake/{book}/sign" \
     "POST /v1/corestake/{book}/rooms" "POST /v1/corestake/{book}/files" "GET /v1/corestake/{book}/files/{file}" \
     "DELETE /v1/corestake/{book}/files/{file}"; do
   ensure_route "$key" "$auth"

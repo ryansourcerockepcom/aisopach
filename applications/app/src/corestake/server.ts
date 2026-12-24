@@ -66,6 +66,27 @@ export const pushRooms = (s: Session, id: string, rooms: ReturnType<typeof roomF
 export const inviteAll = async (s: Session, id: string, replyTo: string, emails: { to: string; subject: string; text: string }[]) =>
   (await call<{ emails: { to: string; sent: boolean }[] }>(s, "POST", `${R}/${id}/invite`, { replyTo, emails })).emails;
 
+// ---------- signing ----------
+
+/** Emails each signer their own link. The link itself is never given to the company. */
+export const askToSign = async (s: Session, id: string, d: { paper: string; title: string; text: string; seal: string; replyTo: string; note: string; signers: { id: string; name: string; email: string; role: string }[] }) =>
+  (await call<{ signers: { id: string; sent: boolean }[] }>(s, "POST", `${R}/${id}/sign`, { do: "send", ...d })).signers;
+/** Ends every signing link to one document. */
+export const callBack = (s: Session, id: string, paper: string) => call(s, "POST", `${R}/${id}/sign`, { do: "cancel", paper });
+export interface SignView {
+  company: string;
+  replyTo: string;
+  title: string;
+  text: string;
+  seal: string;
+  name: string;
+  role: string;
+  /** Unix seconds; 0: not yet. */
+  signed: number;
+  signedAs: string;
+  declined: number;
+}
+
 // ---------- the back office ----------
 
 export interface Waiting {

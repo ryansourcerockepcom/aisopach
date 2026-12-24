@@ -531,6 +531,83 @@ export interface Company {
   /** People allowed to direct legend changes and transfers. */
   authorized: string[];
 }
+
+// ---------- resolutions and corporate filings ----------
+
+/** Who runs the company and may sign for it: directors, managers, general partners and officers. */
+export type Role = "director" | "manager" | "partner" | "officer";
+export interface Officer {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  title: string;
+  from: string;
+  /** Last day in office; empty: still there. */
+  until: string;
+}
+/** How someone signed. link: from an email sent to them. person: on the company's own screen. paper: a scanned page. */
+export type SignedBy = "link" | "person" | "paper";
+export interface Signer {
+  id: string;
+  name: string;
+  email: string;
+  /** director stands for whoever runs the company (its managers or general partners too); holder: a shareholder or member. */
+  as: "director" | "holder" | "officer";
+  title: string;
+  /** Votes held, for a shareholder. */
+  votes: number;
+  sent: string;
+  opened: string;
+  signed?: { at: string; how: SignedBy; name: string; /** What they drew: strokes of x,y pairs from 0 to 1000. */ mark: number[][]; /** Who was at the screen, or stored the page. */ by: string; fileId?: string };
+  declined?: { at: string; why: string };
+}
+export interface Decision {
+  kind: string;
+  fields: Record<string, string>;
+}
+export interface Todo {
+  id: string;
+  title: string;
+  hint: string;
+  /** Empty: no fixed day. */
+  due: string;
+  paper: string;
+  done: { by: string; at: string } | null;
+}
+/** A resolution, or a paper that follows from one (a certificate, a notice, a state filing), from draft to signed and filed. */
+export interface Resolution {
+  id: string;
+  /** 2026-007 */
+  no: string;
+  sort: "resolution" | "paper";
+  title: string;
+  /** What was typed in the box. */
+  said: string;
+  items: Decision[];
+  by: "board" | "holders" | "both";
+  /** consent: signed instead of a meeting. meeting: what a meeting decided, signed by its secretary. */
+  how: "consent" | "meeting";
+  /** The day it takes effect. */
+  date: string;
+  /** Percent of the votes that has to sign; 50 means more than half. */
+  need: number;
+  /** Set once someone changed the wording by hand; until then it follows the form. */
+  text: string;
+  /** Seal of the text, from the moment it went out for signing. */
+  hash: string;
+  signers: Signer[];
+  status: "draft" | "signing" | "adopted" | "cancelled";
+  created: string;
+  createdBy: string;
+  adopted: string;
+  todos: Todo[];
+  /** The resolution a paper belongs to. */
+  parent: string;
+  /** Its signed copy among the documents. */
+  docId: string;
+}
+
 /** What the company is worth, for value per share: AIsopach Forecast projects, plus everything else. */
 export interface Worth {
   projectIds: string[];
@@ -573,6 +650,10 @@ export interface Ledgerbook {
   rooms?: Room[];
   service?: ServiceRequest[];
   desk?: Desk;
+  officers?: Officer[];
+  resolutions?: Resolution[];
+  /** The yearly list, ticked off: "2026:annual-report". */
+  yearly?: Record<string, { by: string; at: string }>;
   /** Holders with a login of their own: they sign in with their email and a code. */
   logins?: string[];
 }

@@ -3,6 +3,7 @@
 
 import { available, balance, kept, limit } from "./debt.ts";
 import { toPayout } from "./interests.ts";
+import { openTodos } from "./resolutions.ts";
 import { isOpenService, serviceLate } from "./services.ts";
 import { addBusinessDays, addDays, addMonths, daysBetween } from "./dates.ts";
 import { expired, outstanding, replay, type Security, type State, stock, verify } from "./ledger.ts";
@@ -111,6 +112,11 @@ export function findings(book: Ledgerbook, on: string): Finding[] {
   const st = replay(book, on);
   const out: Finding[] = [];
   const add = (level: Level, id: string, title: string, why: string, go: string, holders?: string[]) => out.push({ id, level, title, why, go, ...(holders ? { holders } : {}) });
+  const todo = openTodos(book).filter(({ t }) => t.due && t.due <= addDays(on, 7));
+  const overdue = todo.filter(({ t }) => t.due < on);
+  if (todo.length) add(overdue.length ? "act" : "soon", "filings", `${todo.length} step${todo.length === 1 ? "" : "s"} to finish after a resolution${overdue.length ? `, ${overdue.length} late` : ""}`, `${todo.slice(0, 3).map(({ r, t }) => `${t.title} (${r.title}), ${t.due}`).join(". ")}.`, "resolutions");
+  const unsigned = (book.resolutions ?? []).filter((r) => r.status === "signing");
+  if (unsigned.length) add("soon", "unsigned", unsigned.length === 1 ? "A resolution is waiting for signatures" : `${unsigned.length} resolutions are waiting for signatures`, `${unsigned.slice(0, 3).map((r) => r.title).join("; ")}. In Delaware and Texas, owners' consents have to come in within 60 days of the first.`, "resolutions");
   const v = verify(book.entries);
   if (!v.ok) add("act", "seal", `Ledger entry ${v.badAt!.seq} was changed after it was written`, "The seals no longer match from that entry on. Compare it with your last record package.", "ledger");
   for (const f of st.faults) add("act", `fault-${f.entry.id}`, `Ledger entry ${f.entry.seq} does not work`, f.why, "ledger");

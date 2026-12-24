@@ -71,6 +71,10 @@ owner, from `SENDER_ADDRESS`; it needs SES out of its sandbox. To stop those ema
 then says which emails did not go, every message can still be printed as letters, and nobody can sign in at `/holder`, because
 holders and data room guests sign in with a code sent by email.
 
+Resolutions (Corestake, "Resolutions and filings") are signed through links emailed the same way and stopped by the same
+`HOLDER_MAIL` setting. They open `/sign` in the app and answer on `/v1/holder`. To put them live: 05, 06 (the route
+`POST /v1/corestake/{book}/sign`), then 12. No new table or permission is needed.
+
 `13-ses.sh` creates the SES identity for aisopach.com (Easy DKIM in Route 53) and asks AWS for production access.
 Run order: 00, 01-04, 07, 08, 07, 08, 09 (wait for ISSUED), 05, 06, 10, 11, 13, then 12 with the built app.
 

@@ -5815,7 +5815,7 @@ td .lrtag:first-child {
   border-bottom: 1px solid var(--lr-line);
   margin-bottom: 10px;
 }
-.lrrow span {
+.lrrow span:not([class]) {
   color: var(--lr-dim);
   flex: 1;
   min-width: 200px;
@@ -6300,4 +6300,182 @@ td .lrtag:first-child {
 }
 :root:root:root .lrshell .foot button.cell {
   padding: 3px 12px;
+}
+
+/* Corestake: resolutions, and the document as it is signed. */
+:root:root:root .lrask {
+  padding: 18px 20px;
+}
+.lrask > label {
+  display: block;
+  font-size: 19px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.lrask textarea {
+  width: 100%;
+  font-size: 16px !important;
+  resize: vertical;
+}
+.lrtry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13px;
+}
+.lrkinds > h3 {
+  margin-top: 18px;
+}
+.lrdraft {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+}
+.lrpaper {
+  background: #fff;
+  color: #1b1a22;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 3px 14px rgb(0 0 0 / 14%);
+  padding: clamp(20px, 5%, 48px);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 14.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+:is(.lr, .lrdialog) .lrpaper :is(h2, h3, p) {
+  color: inherit;
+  font-family: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  max-width: none;
+  letter-spacing: 0;
+  text-transform: none;
+}
+:is(.lr, .lrdialog) .lrpaper h2 {
+  text-align: center;
+  font-size: 17px;
+  margin: 0 0 8px;
+}
+:is(.lr, .lrdialog) .lrpaper h3 {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 20px 0 6px;
+}
+:is(.lr, .lrdialog) .lrpaper p {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+}
+.lrpaper mark {
+  background: #ffe9a8;
+  color: #5b4300;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+:is(.lr, .lrdialog) .lrpaper .lrseal {
+  margin-top: 26px;
+  font-size: 11.5px;
+  color: #6b6878;
+}
+.lredit {
+  width: 100%;
+  font-family: Georgia, "Times New Roman", serif !important;
+  font-size: 14.5px !important;
+  line-height: 1.6;
+}
+.lrsigners > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.3fr) auto;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lrsigners small {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+}
+.lrsigner > div:first-child {
+  flex: 1;
+  min-width: 200px;
+}
+.lrsigner small {
+  display: block;
+  color: var(--lr-dim);
+}
+.lrsigner small.lrbad {
+  color: var(--lr-bad);
+}
+.lrsigner .lracts,
+.lrchecks .lracts {
+  margin: 2px 0 6px;
+}
+.lrchecks .lracts {
+  padding-left: 25px;
+}
+.lrsign {
+  display: grid;
+  gap: 10px;
+}
+.lrpad {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1000 / 232;
+  background: #fff;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  touch-action: none;
+  cursor: crosshair;
+}
+.lrpad line {
+  stroke: #c9c5d6;
+  stroke-width: 2;
+}
+:is(.lrpad, .lrdrawn) polyline {
+  fill: none;
+  stroke: #1a2980;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lrpad text {
+  font: italic 76px Georgia, "Times New Roman", serif;
+  fill: #b9b4cc;
+  user-select: none;
+}
+.lrdrawn {
+  width: 130px;
+  height: 32px;
+  background: #fff;
+  border-radius: 6px;
+}
+.lrsignpage {
+  max-width: 820px;
+  margin-inline: auto;
+}
+.lrsignpage .lrpaper {
+  margin: 14px 0;
+}
+.lrsignpage textarea {
+  width: 100%;
+}
+@media (max-width: 900px) {
+  .lrtwo.lrdraft {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lrsigners > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .lrsigners > div input:nth-child(2),
+  .lrsigners > div input:nth-child(3) {
+    grid-column: 1;
+  }
+  .lrsigners > div button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@media print {
+  .lrpaper {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
 }

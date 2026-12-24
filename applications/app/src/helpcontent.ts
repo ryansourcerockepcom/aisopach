@@ -41,7 +41,7 @@ export const GUIDES: Guide[] = [
       "Work what they send under Requests: give it to an agent, tick the checks, make the change, and close it. All requests, on the companies list, is one queue across every company.",
       "Store corporate records under Documents and share them with holders. Build a Keystone data room from them for a buyer, a lender or an investor.",
     ],
-    tips: ["Every report can be run for any past date and saved as PDF, Excel or CSV.", "Agents sign in with their own account. Invite them under Agents, on the companies list."],
+    tips: ["Under Resolutions and filings, type what the company decided in one box. It is written up, sent to each person to sign, filed by type and date, and followed by a list of what to do next with the papers filled in.", "Every report can be run for any past date and saved as PDF, Excel or CSV.", "Agents sign in with their own account. Invite them under Agents, on the companies list."],
   },
   {
     key: "portfolio",

@@ -67,6 +67,7 @@ import { PayZoneButton, PayZoneScreen } from "./screens/PayZone.tsx";
 import { AccountButton, Brand, HelpButton, useHelp } from "./screens/TopBar.tsx";
 import { applyLook, type Look, LOOKS, pickLook, readLook } from "./look.ts";
 import { HolderSite, isHolderPath } from "./screens/corestake/HolderPage.tsx";
+import { isSignPath, SignSite } from "./screens/corestake/SignPage.tsx";
 import { CorestakeScreen } from "./screens/corestake/Corestake.tsx";
 import { CorestakeButton } from "./screens/corestake/Mark.tsx";
 import { saveSummary, summarize } from "./portfolio.ts";
@@ -195,8 +196,9 @@ const WHO = "aisopach-forecast/who";
 
 /** With an API (VITE_API_BASE) the app asks for sign-in first; without one it runs on its own, as the demo does. */
 export function App() {
-  // A company's holder opened the link in their email. They have no account, so this comes before sign-in.
-  return isHolderPath(location) ? <HolderSite /> : <SignedIn />;
+  // A company's holder, or someone signing a resolution, opened the link in their email. They have no account, so this
+  // comes before sign-in.
+  return isSignPath(location) ? <SignSite /> : isHolderPath(location) ? <HolderSite /> : <SignedIn />;
 }
 function SignedIn() {
   const [session] = useState(() => (LIVE ? new Session() : null));
