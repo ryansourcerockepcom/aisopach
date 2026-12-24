@@ -47,6 +47,8 @@ export interface Ctx {
     put: (f: File) => Promise<DocFile>;
     /** Shows it in a new tab, or saves it. */
     open: (id: string, name: string, save?: boolean) => Promise<void>;
+    /** The bytes of a stored file, to put in a download with others. */
+    get: (id: string) => Promise<Uint8Array>;
     drop: (id: string) => Promise<void>;
   };
   /** Emails people a short note with the sign-in address. Says why when it did not work. */
