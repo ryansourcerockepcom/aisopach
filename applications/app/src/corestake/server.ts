@@ -60,6 +60,12 @@ export async function putFile(s: Session, id: string, fileId: string, f: File) {
   await send(url, f);
 }
 export const fileLink = async (s: Session, id: string, fileId: string) => (await call<{ url: string }>(s, "GET", `${R}/${id}/files/${fileId}`)).url;
+/** The file itself, for a download that holds several. */
+export async function getFile(s: Session, id: string, fileId: string): Promise<Uint8Array> {
+  const r = await fetch(await fileLink(s, id, fileId), { cache: "no-store" });
+  if (!r.ok) throw new ApiError(r.status, "download_failed", "That file could not be fetched. Try again.");
+  return new Uint8Array(await r.arrayBuffer());
+}
 export const dropFile = (s: Session, id: string, fileId: string) => call(s, "DELETE", `${R}/${id}/files/${fileId}`);
 export const pushRooms = (s: Session, id: string, rooms: ReturnType<typeof roomFor>[]) => call(s, "POST", `${R}/${id}/rooms`, { rooms });
 /** Emails with the sign-in address in them, to people who already have a login or a place in a data room. */

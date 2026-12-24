@@ -13,7 +13,7 @@ import { mergeBooks } from "../../corestake/merge.ts";
 import type { ProjectValue } from "../../corestake/modeling.ts";
 import { type Company, type Ledgerbook, newBook, newId } from "../../corestake/model.ts";
 import { packetFor, pageHolders, takeIn } from "../../corestake/portal.ts";
-import { clearInbox, deleteBook, deskDo, dropFile, fetchBook, fileLink, inbox, inviteAll, myDesk, onServer, pushPages, pushRooms, putFile, saveBook } from "../../corestake/server.ts";
+import { clearInbox, deleteBook, deskDo, dropFile, fetchBook, fileLink, getFile, inbox, inviteAll, myDesk, onServer, pushPages, pushRooms, putFile, saveBook } from "../../corestake/server.ts";
 import { openTodos } from "../../corestake/resolutions.ts";
 import { isOpenService, queueRows } from "../../corestake/services.ts";
 import { forget, keep, type Kept, kept, readBook } from "../../corestake/store.ts";
@@ -461,6 +461,12 @@ export function CorestakeScreen({ session, onBack, onAccount, onModules }: { ses
           w?.close();
           setToast(e instanceof Error ? e.message : "That file could not be opened.");
         }
+      },
+      get: async (id) => {
+        if (online(ref.current) && session) return getFile(session, sid(), id);
+        const b = await boxGet(id);
+        if (!b) throw new Error("That file is not in this browser.");
+        return new Uint8Array(await b.arrayBuffer());
       },
       drop: async (id) => {
         if (online(ref.current) && session) await dropFile(session, sid(), id);

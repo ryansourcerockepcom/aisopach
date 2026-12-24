@@ -2,7 +2,7 @@
 // signed copy files itself by type and date. What has to be done next is listed, with its papers filled in.
 
 import { useEffect, useRef, useState } from "react";
-import { download } from "../../exportgate.ts";
+import { download, mayExport } from "../../exportgate.ts";
 import type { Decision, Officer, Resolution, Role, Signer } from "../../corestake/model.ts";
 import { newId } from "../../corestake/model.ts";
 import { type Field as Blank, GROUPS, KINDS, kindOf, ROLES } from "../../corestake/resolutionkinds.ts";
@@ -12,9 +12,10 @@ import { fieldsFrom, readBox } from "../../corestake/resolutionread.ts";
 import { approver, blanks, document as wordingOf, draft, draftPaper, enact, FILED, file, filingFolders, isFiling, needed, newSigner, openTodos, reopen, seal, sendFault, settle, sign, signersFor, swap, tally, titleOf, yearly } from "../../corestake/resolutions.ts";
 import { memberRun, officers, runs, serving, wordsFor } from "../../corestake/resolutionwords.ts";
 import { askToSign, BATCH, callBack, FILE_MAX } from "../../corestake/server.ts";
+import { bytesOf, filedXlsx, filedZip, ZIP_MAX } from "../../corestake/filed.ts";
 import { newDoc } from "../../corestake/library.ts";
 import { Drawn, PaperView, SignBox } from "./Signing.tsx";
-import { type Ctx, Dialog, Empty, Field, FileButton, N, Num, Pick, slug, type Tab, Tag, Text, Tick, Why } from "./ui.tsx";
+import { type Ctx, Dialog, Empty, Field, FileButton, N, Num, Pick, slug, type Tab, Tag, Text, Tick, Why, XLSX_MIME } from "./ui.tsx";
 
 type View = "start" | "todo" | "records" | "yearly" | "papers" | "people";
 const VIEWS: [View, string][] = [["start", "Start"], ["todo", "To do"], ["records", "Filed records"], ["yearly", "Every year"], ["papers", "Templates"], ["people", "Board and officers"]];
@@ -795,6 +796,20 @@ function Records({ c, show }: { c: Ctx; show: Open }) {
   const w = q.trim().toLowerCase();
   const list = (book.docs ?? []).filter((d) => isFiling(d) && (!w || `${d.name} ${d.note} ${d.folder}`.toLowerCase().includes(w))).sort((a, b) => b.date.localeCompare(a.date) || b.name.localeCompare(a.name));
   const key = (d: (typeof list)[number]) => (sort === "type" ? d.folder.slice(FILED.length) : d.date.slice(0, 4));
+  const [got, setGot] = useState<number | null>(null);
+  const all = async () => {
+    if (!mayExport()) return;
+    if (bytesOf(list) > ZIP_MAX) return c.say("These add up to more than 500 MB, too much for one download. Search for a year or a type, then download those.");
+    setGot(0);
+    try {
+      const { data, missing } = await filedZip(book, list, on, c.files.get, setGot);
+      if (data) download(`${slug(book.company.name)}-filed-records-${on}.zip`, data, "application/zip");
+      if (missing.length) c.say(`${data ? "Downloaded, but without" : "Nothing was downloaded. These could not be fetched:"} ${missing.slice(0, 3).map((d) => d.name).join("; ")}${missing.length > 3 ? ` and ${missing.length - 3} more` : ""}`);
+    } catch {
+      c.say("The download could not be put together. Try fewer records at once.");
+    }
+    setGot(null);
+  };
   const heads = [...new Set(list.map(key))].sort((a, b) => (sort === "date" ? b.localeCompare(a) : filingFolders().indexOf(FILED + a) - filingFolders().indexOf(FILED + b)));
   return (
     <>
@@ -803,6 +818,17 @@ function Records({ c, show }: { c: Ctx; show: Open }) {
         <input type="search" className="lrfind" placeholder="Name, person or type" aria-label="Find a filed record" value={q} onChange={(e) => setQ(e.target.value)} />
         <FileButton onFiles={([f]) => setOld({ f: f!, name: f!.name.replace(/\.[^.]+$/, ""), folder: filingFolders()[0]!, date: on })}>Add an older record</FileButton>
       </div>
+      {list.length > 0 && (
+        <div className="lracts">
+          <button type="button" title="Date, number, type, who signed and file name, in Excel" onClick={() => download(`${slug(book.company.name)}-filed-records-${on}.xlsx`, filedXlsx(book, list, on), XLSX_MIME)}>
+            Download the list
+          </button>
+          <button type="button" title="Every PDF and other file, in a folder for each type, with the list inside" disabled={got !== null} onClick={() => void all()}>
+            {got === null ? "Download all the PDFs" : `Fetching ${got} of ${list.length}…`}
+          </button>
+          {w && <span className="lrdim">Only the {list.length} found by your search.</span>}
+        </div>
+      )}
       {!list.length && <Empty>{w ? "Nothing matches." : "Nothing filed yet. A resolution files itself here once everyone has signed, and you can add older ones."}</Empty>}
       {heads.map((h) => (
         <div key={h} className="panel lrcard">

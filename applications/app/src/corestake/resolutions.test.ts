@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoBook } from "./demo.ts";
 import type { Ledgerbook, Resolution } from "./model.ts";
+import { filedTable, filedZip, pathsFor } from "./filed.ts";
+import { newDoc } from "./library.ts";
+import { unzip } from "../transfer.ts";
 import { GROUPS, KINDS, kindOf, TODOS } from "./resolutionkinds.ts";
 import { resolutionDocx, resolutionPdf } from "./resolutionout.ts";
 import { PAPERS } from "./resolutionpapers.ts";
@@ -155,4 +158,25 @@ test("the yearly list has this state's dates", () => {
   assert.equal(yearly(as("Limited liability company", "DE"), 2027).find((y) => y.id === "report")!.due, "2027-06-01");
   assert.equal(yearly(as("Corporation", "TX"), 2027).find((y) => y.id === "report")!.due, "2027-05-15");
   for (const y of yearly(demo, 2027)) assert.ok((!y.kind || kindOf(y.kind).id === y.kind) && (!y.paper || PAPERS.some((p) => p.id === y.paper)), y.id);
+});
+
+test("filed records download as a list and as one zip, and a file that cannot be fetched is named", async () => {
+  const v = (id: string, file: string) => ({ id, file, type: "application/pdf", size: 3, at: "2026-12-23T00:00:00Z", by: "Dana" });
+  const folder = filingFolders()[1]!;
+  const own = demo.docs!.filter((d) => demo.resolutions!.some((r) => r.docId === d.id));
+  const docs = [...own, newDoc('Lease: "Harris" A/B', folder, v("a", "x.PDF"), { date: "2020-01-02" }), newDoc("lease: harris a/b", folder, v("b", "y.pdf"), { date: "2020-01-02" }), newDoc('Lease: "Harris" A/B', folder, v("c", "z.pdf"), { date: "2020-01-02" })];
+  const paths = [...pathsFor(docs).values()];
+  assert.equal(new Set(paths.map((p) => p.toLowerCase())).size, docs.length);
+  for (const p of paths) assert.match(p, /^[^\\:*?"<>|/]+\/[^\\:*?"<>|/]+\.pdf$/);
+  const t = filedTable(demo, docs, ON);
+  assert.equal(t.rows.length, docs.length);
+  assert.equal(t.rows[0]![1], "2026-001");
+  assert.match(String(t.rows[0]![4]), /Luis Ortega/);
+  const { data, missing } = await filedZip(demo, docs, ON, async (id) => { if (id === "b") throw new Error("gone"); return new TextEncoder().encode(id); });
+  assert.deepEqual(missing.map((d) => d.versions[0]!.id), ["b"]);
+  const files = unzip(data!);
+  assert.equal(files.size, docs.length);
+  assert.ok(files.has("Filed records.xlsx"));
+  assert.equal(new TextDecoder().decode(files.get(paths[1]!)!), "a");
+  assert.equal((await filedZip(demo, docs, ON, async () => { throw new Error("gone"); })).data, null);
 });
