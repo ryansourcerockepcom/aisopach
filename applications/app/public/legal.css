@@ -8,3 +8,4 @@ p,li{color:var(--ink)}
 .meta{color:var(--muted);font-size:14px}
 .draft{border:1px solid #3a4a45;border-radius:8px;padding:10px 14px;color:var(--muted);font-size:14px;margin:16px 0 24px}
 a{color:var(--accent)}
+h3{font-size:17px;margin:22px 0 6px}

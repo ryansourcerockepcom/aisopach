@@ -114,7 +114,7 @@ export function SignIn({
   };
 
   return (
-    <div className="signin">
+    <main className="signin">
       <form className="panel" onSubmit={submit}>
         <div className="brand">
           <img src="/mark.svg" alt="" width={28} height={28} />
@@ -331,6 +331,6 @@ export function SignIn({
           </p>
         )}
       </form>
-    </div>
+    </main>
   );
 }
