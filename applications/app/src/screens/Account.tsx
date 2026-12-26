@@ -113,6 +113,12 @@ export function Account({
               AI mapping, PDF and Word extraction and review draw on this
               balance.
             </p>
+            {info.packs.length > 0 && (
+              <p className="muted small">
+                Credit is bought once and does not renew. See{" "}
+                <a href="/terms.html#refunds" target="_blank" rel="noopener">cancelling and refunds</a>.
+              </p>
+            )}
             {!info.entitled && info.packs.length > 0 && (
               <p className="muted small">Credit can be added once you have a licence.</p>
             )}
@@ -550,6 +556,12 @@ function Plans({
           .
         </p>
       )}
+      <p className="muted small">
+        {(monthly || annual) && "Renews by itself every month or year, at the price shown, until you cancel. "}
+        Cancel any time by writing to <a href="mailto:access@aisopach.com">access@aisopach.com</a>. Buying means you accept the{" "}
+        <a href="/terms.html" target="_blank" rel="noopener">terms</a>, with the{" "}
+        <a href="/terms.html#refunds" target="_blank" rel="noopener">cancelling and refunds</a> rules.
+      </p>
       {module === "payzone" && (
         <p className="muted small">Each evaluation is charged from your AI credit as it runs. Forecast includes PayZone.</p>
       )}

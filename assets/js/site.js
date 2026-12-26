@@ -42,7 +42,7 @@
       }).then(function (r) {
         if (!r.ok) { throw new Error("HTTP " + r.status); }
         form.reset();
-        if (msg) { msg.textContent = "Received. We reply to every request from a named firm, usually within 48 hours."; }
+        if (msg) { msg.textContent = "Received. We aim to reply within 48 hours."; }
       }).catch(function () {
         if (msg) {
           msg.textContent = "That didn't go through. Email " + fallback + " and we'll pick it up from there.";
@@ -142,6 +142,22 @@
 
   /* ---- motion ---- */
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // The background video loops, so it has a pause button; it never starts when less motion is asked for.
+  var video = document.querySelector(".bg-video");
+  var pause = document.querySelector(".bg-toggle");
+  if (video && reduce) { video.autoplay = false; video.pause(); }
+  else if (video && pause) {
+    pause.hidden = false;
+    pause.addEventListener("click", function () {
+      var stop = !video.paused;
+      // autoplay off as well, or the browser may start it again on the next scroll into view
+      video.autoplay = !stop;
+      if (stop) { video.pause(); } else { video.play(); }
+      pause.textContent = stop ? "Play background video" : "Pause background video";
+    });
+  }
+
   document.documentElement.classList.add(reduce ? "motion-off" : "motion-on");
   if (reduce) { return; }
 

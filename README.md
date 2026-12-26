@@ -57,16 +57,17 @@ cd applications/app && pnpm install && pnpm test && pnpm dev   # the app at http
 | Body / display | IBM Plex Sans 300–500 / Space Grotesk 600 |
 | Numerals & labels | Doto 900 and IBM Plex Mono — the instrument-readout voice |
 
-All colours live as custom properties in `:root` at the top of `site.css`. Fonts come from Google Fonts; to
-self-host them later, drop the woff2 files in `assets/fonts/` and swap the `<link>` for `@font-face` rules.
+All colours live as custom properties in `:root` at the top of `site.css`. Fonts are served from
+`assets/fonts/` (SIL OFL 1.1), and the app has its own copy in `applications/app/public/fonts/`, so a visit sends nothing to a font
+service. Privacy, cookie, refund and accessibility wording: `applications/app/public/privacy.html` and `terms.html`.
 
 The data visuals (isopach contours, log strip, chain of title, charts) are **inline SVG generated from
 code**, not images — they scale, theme with the palette and cost nothing to load.
 
 ## Before this goes live
 
-1. **Numbers in the E-03 card** — 24-hour runsheet turnaround and a 70% land-acquisition cost reduction — are
-   claims about the live suite. Keep them current.
+1. **Claims about our own results** (turnaround, savings, accuracy) go on the page only with a record that proves them. The
+   24-hour runsheet and 70% land-cost figures came off in December 2026 for want of one.
 2. **The access form** posts to `https://api.aisopach.com/v1/access` (`data-endpoint` on the `<form>`), which saves the
    request and emails it to `ACCESS_REQUESTS_TO` in `deploy/names.env`, with the visitor as Reply-To. Deploy the API
    (04, 00, 05, 06) before the page. If a send fails, the page shows the address in `data-fallback-email`.

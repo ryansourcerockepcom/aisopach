@@ -103,11 +103,12 @@ export function ProjectLists({ s, set }: { s: Settings; set: (p: Partial<Setting
           {cats.map((c, i) => (
             <tr key={i}>
               <td>
-                <input value={c.name} onChange={(e) => putCats(cats.map((q, k) => (k === i ? { ...q, name: e.target.value } : q)))} />
+                <input aria-label={`Category ${i + 1} name`} value={c.name} onChange={(e) => putCats(cats.map((q, k) => (k === i ? { ...q, name: e.target.value } : q)))} />
               </td>
               <td>
                 <input
                   type="number"
+                  aria-label={`Intangible % of ${c.name}`}
                   min={0}
                   max={100}
                   value={Math.round(c.intangiblePct * 1000) / 10}

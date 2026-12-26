@@ -306,6 +306,9 @@ button.link {
   color: var(--phos);
   text-align: left;
 }
+td > button.link {
+  min-height: 24px;
+}
 button.link:hover {
   color: var(--white);
 }
@@ -2478,6 +2481,9 @@ table.mini td.num {
 }
 .grid.portfolio tr.on td {
   background: var(--phos-g);
+}
+[data-skin="workstation"] .grid.portfolio tr.on button.link {
+  color: #174f8c;
 }
 .rowacts {
   white-space: nowrap;

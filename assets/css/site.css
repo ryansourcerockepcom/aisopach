@@ -11,7 +11,7 @@
   --phos-g: #0e3b23;
   --white: #f2f7f6;
   --fog: #9fb3b4;
-  --dim: #657a7c;
+  --dim: #81989a;
   --rule: #1b2c2f;
   --amber: #ffb000;
   --doto: "Doto", ui-monospace, monospace;
@@ -304,6 +304,14 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .form-msg { font-size: 13.5px; line-height: 1.6; margin-top: 16px; color: var(--phos); }
 .form-msg:empty { display: none; }
 
+/* ---- skip link, and the pause button every moving background needs ---- */
+.skip { position: fixed; left: 16px; top: -80px; z-index: 200; padding: 12px 18px; border-radius: 4px; background: var(--phos); color: var(--ink-0); font-weight: 600; }
+.skip:focus { top: 12px; color: var(--ink-0); }
+main:focus { outline: none; }
+.bg-toggle { position: absolute; right: var(--pad); bottom: 18px; min-height: 32px; padding: 6px 14px; border: 1px solid var(--rule); border-radius: 4px; background: var(--ink-1); color: var(--fog); font: 400 12px var(--sans); cursor: pointer; }
+.bg-toggle:hover { color: var(--white); }
+.bg-toggle[hidden] { display: none; }
+
 /* ---- footer ---- */
 .site-foot { border-top: 1px solid var(--rule); background: var(--ink-1); padding: 56px var(--pad) 40px; }
 .foot-grid { display: grid; gap: 48px; grid-template-columns: minmax(0, 420px) minmax(0, 620px); justify-content: space-between; }
@@ -313,6 +321,9 @@ form.access .btn { width: 100%; margin-top: 24px; }
 .sources li { font-size: 11.5px; line-height: 1.7; color: var(--dim); list-style: none; }
 .sources ul { margin: 0; padding: 0; }
 .sources b { color: var(--fog); font-weight: 500; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 8px 26px; margin-top: 40px; font-size: 13.5px; }
+.foot-links a { padding: 5px 0; }
+.legal a, .consent a { text-decoration: underline; text-underline-offset: 2px; }
 .legal { border-top: 1px solid var(--rule); margin-top: 40px; padding-top: 24px; font-size: 11.5px; line-height: 1.7; color: var(--dim); }
 
 /* ---- responsive ---- */

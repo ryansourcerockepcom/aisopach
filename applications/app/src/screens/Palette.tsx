@@ -52,7 +52,7 @@ export function Palette({ open, onClose, items }: { open: boolean; onClose: () =
             } else if (e.key === "Escape") onClose();
           }}
         />
-        <ul ref={list} role="listbox">
+        <ul ref={list} role={shown.length ? "listbox" : undefined} aria-label="Matches">
           {shown.map((i, k) => (
             <li key={i.id} data-i={k} role="option" aria-selected={k === at}>
               <button type="button" className={k === at ? "on" : ""} onMouseEnter={() => setAt(k)} onClick={() => choose(i)}>
