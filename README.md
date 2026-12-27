@@ -67,7 +67,7 @@ code**, not images — they scale, theme with the palette and cost nothing to lo
 ## Before this goes live
 
 1. **Claims about our own results** (turnaround, savings, accuracy) go on the page only with a record that proves them. The
-   24-hour runsheet and 70% land-cost figures came off in December 2026 for want of one.
+   24-hour runsheet and 70% land-cost figures were confirmed by Messer on 2026-12-26; keep the benchmark behind them on file.
 2. **The access form** posts to `https://api.aisopach.com/v1/access` (`data-endpoint` on the `<form>`), which saves the
    request and emails it to `ACCESS_REQUESTS_TO` in `deploy/names.env`, with the visitor as Reply-To. Deploy the API
    (04, 00, 05, 06) before the page. If a send fails, the page shows the address in `data-fallback-email`.
