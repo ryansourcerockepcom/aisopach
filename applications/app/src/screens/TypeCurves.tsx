@@ -21,6 +21,7 @@ import {
   updateTypeCurve,
   usesOf,
 } from "../typecurves.ts";
+import { tipCorner } from "../charts.tsx";
 import { attrOf } from "../operators.ts";
 import { trumpet } from "../graphtools.ts";
 import type { Book, CaseRun, SavedTypeCurve } from "../workbench.ts";
@@ -801,7 +802,7 @@ function CurveChart({ d }: { d: DerivedTypeCurve }) {
           {hover != null && <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} className="cross" />}
         </svg>
         {hover != null && (
-          <div className="tip" style={{ left: `${(x(hover) / W) * 100}%` }} role="status">
+          <div className="tip corner" style={tipCorner(x(hover), W, pad)} role="status">
             <strong>Month {hover + 1}</strong>
             {lines.map(([label, v]) => (
               <div key={label}>

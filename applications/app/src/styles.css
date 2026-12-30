@@ -525,6 +525,9 @@ button.link:hover {
   display: grid;
   gap: 2px;
 }
+.tip.corner {
+  transform: none;
+}
 .tip b {
   font-weight: 500;
 }
