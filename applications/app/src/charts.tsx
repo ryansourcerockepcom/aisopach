@@ -1,7 +1,7 @@
 // Two charts, drawn as SVG from the engine's numbers: yearly production stacked by resource group, and a
 // well's decline (history and forecast) on a log axis. Colours are the validated dark categorical slots
 // (dataviz palette, checked against the panel surface); every value is also in a table.
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, useId, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, useId, useState, useSyncExternalStore } from "react";
 import { boeUnit, getDisplay, int, rateUnit, tick, usd, volumeScale } from "./format.ts";
 import {
   CURVES,
@@ -260,6 +260,8 @@ export function DeclineChart({
   const gp = useSyncExternalStore(subscribeGraphPrefs, graphPrefs);
   const setup = fixed ?? shared;
   const [hover, setHover] = useState<number | null>(null);
+  /** Where the pointer is across the graph, in drawing units. */
+  const [pointerX, setPointerX] = useState(0);
   const [sel, setSel] = useState<EditStream | null>(null);
   const [drag, setDrag] = useState<{ which: "start" | "end" | "mid"; p: ArpsParams; end?: { j: number; v: number } } | null>(null);
   // Graph tools: Lock X (dates held), Lock Y (rate held), the bend handle for b, walk mode, and the two
@@ -594,6 +596,7 @@ export function DeclineChart({
       }
     });
     setHover(best);
+    setPointerX(px);
   };
   const guides = (() => {
     if (!(logX && setup.x === "months")) return [];
@@ -1016,7 +1019,7 @@ export function DeclineChart({
           </div>
         )}
         {hr && !drag && (
-          <div className="tip" style={{ left: `${(x(hr.at) / W) * 100}%` }} role="status">
+          <div className="tip corner" style={tipCorner(pointerX, W, pad)} role="status">
             <strong>{hr.month}</strong>
             {(["oil", "gas", "water"] as const).map((s) => {
               const p = hr.hist ?? hr.fc;
@@ -1045,6 +1048,12 @@ export function DeclineChart({
       )}
     </figure>
   );
+}
+
+/** Where the hover readout sits: the top corner on the other side of the plot, so it never covers what is being pointed at. */
+export function tipCorner(px: number, W: number, pad: { l: number; r: number }): CSSProperties {
+  const mid = pad.l + (W - pad.l - pad.r) / 2;
+  return px < mid ? { right: `${((pad.r + 4) / W) * 100}%` } : { left: `${((pad.l + 4) / W) * 100}%` };
 }
 
 /** A number box that only sends a value once it is a whole number, so typing "1." does not jump the curve. */
